@@ -19,21 +19,24 @@ struct CommandsTab: View {
                 HookSetupHelp(isListening: commands.isListening)
             } else {
                 HStack {
-                    Text("Commands that ran longer than the hook threshold")
-                        .font(.system(size: 10))
+                    Text("Recent")
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded))
                         .foregroundColor(NotchStyle.tertiaryText)
+                        .help("Commands that ran longer than the hook threshold")
                     Spacer()
                     Button("Clear") { commands.clear() }
-                        .buttonStyle(PillButtonStyle())
+                        .buttonStyle(PillButtonStyle(tint: NotchStyle.secondaryText))
                 }
+                .padding(.leading, 12)
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     ScrollView {
-                        LazyVStack(spacing: 4) {
+                        LazyVStack(spacing: 6) {
                             ForEach(commands.events) { event in
                                 CommandRow(event: event, now: context.date)
                             }
                         }
                     }
+                    .scrollIndicators(.hidden)
                 }
             }
         }
@@ -81,16 +84,14 @@ private struct CommandRow: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Formatting.formatDuration(event.durationSeconds))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .font(.system(size: 11, weight: .semibold, design: .rounded).monospacedDigit())
                     .foregroundColor(NotchStyle.primaryText)
                 Text(Formatting.formatRelativeTime(event.finishedAt, now: now))
                     .font(.system(size: 10))
                     .foregroundColor(NotchStyle.tertiaryText)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(NotchStyle.rowBackground))
+        .notchRow()
     }
 
     private var symbolName: String {
@@ -104,49 +105,77 @@ private struct CommandRow: View {
     }
 }
 
-/// Empty state: how to enable the zsh hook.
+/// Empty state: how to enable the zsh hook. The hook settings live in the
+/// tooltip of the info icon to keep the state short.
 private struct HookSetupHelp: View {
     let isListening: Bool
     @State private var copied = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("No finished commands yet")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(NotchStyle.primaryText)
-            Text("Commands that run 10 seconds or longer show up here and flash the notch when they finish. Add this line to ~/.zshrc, then open a new terminal:")
-                .font(.system(size: 11))
-                .foregroundColor(NotchStyle.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
+        EmptyStateView(
+            symbol: "terminal",
+            title: "No commands yet",
+            message: "Commands that run 10 seconds or longer show up here. Add this line to ~/.zshrc, then open a new terminal.",
+            messageWidth: 380
+        ) {
+            VStack(spacing: 10) {
+                codeCard
+                footer
+            }
+            .padding(.top, 4)
+        }
+        // Show the checkmark for 1.5 seconds after copying, then the copy icon again.
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { copied = false }
+        }
+    }
+
+    private var codeCard: some View {
+        HStack(alignment: .top, spacing: 8) {
             Text(HookSetup.zshrcLine)
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundColor(NotchStyle.primaryText)
+                .font(.system(size: 9.5, design: .monospaced))
+                .foregroundColor(NotchStyle.primaryText.opacity(0.85))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 6).fill(NotchStyle.rowBackground))
-            HStack(spacing: 8) {
-                Button(copied ? "Copied" : "Copy Line") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(HookSetup.zshrcLine, forType: .string)
-                    copied = true
-                }
-                .buttonStyle(PillButtonStyle())
-                Text("Try it with: sleep 11")
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundColor(NotchStyle.tertiaryText)
-                Spacer()
-                Label(isListening ? "Listening" : "Not listening", systemImage: isListening ? "dot.radiowaves.left.and.right" : "xmark.circle")
-                    .font(.system(size: 10))
-                    .foregroundColor(isListening ? NotchStyle.success : NotchStyle.failure)
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(HookSetup.zshrcLine, forType: .string)
+                copied = true
+            } label: {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(copied ? NotchStyle.success : NotchStyle.secondaryText)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
             }
-            Text("Settings: LCC_MIN_SECONDS (default 10), LCC_IGNORE, LCC_SOCKET. Start a command with a space to keep it private.")
-                .font(.system(size: 10))
-                .foregroundColor(NotchStyle.tertiaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+            .buttonStyle(.plain)
+            .help("Copy line")
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(10)
+        .frame(maxWidth: 440)
+        .background(
+            RoundedRectangle(cornerRadius: NotchStyle.cardCornerRadius, style: .continuous)
+                .fill(NotchStyle.rowBackground)
+        )
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
+                Circle()
+                    .fill(isListening ? NotchStyle.success : NotchStyle.failure)
+                    .frame(width: 6, height: 6)
+                Text(isListening ? "Listening" : "Not listening")
+            }
+            Text("Try: ") + Text("sleep 11").font(.system(size: 10, design: .monospaced))
+            Image(systemName: "info.circle")
+                .font(.system(size: 11))
+                .help("Settings: LCC_MIN_SECONDS (default 10), LCC_IGNORE, LCC_SOCKET. Start a command with a space to keep it private.")
+        }
+        .font(.system(size: 10, design: .rounded))
+        .foregroundColor(NotchStyle.tertiaryText)
     }
 }

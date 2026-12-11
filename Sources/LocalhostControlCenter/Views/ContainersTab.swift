@@ -37,7 +37,7 @@ struct ContainersTab: View {
                 EmptyStateView(symbol: "shippingbox", title: "No containers", message: "Docker is running but has no containers.")
             } else {
                 ScrollView {
-                    LazyVStack(spacing: 4) {
+                    LazyVStack(spacing: 6) {
                         ForEach(containers.containers) { container in
                             ContainerRow(
                                 container: container,
@@ -49,42 +49,53 @@ struct ContainersTab: View {
                         }
                     }
                 }
+                .scrollIndicators(.hidden)
             }
         }
     }
 }
 
+/// Docker could not be reached: what to do, every socket path that was tried
+/// and the command for a custom socket path.
 private struct ConnectionProblemView: View {
     let title: String
     let message: String
     let paths: [String]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Banner(text: title, color: NotchStyle.warning)
-            Text(message)
-                .font(.system(size: 11))
-                .foregroundColor(NotchStyle.secondaryText)
-            Text("Paths tried:")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundColor(NotchStyle.secondaryText)
+        EmptyStateView(symbol: "shippingbox", title: title, message: message, symbolColor: NotchStyle.warning) {
             VStack(alignment: .leading, spacing: 2) {
+                caption("Sockets tried")
                 ForEach(paths, id: \.self) { path in
                     Text(Formatting.shortenPath(path))
-                        .font(.system(size: 10, design: .monospaced))
+                        .font(.system(size: 9.5, design: .monospaced))
                         .foregroundColor(NotchStyle.tertiaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                caption("Custom socket")
+                    .padding(.top, 6)
+                Text("defaults write dev.localhostcontrolcenter.app dockerSocketPath /path/to/docker.sock")
+                    .font(.system(size: 9.5, design: .monospaced))
+                    .foregroundColor(NotchStyle.secondaryText)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Text("Custom path: defaults write dev.localhostcontrolcenter.app dockerSocketPath /path/to/docker.sock")
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundColor(NotchStyle.tertiaryText)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
+            .padding(10)
+            .frame(maxWidth: 420, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: NotchStyle.cardCornerRadius, style: .continuous)
+                    .fill(NotchStyle.rowBackground)
+            )
+            .padding(.top, 4)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func caption(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .medium, design: .rounded))
+            .foregroundColor(NotchStyle.tertiaryText)
+            .padding(.bottom, 1)
     }
 }
 
@@ -99,7 +110,7 @@ private struct ContainerRow: View {
         HStack(spacing: 10) {
             Circle()
                 .fill(NotchStyle.color(for: container.statusLevel))
-                .frame(width: 8, height: 8)
+                .frame(width: 7, height: 7)
                 .help(container.status)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -139,7 +150,7 @@ private struct ContainerRow: View {
                     Text(Formatting.formatMemory(used: usage?.memoryUsed, limit: usage?.memoryLimit))
                         .foregroundColor(NotchStyle.tertiaryText)
                 }
-                .font(.system(size: 10, design: .monospaced))
+                .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
                 .lineLimit(1)
                 .help("CPU and memory (used / limit)")
             } else {
@@ -152,9 +163,7 @@ private struct ContainerRow: View {
 
             actions
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(NotchStyle.rowBackground))
+        .notchRow()
     }
 
     @ViewBuilder

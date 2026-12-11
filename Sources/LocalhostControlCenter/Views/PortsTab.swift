@@ -40,7 +40,7 @@ struct PortsTab: View {
             )
         } else {
             ScrollView {
-                LazyVStack(spacing: 4) {
+                LazyVStack(spacing: 6) {
                     ForEach(ports.ports) { port in
                         PortRow(
                             port: port,
@@ -54,6 +54,7 @@ struct PortsTab: View {
                     }
                 }
             }
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -72,7 +73,7 @@ private struct PortRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(":\(String(port.port))")
-                .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                .font(.system(size: 13, weight: .semibold, design: .rounded).monospacedDigit())
                 .foregroundColor(NotchStyle.primaryText)
                 .frame(width: 58, alignment: .leading)
 
@@ -107,9 +108,7 @@ private struct PortRow: View {
             Spacer(minLength: 6)
             actionView
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 8).fill(NotchStyle.rowBackground))
+        .notchRow()
     }
 
     private var commandLine: String {

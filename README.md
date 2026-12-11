@@ -6,7 +6,7 @@ A small native macOS utility that lives in the notch and shows what is running o
 - **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop containers with a status dot, compose project/service, image, CPU %, memory used/limit, published ports and **Restart** / **Start** buttons. The notch flashes when a running container exits, turns unhealthy or crash loops under a restart policy.
 - **Commands**: a zsh hook reports commands that ran longer than 10 seconds. The notch flashes `✓ npm test · 2m 14s` or `✗ exit 1 · terraform apply` when they finish, and the last 25 are listed with exit status, duration, directory and time. Commands stopped with Ctrl-C (exit 130) are listed as interrupted without a flash or sound.
 
-Collapsed, the app is a black strip around the notch with a status icon on the left and the listening port count on the right (`:5`). Hover over it (or click it) to open the panel with the Ports / Containers / Commands tabs; move the cursor away to close it. On displays without a notch a "fake notch" pill is drawn at the top center of the screen instead.
+Collapsed, the app is a slim black strip that curves out of the notch, with a status icon on the left and the listening port count on the right (`:5`). Hover over it (or click it) to open the panel with the Ports / Containers / Commands tabs; move the cursor away to close it. On displays without a notch a "fake notch" pill is drawn at the top center of the screen instead.
 
 ## Requirements
 

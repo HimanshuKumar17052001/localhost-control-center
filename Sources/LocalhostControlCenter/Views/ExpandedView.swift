@@ -1,37 +1,22 @@
 import LCCCore
 import SwiftUI
 
-/// The hover panel: tab picker and the selected tab, laid out below the notch.
+/// The hover panel: a segmented tab bar and the selected tab, laid out below the
+/// notch. The current alert sits in the empty area right of the notch.
 struct ExpandedView: View {
     @ObservedObject var state: NotchState
     @ObservedObject var alerts: AlertCenter
     @ObservedObject var ports: PortsStore
     @ObservedObject var containers: ContainersStore
     @ObservedObject var commands: CommandsStore
+    @Namespace private var tabNamespace
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                ForEach(PanelTab.allCases, id: \.self) { tab in
-                    TabButton(
-                        title: tab.title,
-                        count: count(for: tab),
-                        showsDot: tab == .containers && containers.needsAttention,
-                        isSelected: state.selectedTab == tab
-                    ) {
-                        state.selectedTab = tab
-                    }
-                }
-                Spacer(minLength: 0)
-                if let alert = alerts.current {
-                    Label(alert.title, systemImage: alert.symbolName)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(NotchStyle.color(for: alert.severity))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 180, alignment: .trailing)
-                }
-            }
+        // 14pt inside the body, which starts after the top flare, so 14pt row
+        // corners sit concentric with the 28pt bottom corners.
+        let sideInset = NotchLayout.corners(for: .expanded).top + 14
+        VStack(spacing: 10) {
+            tabBar
 
             Group {
                 switch state.selectedTab {
@@ -45,12 +30,51 @@ struct ExpandedView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(.top, state.notchSize.height + 6)
-        // 14pt inside the body, which starts after the top flare, so 14pt row
-        // corners sit concentric with the 28pt bottom corners.
-        .padding(.horizontal, NotchLayout.corners(for: .expanded).top + 14)
+        .padding(.top, state.notchSize.height + 8)
+        .padding(.horizontal, sideInset)
         .padding(.bottom, 14)
         .frame(width: NotchLayout.expandedSize.width, height: NotchLayout.expandedSize.height, alignment: .top)
+        .overlay(alignment: .topTrailing) {
+            if let alert = alerts.current {
+                Label(alert.title, systemImage: alert.symbolName)
+                    .font(.system(size: 10.5, weight: .medium, design: .rounded))
+                    .foregroundColor(NotchStyle.color(for: alert.severity))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: alertMaxWidth(trailingInset: sideInset), alignment: .trailing)
+                    .frame(height: state.notchSize.height)
+                    .padding(.trailing, sideInset)
+                    .help(alert.detail ?? alert.title)
+            }
+        }
+    }
+
+    /// One capsule track with a selection capsule that slides between segments.
+    private var tabBar: some View {
+        HStack(spacing: 2) {
+            ForEach(PanelTab.allCases, id: \.self) { tab in
+                TabSegment(
+                    title: tab.title,
+                    count: count(for: tab),
+                    showsDot: tab == .containers && containers.needsAttention,
+                    isSelected: state.selectedTab == tab,
+                    namespace: tabNamespace
+                ) {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                        state.selectedTab = tab
+                    }
+                }
+            }
+        }
+        .padding(3)
+        .background(Capsule().fill(Color.white.opacity(0.06)))
+    }
+
+    /// Width left for the alert between the notch and the trailing inset, with a
+    /// 12pt gap to the notch.
+    private func alertMaxWidth(trailingInset: CGFloat) -> CGFloat {
+        let side = (NotchLayout.expandedSize.width - state.notchSize.width) / 2
+        return max(0, side - trailingInset - 12)
     }
 
     private func count(for tab: PanelTab) -> String? {
@@ -66,31 +90,38 @@ struct ExpandedView: View {
     }
 }
 
-private struct TabButton: View {
+private struct TabSegment: View {
     let title: String
     let count: String?
     let showsDot: Bool
     let isSelected: Bool
+    let namespace: Namespace.ID
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: 5) {
                 Text(title)
+                    .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                 if let count {
                     Text(count)
-                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                        .foregroundColor(isSelected ? .black.opacity(0.6) : NotchStyle.tertiaryText)
+                        .font(.system(size: 10.5, weight: .medium, design: .rounded).monospacedDigit())
+                        .foregroundColor(isSelected ? NotchStyle.secondaryText : NotchStyle.tertiaryText)
                 }
                 if showsDot {
-                    Circle().fill(NotchStyle.failure).frame(width: 6, height: 6)
+                    Circle().fill(NotchStyle.failure).frame(width: 5, height: 5)
                 }
             }
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundColor(isSelected ? .black : NotchStyle.secondaryText)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(isSelected ? Color.white : Color.white.opacity(0.08)))
+            .foregroundColor(isSelected ? NotchStyle.primaryText : NotchStyle.secondaryText)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background {
+                if isSelected {
+                    Capsule()
+                        .fill(Color.white.opacity(0.14))
+                        .matchedGeometryEffect(id: "tabSelection", in: namespace)
+                }
+            }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

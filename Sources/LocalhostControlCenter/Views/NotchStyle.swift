@@ -6,7 +6,12 @@ enum NotchStyle {
     static let primaryText = Color.white
     static let secondaryText = Color.white.opacity(0.62)
     static let tertiaryText = Color.white.opacity(0.42)
-    static let rowBackground = Color.white.opacity(0.06)
+    static let rowBackground = Color.white.opacity(0.055)
+    /// List rows. 14pt rows inset 14pt from the panel body sit concentric with
+    /// its 28pt bottom corners.
+    static let rowCornerRadius: CGFloat = 14
+    /// Banners and small cards such as the code card in empty states.
+    static let cardCornerRadius: CGFloat = 12
     static let success = Color(red: 0.35, green: 0.85, blue: 0.45)
     static let warning = Color(red: 1.0, green: 0.78, blue: 0.25)
     static let failure = Color(red: 1.0, green: 0.38, blue: 0.35)
@@ -29,6 +34,26 @@ enum NotchStyle {
     }
 }
 
+/// Padding and rounded background shared by the rows of every tab.
+private struct NotchRowModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(
+                RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
+                    .fill(NotchStyle.rowBackground)
+            )
+    }
+}
+
+extension View {
+    /// Styles the view as a list row in the expanded panel.
+    func notchRow() -> some View {
+        modifier(NotchRowModifier())
+    }
+}
+
 /// Small rounded button that reads well on black.
 struct PillButtonStyle: ButtonStyle {
     var tint: Color = .white
@@ -44,12 +69,12 @@ struct PillButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold, design: .rounded))
                 .foregroundColor(tint.opacity(isEnabled ? 1 : 0.4))
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 10)
                 .padding(.vertical, 4)
                 .background(
-                    Capsule().fill(tint.opacity(configuration.isPressed ? 0.32 : 0.16))
+                    Capsule().fill(tint.opacity(configuration.isPressed ? 0.28 : 0.14))
                 )
                 .contentShape(Capsule())
         }
@@ -95,35 +120,56 @@ struct Banner: View {
                 .buttonStyle(.plain)
             }
         }
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(color.opacity(0.14)))
+        .padding(10)
+        .background(
+            RoundedRectangle(cornerRadius: NotchStyle.cardCornerRadius, style: .continuous)
+                .fill(color.opacity(0.14))
+        )
     }
 }
 
-/// Centered icon, title and explanation for empty or error states.
+/// Centered icon, title and explanation for empty or error states. If the
+/// content is taller than the tab (a long error, many socket paths) it scrolls
+/// instead of spilling over the tab bar.
 struct EmptyStateView<Footer: View>: View {
     let symbol: String
     let title: String
     let message: String
+    var symbolColor: Color = NotchStyle.tertiaryText
+    var messageWidth: CGFloat = 340
     @ViewBuilder var footer: Footer
 
     var body: some View {
-        VStack(spacing: 8) {
+        ViewThatFits(in: .vertical) {
+            stack
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            ScrollView {
+                stack
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity)
+            }
+            .scrollIndicators(.hidden)
+        }
+    }
+
+    private var stack: some View {
+        VStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .regular))
-                .foregroundColor(NotchStyle.tertiaryText)
+                .font(.system(size: 18, weight: .regular))
+                .foregroundColor(symbolColor)
             Text(title)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
                 .foregroundColor(NotchStyle.primaryText)
+                .multilineTextAlignment(.center)
             Text(message)
                 .font(.system(size: 11))
                 .foregroundColor(NotchStyle.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: messageWidth)
             footer
         }
-        .padding(.horizontal, 24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.horizontal, 8)
     }
 }
 
