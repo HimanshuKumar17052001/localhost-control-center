@@ -6,9 +6,9 @@ final class FlashAlertTests: XCTestCase {
     private let dbID = String(repeating: "b", count: 64)
     private let jobID = String(repeating: "c", count: 64)
 
-    func testSuccessfulCommand() {
+    func testSuccessfulCommand() throws {
         let event = CommandEvent(command: "npm test", exitCode: 0, durationSeconds: 134.2, cwd: "/Users/me/app")
-        let alert = FlashAlertFactory.alert(for: event, home: "/Users/me")
+        let alert = try XCTUnwrap(FlashAlertFactory.alert(for: event, home: "/Users/me"))
         XCTAssertEqual(alert.title, "npm test · 2m 14s")
         XCTAssertEqual(alert.detail, "Finished in 2m 14s · ~/app")
         XCTAssertEqual(alert.severity, .success)
@@ -19,9 +19,9 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertEqual(alert.createdAt, event.finishedAt)
     }
 
-    func testFailedCommand() {
+    func testFailedCommand() throws {
         let event = CommandEvent(command: "terraform apply", exitCode: 1, durationSeconds: 42)
-        let alert = FlashAlertFactory.alert(for: event)
+        let alert = try XCTUnwrap(FlashAlertFactory.alert(for: event))
         XCTAssertEqual(alert.title, "exit 1 · terraform apply")
         XCTAssertEqual(alert.detail, "Failed after 42s")
         XCTAssertEqual(alert.severity, .error)
@@ -29,9 +29,23 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertEqual(alert.soundName, "Basso")
     }
 
-    func testLongAndMultilineCommandsAreShortened() {
+    func testCtrlCDoesNotFlash() throws {
+        let interrupted = CommandEvent(command: "npm run dev", exitCode: 130, durationSeconds: 3600)
+        XCTAssertTrue(interrupted.wasInterrupted)
+        XCTAssertFalse(interrupted.succeeded)
+        XCTAssertNil(FlashAlertFactory.alert(for: interrupted))
+
+        // Other signals still count as failures: 143 is SIGTERM, 137 SIGKILL.
+        for code in [1, 2, 137, 143] {
+            let event = CommandEvent(command: "make", exitCode: code, durationSeconds: 20)
+            XCTAssertFalse(event.wasInterrupted)
+            XCTAssertEqual(try XCTUnwrap(FlashAlertFactory.alert(for: event)).severity, .error, "exit \(code)")
+        }
+    }
+
+    func testLongAndMultilineCommandsAreShortened() throws {
         let long = "docker build --platform linux/amd64 -t registry.example.com/team/service:latest ."
-        let alert = FlashAlertFactory.alert(for: CommandEvent(command: long, exitCode: 0, durationSeconds: 61))
+        let alert = try XCTUnwrap(FlashAlertFactory.alert(for: CommandEvent(command: long, exitCode: 0, durationSeconds: 61)))
         XCTAssertEqual(alert.title, "docker build --platform linux/amd64 -t registry… · 1m 01s")
 
         XCTAssertEqual(FlashAlertFactory.displayCommand("make\n  deploy", maxLength: 48), "make …")
@@ -56,6 +70,24 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertEqual(alerts.map(\.targetTab), [.containers, .containers])
         XCTAssertEqual(alerts.map(\.symbolName), ["exclamationmark.triangle.fill", "shippingbox.fill"])
         XCTAssertEqual(alerts.map(\.soundName), ["Basso", "Glass"])
+    }
+
+    func testStopFromTheCLIAndCrashLoopFlashes() {
+        let alerts = FlashAlertFactory.alerts(for: [
+            .exited(id: apiID, name: "api", exitCode: 143),
+            .restarting(id: dbID, name: "worker", exitCode: 1)
+        ])
+        XCTAssertEqual(alerts.map(\.title), ["api exited (143)", "worker restarting (exit 1)"])
+        XCTAssertEqual(alerts.map(\.severity), [.info, .error])
+        XCTAssertEqual(alerts.map(\.soundName), ["Glass", "Basso"])
+
+        let loops = FlashAlertFactory.alerts(for: [
+            .restarting(id: apiID, name: "api", exitCode: 1),
+            .restarting(id: dbID, name: "db", exitCode: 1),
+            .restarting(id: jobID, name: "worker", exitCode: 2)
+        ])
+        XCTAssertEqual(loops.map(\.title), ["3 containers restarting"])
+        XCTAssertEqual(loops.first?.severity, .error)
     }
 
     func testManyContainerAlertsAreCombined() {

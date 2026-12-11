@@ -23,7 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts))
         }
         commands.onEvent = { [weak self] event in
-            self?.alertCenter.post(FlashAlertFactory.alert(for: event))
+            // Commands stopped with Ctrl-C are listed but do not flash.
+            guard let alert = FlashAlertFactory.alert(for: event) else { return }
+            self?.alertCenter.post(alert)
         }
         // Poll faster and sample container stats only while the panel is open.
         state.$isExpanded

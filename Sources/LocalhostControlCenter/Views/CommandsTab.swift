@@ -46,9 +46,9 @@ private struct CommandRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: event.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill")
+            Image(systemName: symbolName)
                 .font(.system(size: 13))
-                .foregroundColor(event.succeeded ? NotchStyle.success : NotchStyle.failure)
+                .foregroundColor(symbolColor)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(FlashAlertFactory.displayCommand(event.command, maxLength: 120))
@@ -58,8 +58,11 @@ private struct CommandRow: View {
                     .truncationMode(.middle)
                     .help(event.command)
                 HStack(spacing: 6) {
-                    if !event.succeeded {
-                        Text("exit \(event.exitCode)")
+                    if event.wasInterrupted {
+                        Text("interrupted")
+                            .foregroundColor(NotchStyle.secondaryText)
+                    } else if !event.succeeded {
+                        Text("exit \(String(event.exitCode))")
                             .foregroundColor(NotchStyle.failure)
                     }
                     if let cwd = event.cwd, !cwd.isEmpty {
@@ -88,6 +91,16 @@ private struct CommandRow: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 8).fill(NotchStyle.rowBackground))
+    }
+
+    private var symbolName: String {
+        if event.wasInterrupted { return "stop.circle.fill" }
+        return event.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill"
+    }
+
+    private var symbolColor: Color {
+        if event.wasInterrupted { return NotchStyle.secondaryText }
+        return event.succeeded ? NotchStyle.success : NotchStyle.failure
     }
 }
 
@@ -128,9 +141,10 @@ private struct HookSetupHelp: View {
                     .font(.system(size: 10))
                     .foregroundColor(isListening ? NotchStyle.success : NotchStyle.failure)
             }
-            Text("Settings: LCC_MIN_SECONDS (default 10), LCC_IGNORE, LCC_SOCKET")
+            Text("Settings: LCC_MIN_SECONDS (default 10), LCC_IGNORE, LCC_SOCKET. Start a command with a space to keep it private.")
                 .font(.system(size: 10))
                 .foregroundColor(NotchStyle.tertiaryText)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

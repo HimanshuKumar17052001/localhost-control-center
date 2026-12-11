@@ -91,7 +91,11 @@ public enum FlashAlertFactory {
     public static let maxSeparateContainerAlerts = 2
 
     /// "npm test · 2m 14s" on success, "exit 1 · terraform apply" on failure.
-    public static func alert(for event: CommandEvent, home: String = NSHomeDirectory()) -> FlashAlert {
+    /// Nil for commands stopped with Ctrl-C (exit 130): the user was at the keyboard
+    /// and stopped it on purpose, so neither a flash nor the failure sound helps.
+    /// They are still listed in the Commands tab.
+    public static func alert(for event: CommandEvent, home: String = NSHomeDirectory()) -> FlashAlert? {
+        guard !event.wasInterrupted else { return nil }
         let command = displayCommand(event.command, maxLength: maxCommandLength)
         let duration = Formatting.formatDuration(event.durationSeconds)
         let title = event.succeeded
@@ -131,10 +135,13 @@ public enum FlashAlertFactory {
 
         let count = containerAlerts.count
         let allExited = containerAlerts.allSatisfy { if case .exited = $0 { return true } else { return false } }
+        let allRestarting = containerAlerts.allSatisfy { if case .restarting = $0 { return true } else { return false } }
         let allUnhealthy = containerAlerts.allSatisfy { if case .unhealthy = $0 { return true } else { return false } }
         let title: String
         if allExited {
             title = "\(count) containers stopped"
+        } else if allRestarting {
+            title = "\(count) containers restarting"
         } else if allUnhealthy {
             title = "\(count) containers are unhealthy"
         } else {

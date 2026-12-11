@@ -8,6 +8,9 @@
 #   LCC_SOCKET       path of the app's event socket
 #   LCC_IGNORE       array of command names that are never reported (interactive tools)
 #
+# Never reported: commands typed with a leading space (the histignorespace
+# convention, handy for command lines with secrets) and jobs suspended with Ctrl-Z.
+#
 # Each report is one JSON line written to the socket from a disowned background
 # subshell, so the prompt never waits for the app. Safe to source repeatedly.
 
@@ -52,15 +55,23 @@ _lcc_event_json() {
   REPLY="{\"type\":\"command_finished\",\"command\":\"$cmd\",\"exit_code\":$2,\"duration\":$3,\"cwd\":\"$cwd\",\"term_program\":$term,\"shell_pid\":$$,\"finished_at\":$EPOCHREALTIME}"
 }
 
-# True if the command's first word (after VAR=value prefixes) is in LCC_IGNORE.
+# True if the command's first word is in LCC_IGNORE. Skips VAR=value prefixes,
+# precommand words (sudo, time, nohup, env, command, builtin, noglob, exec) and
+# options that follow them, so "sudo -E vim" and "time htop" count as vim and htop.
 _lcc_is_ignored() {
   emulate -L zsh
   setopt extendedglob
   local -a words
+  local -a precommands=(sudo time nohup env command builtin noglob exec)
   words=(${(z)1})
-  local word
+  local word after_precommand=0
   for word in $words; do
     [[ $word == [[:alpha:]_][[:alnum:]_]#=* ]] && continue
+    if (( ${precommands[(Ie)$word]} )); then
+      after_precommand=1
+      continue
+    fi
+    (( after_precommand )) && [[ $word == -* ]] && continue
     (( ${LCC_IGNORE[(Ie)$word]} || ${LCC_IGNORE[(Ie)${word:t}]} ))
     return
   done
@@ -68,6 +79,12 @@ _lcc_is_ignored() {
 }
 
 _lcc_preexec() {
+  # $1 is the line as typed. A leading space keeps a command out of history
+  # (setopt histignorespace); treat it as private and do not report it either.
+  if [[ ${1-} == ' '* ]]; then
+    typeset -g _lcc_cmd="" _lcc_start=""
+    return 0
+  fi
   typeset -g _lcc_cmd=${1:-${3-}}
   typeset -g _lcc_start=$EPOCHREALTIME
 }
@@ -80,6 +97,8 @@ _lcc_precmd() {
   _lcc_cmd=""
   _lcc_start=""
   [[ -n $cmd && -n $start ]] || return $ec
+  # 146 = 128 + SIGTSTP: suspended with Ctrl-Z, the job has not finished.
+  (( ec == 146 )) && return $ec
 
   local -F3 duration=$(( EPOCHREALTIME - start ))
   local min=${LCC_MIN_SECONDS:-10}

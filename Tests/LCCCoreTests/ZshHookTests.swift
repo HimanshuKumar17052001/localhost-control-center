@@ -85,6 +85,107 @@ final class ZshHookTests: XCTestCase {
         """, result.stderr)
     }
 
+    func testIgnoreListLooksPastPrecommandWords() throws {
+        let script = #"""
+        source "$1"
+        for c in "sudo vim /etc/hosts" "time htop" "nohup tail -f app.log" "env FOO=1 vim" "env -i nvim" \
+                 "sudo -E nvim x" "command less x" "builtin vi" "noglob man ls" "exec ssh host" \
+                 "sudo make install" "time make test" "nohup ./server" "sudo"; do
+          _lcc_is_ignored "$c" && print -r -- "ignored:$c" || print -r -- "reported:$c"
+        done
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook], environment: ["LCC_FORCE": "1"])
+        XCTAssertEqual(result.stdout, """
+        ignored:sudo vim /etc/hosts
+        ignored:time htop
+        ignored:nohup tail -f app.log
+        ignored:env FOO=1 vim
+        ignored:env -i nvim
+        ignored:sudo -E nvim x
+        ignored:command less x
+        ignored:builtin vi
+        ignored:noglob man ls
+        ignored:exec ssh host
+        reported:sudo make install
+        reported:time make test
+        reported:nohup ./server
+        reported:sudo
+
+        """, result.stderr)
+    }
+
+    func testLeadingSpaceCommandIsNotRecorded() throws {
+        let script = #"""
+        source "$1"
+        _lcc_preexec " curl -u me:token https://example.com" " curl -u me:token https://example.com" "curl"
+        print -r -- "space=[$_lcc_cmd][$_lcc_start]"
+        _lcc_preexec "curl https://example.com"
+        print -r -- "plain=[$_lcc_cmd][${+_lcc_start}]"
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook], environment: ["LCC_FORCE": "1"])
+        XCTAssertEqual(result.stdout, "space=[][]\nplain=[curl https://example.com][1]\n", result.stderr)
+    }
+
+    /// Runs a real interactive zsh reading typed lines from a file, so zsh itself calls
+    /// preexec. Its first argument keeps the leading space even with histignorespace.
+    func testInteractiveShellSkipsLinesTypedWithALeadingSpace() throws {
+        let directory = try TestSupport.makeShortTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        let input = directory + "/typed.zsh"
+        let lines = [
+            "setopt histignorespace",
+            #"source "$LCC_TEST_HOOK""#,
+            #"_lcc_test_probe() { print -r -- "recorded=[$_lcc_cmd]" }"#,
+            "add-zsh-hook preexec _lcc_test_probe",
+            " echo private",
+            "echo public",
+            ""
+        ]
+        try lines.joined(separator: "\n").write(toFile: input, atomically: true, encoding: .utf8)
+
+        let result = try TestSupport.runZsh(
+            #"exec /bin/zsh -f -i < "$1" 2>/dev/null"#,
+            arguments: [input],
+            environment: ["LCC_SOCKET": "/nonexistent/lcc.sock", "LCC_TEST_HOOK": hook]
+        )
+        XCTAssertEqual(result.stdout, "recorded=[]\nprivate\nrecorded=[echo public]\npublic\n", result.stderr)
+    }
+
+    /// Ctrl-Z (146) and leading-space commands are never sent; Ctrl-C (130) is sent and
+    /// the app decides not to flash it. `_lcc_event_json` is stubbed to record what
+    /// would be sent and `zsocket` to fail, so nothing connects anywhere.
+    func testSuspendedAndPrivateCommandsAreNotSent() throws {
+        let systemSockets = ["/var/run/mDNSResponder", "/var/run/syslog", "/private/var/run/mDNSResponder"]
+        guard let anySocket = systemSockets.first(where: DockerSocketLocator.isUnixSocket) else {
+            throw XCTSkip("No system Unix socket found to satisfy the hook's -S check")
+        }
+        let script = #"""
+        source "$1"
+        zsocket() { return 1 }
+        _lcc_event_json() { print -r -- "send:$1:$2"; REPLY='{}' }
+        _lcc_preexec "npm run dev"; (exit 146); _lcc_precmd; print -r -- "suspended=$?"
+        _lcc_preexec "npm run dev"; (exit 130); _lcc_precmd; print -r -- "interrupted=$?"
+        _lcc_preexec " PGPASSWORD=x psql -c 'select 1'"; (exit 0); _lcc_precmd; print -r -- "private=$?"
+        _lcc_preexec "sudo vim /etc/hosts"; (exit 0); _lcc_precmd; print -r -- "sudo-vim=$?"
+        _lcc_preexec "make build"; (exit 2); _lcc_precmd; print -r -- "failed=$?"
+        """#
+        let result = try TestSupport.runZsh(
+            script,
+            arguments: [hook],
+            environment: ["LCC_FORCE": "1", "LCC_MIN_SECONDS": "0", "LCC_SOCKET": anySocket]
+        )
+        XCTAssertEqual(result.stdout, """
+        suspended=146
+        send:npm run dev:130
+        interrupted=130
+        private=0
+        sudo-vim=0
+        send:make build:2
+        failed=2
+
+        """, result.stderr)
+    }
+
     func testEventJSONDecodesWithExactCommandAndCwd() throws {
         let command = "echo \"quoted\" and\\nnewline\nsecond line\twith tab, back\\slash, ✓ café 日本"
         let directory = try TestSupport.makeShortTempDirectory()

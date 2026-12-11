@@ -80,6 +80,10 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var succeeded: Bool { exitCode == 0 }
+
+    /// Exit 130 (128 + SIGINT): stopped with Ctrl-C, usually on purpose (dev servers,
+    /// watchers, port-forwards). Listed as interrupted rather than failed.
+    public var wasInterrupted: Bool { exitCode == 130 }
 }
 
 public enum CommandEventDecoder {
