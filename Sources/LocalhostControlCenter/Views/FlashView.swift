@@ -10,7 +10,7 @@ struct FlashView: View {
     let onOpen: () -> Void
 
     var body: some View {
-        let inset = NotchLayout.corners(for: .flashing(alert)).top
+        let inset = NotchLayout.outline(for: .flashing(alert), notchHeight: notchSize.height).bodyInset
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Image(systemName: alert.sourceSymbolName)
@@ -24,7 +24,7 @@ struct FlashView: View {
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
-            // Keep the top row inside the body, clear of the transparent top flare.
+            // Center the icon and the time over the body, clear of the shoulders.
             .padding(.horizontal, inset)
             .frame(height: notchSize.height)
 

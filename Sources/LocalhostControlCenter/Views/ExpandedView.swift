@@ -12,9 +12,9 @@ struct ExpandedView: View {
     @Namespace private var tabNamespace
 
     var body: some View {
-        // 14pt inside the body, which starts after the top flare, so 14pt row
-        // corners sit concentric with the 28pt bottom corners.
-        let sideInset = NotchLayout.corners(for: .expanded).top + 14
+        // 14pt inside the body, which starts after the shoulder and the ear, so
+        // 14pt row corners sit concentric with the 28pt bottom corners.
+        let sideInset = NotchLayout.outline(for: .expanded, notchHeight: state.notchSize.height).bodyInset + 14
         VStack(spacing: 10) {
             tabBar
 
@@ -36,11 +36,13 @@ struct ExpandedView: View {
         .frame(width: NotchLayout.expandedSize.width, height: NotchLayout.expandedSize.height, alignment: .top)
         .overlay(alignment: .topTrailing) {
             if let alert = alerts.current {
+                // Tail truncation keeps the subject ("acme-worker-1 is unhe…",
+                // "exit 1 · terraform ap…"); the tooltip has the full text.
                 Label(alert.title, systemImage: alert.symbolName)
                     .font(.system(size: 10.5, weight: .medium, design: .rounded))
                     .foregroundColor(NotchStyle.color(for: alert.severity))
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
                     .frame(maxWidth: alertMaxWidth(trailingInset: sideInset), alignment: .trailing)
                     .frame(height: state.notchSize.height)
                     .padding(.trailing, sideInset)

@@ -9,7 +9,7 @@ struct CollapsedView: View {
     @ObservedObject var containers: ContainersStore
 
     var body: some View {
-        let inset = NotchLayout.corners(for: .collapsed).top
+        let inset = NotchLayout.outline(for: .collapsed, notchHeight: state.notchSize.height).bodyInset
         let wing = NotchLayout.collapsedWing - inset
         HStack(spacing: 0) {
             Image(systemName: containers.needsAttention ? "exclamationmark.triangle.fill" : "network")

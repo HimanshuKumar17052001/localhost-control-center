@@ -118,7 +118,11 @@ final class NotchWindowController {
     // MARK: - Hover
 
     private func configureHover() {
-        hover.hitRect = { [weak self] in self?.targetFrame ?? .zero }
+        hover.hitRects = { [weak self] in
+            guard let self else { return [] }
+            let outline = NotchLayout.outline(for: self.state.mode, notchHeight: self.geometry.notchHeight)
+            return NotchOutline.hitRects(forWindowFrame: self.targetFrame, metrics: outline)
+        }
         hover.isExpanded = { [weak self] in self?.state.isExpanded ?? false }
         hover.onExpand = { [weak self] in
             guard let self else { return }

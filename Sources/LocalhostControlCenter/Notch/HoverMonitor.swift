@@ -9,8 +9,10 @@ final class HoverMonitor {
     static let expandDelay: TimeInterval = 0.15
     static let collapseDelay: TimeInterval = 0.4
 
-    /// Current hit area in screen coordinates (collapsed, flashing or expanded frame).
-    var hitRect: () -> CGRect = { .zero }
+    /// Current hit area in screen coordinates: the visible parts of the
+    /// collapsed, flashing or expanded panel, without the transparent strips
+    /// beside its body.
+    var hitRects: () -> [CGRect] = { [] }
     var isExpanded: () -> Bool = { false }
     var onExpand: () -> Void = {}
     var onCollapse: () -> Void = {}
@@ -54,9 +56,12 @@ final class HoverMonitor {
 
     private func isInside() -> Bool {
         // Extend the top edge: the cursor at the very top of the screen reports y == maxY.
-        var rect = hitRect()
-        rect.size.height += 4
-        return rect.contains(NSEvent.mouseLocation)
+        let location = NSEvent.mouseLocation
+        return hitRects().contains { rect in
+            var rect = rect
+            rect.size.height += 4
+            return rect.contains(location)
+        }
     }
 
     private func mouseMoved() {
