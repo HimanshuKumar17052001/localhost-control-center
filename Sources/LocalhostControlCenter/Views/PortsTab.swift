@@ -90,19 +90,24 @@ private struct PortRow: View {
                         Badge(text: "LAN")
                             .help("Bound to all interfaces (\(port.addresses.joined(separator: ", "))): reachable from other machines on the network")
                     }
+                }
+                HStack(spacing: 6) {
+                    // On the second line the container name has room next to the
+                    // forwarder's command line, which truncates first.
                     if case .stopContainer(_, let name) = action {
                         Label(name, systemImage: "shippingbox")
                             .font(.system(size: 10, weight: .medium))
                             .foregroundColor(NotchStyle.info)
                             .lineLimit(1)
+                            .layoutPriority(1)
                     }
+                    Text(commandLine)
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundColor(NotchStyle.tertiaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(port.commandLine ?? port.processName)
                 }
-                Text(commandLine)
-                    .font(.system(size: 10, design: .monospaced))
-                    .foregroundColor(NotchStyle.tertiaryText)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .help(port.commandLine ?? port.processName)
             }
 
             Spacer(minLength: 6)

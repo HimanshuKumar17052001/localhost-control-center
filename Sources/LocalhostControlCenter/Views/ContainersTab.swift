@@ -158,7 +158,7 @@ private struct ContainerRow: View {
                     .font(.system(size: 10))
                     .foregroundColor(NotchStyle.tertiaryText)
                     .lineLimit(1)
-                    .frame(maxWidth: 120, alignment: .trailing)
+                    .frame(maxWidth: 160, alignment: .trailing)
             }
 
             actions
