@@ -2,9 +2,9 @@
 
 A small native macOS utility that lives in the notch and shows what is running on your machine:
 
-- **Ports**: every TCP port in the LISTEN state, the process that owns it (name, pid, full command line), a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force Kill** (SIGKILL) offered if the process ignores it. Ports published by a Docker container show the container name and a **Stop Container** button instead, and Docker/OrbStack port forwarders are never offered for killing.
-- **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop containers with a status dot, compose project/service, image, CPU %, memory used/limit, published ports and **Restart** / **Start** buttons. The notch flashes when a running container exits or turns unhealthy.
-- **Commands**: a zsh hook reports commands that ran longer than 10 seconds. The notch flashes `✓ npm test · 2m 14s` or `✗ exit 1 · terraform apply` when they finish, and the last 25 are listed with exit status, duration, directory and time.
+- **Ports**: every TCP port in the LISTEN state, the process that owns it (name, pid, full command line), a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force Kill** (SIGKILL) offered if the process ignores it. When a Docker/OrbStack port forwarder listens for a container's published port, its row shows the container name and a **Stop Container** button instead. Forwarders are never offered for killing, and a native process that happens to share the port number (Homebrew Postgres on `127.0.0.1:5432` next to a compose `db` on `*:5432`) keeps its own Kill button. macOS system services are labeled instead of killable, for example ControlCenter on :5000 and :7000, which is AirPlay Receiver (turn it off in System Settings > General > AirDrop & Handoff).
+- **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop containers with a status dot, compose project/service, image, CPU %, memory used/limit, published ports and **Restart** / **Start** buttons. The notch flashes when a running container exits, turns unhealthy or crash loops under a restart policy.
+- **Commands**: a zsh hook reports commands that ran longer than 10 seconds. The notch flashes `✓ npm test · 2m 14s` or `✗ exit 1 · terraform apply` when they finish, and the last 25 are listed with exit status, duration, directory and time. Commands stopped with Ctrl-C (exit 130) are listed as interrupted without a flash or sound.
 
 Collapsed, the app is a black strip around the notch with a status icon on the left and the listening port count on the right (`:5`). Hover over it (or click it) to open the panel with the Ports / Containers / Commands tabs; move the cursor away to close it. On displays without a notch a "fake notch" pill is drawn at the top center of the screen instead.
 
@@ -55,10 +55,16 @@ The hook uses zsh's `preexec` / `precmd` hooks and the built-in `zsh/net/socket`
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `LCC_MIN_SECONDS` | `10` | Only report commands that ran at least this many seconds. |
-| `LCC_IGNORE` | `(vim nvim vi nano less more man top htop btop ssh mosh tmux screen watch tail fzf lazygit)` | Commands (first word) that are never reported. |
+| `LCC_IGNORE` | `(vim nvim vi nano less more man top htop btop ssh mosh tmux screen watch tail fzf lazygit)` | Commands that are never reported. The first word is checked after `VAR=value` prefixes and the precommand words `sudo`, `time`, `nohup`, `env`, `command`, `builtin`, `noglob` and `exec` (plus their options), so `sudo -E vim` counts as `vim`. |
 | `LCC_SOCKET` | `$HOME/Library/Application Support/LocalhostControlCenter/events.sock` | Where the app listens. |
 
 Example: `export LCC_MIN_SECONDS=30` and `LCC_IGNORE+=(k9s)` in `~/.zshrc` after the source line.
+
+What gets reported:
+
+- The full command line is sent to the app and shown in the notch and the Commands tab, and it stays on screen during screen sharing. Start a command with a space to keep it private: commands typed with a leading space are never reported. This is the same convention as zsh's `setopt histignorespace`, which keeps them out of history.
+- Jobs suspended with Ctrl-Z (exit 146) are not reported. Resuming one with `fg` reports `fg` when it finishes.
+- Commands stopped with Ctrl-C (exit 130) are listed as interrupted but do not flash or play a sound.
 
 ### Sending a test event by hand
 
@@ -69,11 +75,11 @@ printf '{"type":"command_finished","command":"npm test","exit_code":0,"duration"
   "$PWD" "$(date +%s)" | nc -U "$HOME/Library/Application Support/LocalhostControlCenter/events.sock"
 ```
 
-Use a non-zero `exit_code` to see the failure style. Optional fields are `cwd`, `term_program`, `shell_pid` and `finished_at` (Unix seconds).
+Use a non-zero `exit_code` to see the failure style (`130` is shown as interrupted and does not flash). Optional fields are `cwd`, `term_program`, `shell_pid` and `finished_at` (Unix seconds).
 
 ## Docker and OrbStack
 
-The app talks to the Docker Engine API over its Unix socket and uses the first of these that exists:
+The app talks to the Docker Engine API over its Unix socket. It tries these in order and uses the first one that answers:
 
 1. The `dockerSocketPath` override (see below)
 2. `DOCKER_HOST`, if it is a `unix://` URL (only when the app is started from a shell that has it set)
@@ -83,6 +89,8 @@ The app talks to the Docker Engine API over its Unix socket and uses the first o
 6. `~/.rd/docker.sock` (Rancher Desktop)
 7. `/var/run/docker.sock`
 
+A socket file can stay on disk after its runtime stops. Paths that are missing, refuse the connection or are not accessible are skipped, so a leftover OrbStack socket does not hide a running Docker Desktop. A socket that accepts the connection but then times out or returns an error is reported instead of skipped.
+
 To use another socket:
 
 ```sh
@@ -90,7 +98,15 @@ defaults write dev.localhostcontrolcenter.app dockerSocketPath /path/to/docker.s
 defaults delete dev.localhostcontrolcenter.app dockerSocketPath   # back to auto-detection
 ```
 
-The container list is polled every 3 seconds, so alerts work while the panel is closed. CPU and memory are sampled only while the panel is open. Containers you restart or stop from the app do not raise alerts for 15 seconds, and removing containers (`docker compose down`) never raises one. If Docker is not running, the Containers tab says so and lists the paths it tried.
+The override is tried first. If nothing answers there, auto-detection continues with the list above.
+
+The container list is polled every 3 seconds, so alerts work while the panel is closed. CPU and memory are sampled only while the panel is open. If Docker is not running, the Containers tab says so and lists the paths it tried. Alert rules:
+
+- A running container that exits or dies raises an alert one poll (about 3 seconds) later, and only if it still exists and is still down. `docker compose down` stops and then removes each container, so it normally raises nothing. A container that is started again within that poll (`docker restart` from a terminal) raises nothing either.
+- Stops from a terminal (`docker stop`, `docker compose stop`) do raise an alert. Exit codes 0 and 143 (SIGTERM) are shown as information with the Glass sound; other codes, including 137 (SIGKILL after the stop timeout, or the OOM killer), are errors with the Basso sound.
+- A crash under a restart policy (`running` to `Restarting (1)`) raises an alert at most once every 5 minutes per container, and the collapsed notch turns red while a container is restarting.
+- A health check that turns unhealthy raises an alert right away.
+- Containers you restart, stop or start from the app raise no alerts for 15 seconds.
 
 ## Diagnostics
 
@@ -116,7 +132,7 @@ The app does not need Accessibility or Screen Recording permission. Hover detect
 
 The package has two targets plus tests:
 
-- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy and port-to-container matching, a small HTTP/1.1 client over Unix sockets and the Docker models, CPU/memory math, container alert diffing, the event socket server and decoder, notch geometry, flash alert text and formatting.
+- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force Kill decision and port-to-container matching, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, the event socket server and decoder, notch geometry, flash alert text and formatting.
 - **LocalhostControlCenter** (executable, AppKit + SwiftUI): the notch panel, hover handling, the menu bar item, `ObservableObject` stores that poll LCCCore on background tasks, the SwiftUI views and `--diagnose`.
 
 ```
@@ -126,7 +142,8 @@ Sources/
     Alerts/      FlashAlert (panel tabs, flash text, sounds)
     Commands/    CommandEvent, EventSocketServer
     Docker/      UnixHTTPClient, HTTPResponseParser, DockerClient, DockerModels,
-                 DockerSocketLocator, ContainerStats, ContainerStatus, ContainerAlertDetector
+                 DockerSocketLocator, ContainerStats, ContainerStatus,
+                 ContainerAlertDetector, ContainerAlertTracker
     Notch/       NotchGeometry
     Ports/       ListeningPort, LsofParser, PortScanner, ProcessControl, PortAction
     Support/     AppPaths, Formatting, HookSetup
