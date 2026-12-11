@@ -12,6 +12,8 @@ enum NotchStyle {
     static let rowCornerRadius: CGFloat = 14
     /// Banners and small cards such as the code card in empty states.
     static let cardCornerRadius: CGFloat = 12
+    /// Height of the fade at the bottom edge of scrolling lists.
+    static let listFadeHeight: CGFloat = 18
     static let success = Color(red: 0.35, green: 0.85, blue: 0.45)
     static let warning = Color(red: 1.0, green: 0.78, blue: 0.25)
     static let failure = Color(red: 1.0, green: 0.38, blue: 0.35)
@@ -51,6 +53,31 @@ extension View {
     /// Styles the view as a list row in the expanded panel.
     func notchRow() -> some View {
         modifier(NotchRowModifier())
+    }
+}
+
+/// Scrolling list of rows shared by the tabs, without scroll indicators. The
+/// bottom edge fades out so a row cut by it reads as "more below", and the
+/// content ends with padding of the same height so the last row clears the
+/// fade once the list is scrolled to the end.
+struct NotchList<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(spacing: 6) {
+                content
+            }
+            .padding(.bottom, NotchStyle.listFadeHeight)
+        }
+        .scrollIndicators(.hidden)
+        .mask {
+            VStack(spacing: 0) {
+                Rectangle()
+                LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: NotchStyle.listFadeHeight)
+            }
+        }
     }
 }
 

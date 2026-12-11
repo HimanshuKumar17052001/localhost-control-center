@@ -39,22 +39,19 @@ struct PortsTab: View {
                 message: "No process has a TCP port open in the LISTEN state."
             )
         } else {
-            ScrollView {
-                LazyVStack(spacing: 6) {
-                    ForEach(ports.ports) { port in
-                        PortRow(
-                            port: port,
-                            action: PortContainerMatcher.action(for: port, containers: containers.containers, ownPID: ownPID),
-                            isKilling: ports.killingIDs.contains(port.id),
-                            needsForce: ports.stubbornPIDs.contains(port.pid),
-                            busyContainerIDs: containers.busyIDs,
-                            onKill: { force in ports.kill(port, force: force) },
-                            onStopContainer: { id in containers.stopContainer(id: id) }
-                        )
-                    }
+            NotchList {
+                ForEach(ports.ports) { port in
+                    PortRow(
+                        port: port,
+                        action: PortContainerMatcher.action(for: port, containers: containers.containers, ownPID: ownPID),
+                        isKilling: ports.killingIDs.contains(port.id),
+                        needsForce: ports.stubbornPIDs.contains(port.pid),
+                        busyContainerIDs: containers.busyIDs,
+                        onKill: { force in ports.kill(port, force: force) },
+                        onStopContainer: { id in containers.stopContainer(id: id) }
+                    )
                 }
             }
-            .scrollIndicators(.hidden)
         }
     }
 

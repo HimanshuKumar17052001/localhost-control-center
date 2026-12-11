@@ -29,14 +29,11 @@ struct CommandsTab: View {
                 }
                 .padding(.leading, 12)
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    ScrollView {
-                        LazyVStack(spacing: 6) {
-                            ForEach(commands.events) { event in
-                                CommandRow(event: event, now: context.date)
-                            }
+                    NotchList {
+                        ForEach(commands.events) { event in
+                            CommandRow(event: event, now: context.date)
                         }
                     }
-                    .scrollIndicators(.hidden)
                 }
             }
         }
@@ -105,8 +102,9 @@ private struct CommandRow: View {
     }
 }
 
-/// Empty state: how to enable the zsh hook. The hook settings live in the
-/// tooltip of the info icon to keep the state short.
+/// Empty state: how to enable the zsh hook. The privacy hint stays visible; the
+/// hook settings live in the tooltip of the info icon (and the README) to keep
+/// the state short.
 private struct HookSetupHelp: View {
     let isListening: Bool
     @State private var copied = false
@@ -163,17 +161,21 @@ private struct HookSetupHelp: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 5) {
-                Circle()
-                    .fill(isListening ? NotchStyle.success : NotchStyle.failure)
-                    .frame(width: 6, height: 6)
-                Text(isListening ? "Listening" : "Not listening")
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(isListening ? NotchStyle.success : NotchStyle.failure)
+                        .frame(width: 6, height: 6)
+                    Text(isListening ? "Listening" : "Not listening")
+                }
+                Text("Try: ") + Text("sleep 11").font(.system(size: 10, design: .monospaced))
+                Image(systemName: "info.circle")
+                    .font(.system(size: 11))
+                    .help("Settings: LCC_MIN_SECONDS (default 10), LCC_IGNORE, LCC_SOCKET.")
             }
-            Text("Try: ") + Text("sleep 11").font(.system(size: 10, design: .monospaced))
-            Image(systemName: "info.circle")
-                .font(.system(size: 11))
-                .help("Settings: LCC_MIN_SECONDS (default 10), LCC_IGNORE, LCC_SOCKET. Start a command with a space to keep it private.")
+            // Visible, not in a tooltip: commands stay on screen during screen sharing.
+            Text("Start a command with a space to keep it private.")
         }
         .font(.system(size: 10, design: .rounded))
         .foregroundColor(NotchStyle.tertiaryText)

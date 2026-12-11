@@ -36,20 +36,17 @@ struct ContainersTab: View {
             if containers.containers.isEmpty {
                 EmptyStateView(symbol: "shippingbox", title: "No containers", message: "Docker is running but has no containers.")
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 6) {
-                        ForEach(containers.containers) { container in
-                            ContainerRow(
-                                container: container,
-                                usage: containers.usage[container.id],
-                                isBusy: containers.busyIDs.contains(container.id),
-                                onRestart: { containers.restart(container) },
-                                onStart: { containers.start(container) }
-                            )
-                        }
+                NotchList {
+                    ForEach(containers.containers) { container in
+                        ContainerRow(
+                            container: container,
+                            usage: containers.usage[container.id],
+                            isBusy: containers.busyIDs.contains(container.id),
+                            onRestart: { containers.restart(container) },
+                            onStart: { containers.start(container) }
+                        )
                     }
                 }
-                .scrollIndicators(.hidden)
             }
         }
     }
@@ -113,57 +110,70 @@ private struct ContainerRow: View {
                 .frame(width: 7, height: 7)
                 .help(container.status)
 
+            // Each line has its own trailing value, so the stopped status only
+            // competes with the name line and gives way to the name, and the
+            // image line keeps its full width.
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(container.displayName)
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundColor(NotchStyle.primaryText)
                         .lineLimit(1)
+                        .layoutPriority(2)
                     if let compose = container.composeLabel {
                         Text(compose)
                             .font(.system(size: 10))
                             .foregroundColor(NotchStyle.secondaryText)
                             .lineLimit(1)
                     }
-                }
-                HStack(spacing: 6) {
-                    Text(container.image)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if let ports = container.publishedPortsLabel {
-                        Text(ports)
-                            .foregroundColor(NotchStyle.secondaryText)
+                    Spacer(minLength: 6)
+                    if container.state == .running {
+                        usageText(Formatting.formatPercent(usage?.cpuPercent), color: NotchStyle.primaryText)
+                    } else {
+                        Text(container.status)
+                            .font(.system(size: 10))
+                            .foregroundColor(NotchStyle.tertiaryText)
                             .lineLimit(1)
+                            .layoutPriority(1)
                     }
                 }
-                .font(.system(size: 10, design: .monospaced))
-                .foregroundColor(NotchStyle.tertiaryText)
-                .help(container.status)
-            }
-
-            Spacer(minLength: 6)
-
-            if container.state == .running {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(Formatting.formatPercent(usage?.cpuPercent))
-                        .foregroundColor(NotchStyle.primaryText)
-                    Text(Formatting.formatMemory(used: usage?.memoryUsed, limit: usage?.memoryLimit))
-                        .foregroundColor(NotchStyle.tertiaryText)
-                }
-                .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .help("CPU and memory (used / limit)")
-            } else {
-                Text(container.status)
-                    .font(.system(size: 10))
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Group {
+                        Text(container.image)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if let ports = container.publishedPortsLabel {
+                            Text(ports)
+                                .foregroundColor(NotchStyle.secondaryText)
+                                .lineLimit(1)
+                        }
+                    }
+                    .font(.system(size: 10, design: .monospaced))
                     .foregroundColor(NotchStyle.tertiaryText)
-                    .lineLimit(1)
-                    .frame(maxWidth: 160, alignment: .trailing)
+                    .help(container.status)
+                    Spacer(minLength: 6)
+                    if container.state == .running {
+                        usageText(
+                            Formatting.formatMemory(used: usage?.memoryUsed, limit: usage?.memoryLimit),
+                            color: NotchStyle.tertiaryText
+                        )
+                    }
+                }
             }
 
             actions
         }
         .notchRow()
+    }
+
+    /// CPU or memory, right-aligned at the end of its line.
+    private func usageText(_ text: String, color: Color) -> some View {
+        Text(text)
+            .font(.system(size: 10, weight: .medium, design: .rounded).monospacedDigit())
+            .foregroundColor(color)
+            .lineLimit(1)
+            .layoutPriority(1)
+            .help("CPU and memory (used / limit)")
     }
 
     @ViewBuilder
