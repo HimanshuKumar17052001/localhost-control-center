@@ -1,0 +1,92 @@
+import CoreGraphics
+import Foundation
+
+/// Where the notch is on a screen, in AppKit screen coordinates (origin at the
+/// bottom-left of the primary display, y grows upward). Screens without a notch
+/// get a "fake notch" pill at the top center.
+public struct NotchGeometry: Equatable, Sendable {
+    public static let fakeNotchWidth: CGFloat = 190
+    public static let minimumFakeNotchHeight: CGFloat = 24
+
+    public var screenFrame: CGRect
+    public var hasNotch: Bool
+    /// The hardware notch, or the fake notch pill.
+    public var notchRect: CGRect
+
+    public var notchWidth: CGFloat { notchRect.width }
+    public var notchHeight: CGFloat { notchRect.height }
+
+    /// - Parameters:
+    ///   - screenFrame: `NSScreen.frame`
+    ///   - safeAreaTop: `NSScreen.safeAreaInsets.top` (0 on screens without a notch)
+    ///   - auxiliaryTopLeftWidth: `NSScreen.auxiliaryTopLeftArea?.width`
+    ///   - auxiliaryTopRightWidth: `NSScreen.auxiliaryTopRightArea?.width`
+    ///   - menuBarHeight: `screen.frame.maxY - screen.visibleFrame.maxY`
+    public init(
+        screenFrame: CGRect,
+        safeAreaTop: CGFloat,
+        auxiliaryTopLeftWidth: CGFloat?,
+        auxiliaryTopRightWidth: CGFloat?,
+        menuBarHeight: CGFloat
+    ) {
+        self.screenFrame = screenFrame
+
+        if safeAreaTop > 0,
+           let left = auxiliaryTopLeftWidth,
+           let right = auxiliaryTopRightWidth,
+           screenFrame.width - left - right > 0 {
+            hasNotch = true
+            // The left auxiliary area ends where the notch begins.
+            notchRect = CGRect(
+                x: screenFrame.minX + left,
+                y: screenFrame.maxY - safeAreaTop,
+                width: screenFrame.width - left - right,
+                height: safeAreaTop
+            )
+        } else {
+            hasNotch = false
+            let width = min(NotchGeometry.fakeNotchWidth, screenFrame.width)
+            let height = max(menuBarHeight, NotchGeometry.minimumFakeNotchHeight)
+            notchRect = CGRect(
+                x: screenFrame.midX - width / 2,
+                y: screenFrame.maxY - height,
+                width: width,
+                height: height
+            )
+        }
+    }
+
+    /// The notch widened by `sideWidth` on each side, for the icon and text wings.
+    public func collapsedFrame(sideWidth: CGFloat) -> CGRect {
+        let frame = CGRect(
+            x: notchRect.minX - sideWidth,
+            y: notchRect.minY,
+            width: notchRect.width + 2 * sideWidth,
+            height: notchRect.height
+        )
+        return clampedToScreen(frame)
+    }
+
+    /// A panel of `size` hanging from the top edge, centered under the notch
+    /// and kept inside the screen.
+    public func expandedFrame(size: CGSize) -> CGRect {
+        let width = min(size.width, screenFrame.width)
+        let height = min(size.height, screenFrame.height)
+        let frame = CGRect(
+            x: notchRect.midX - width / 2,
+            y: screenFrame.maxY - height,
+            width: width,
+            height: height
+        )
+        return clampedToScreen(frame)
+    }
+
+    private func clampedToScreen(_ frame: CGRect) -> CGRect {
+        var result = frame
+        result.size.width = min(result.width, screenFrame.width)
+        result.size.height = min(result.height, screenFrame.height)
+        result.origin.x = min(max(result.minX, screenFrame.minX), screenFrame.maxX - result.width)
+        result.origin.y = min(max(result.minY, screenFrame.minY), screenFrame.maxY - result.height)
+        return result
+    }
+}

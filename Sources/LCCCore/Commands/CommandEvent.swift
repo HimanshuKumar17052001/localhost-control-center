@@ -1,0 +1,114 @@
+import Foundation
+
+/// A shell command that ran longer than the hook's threshold and has finished.
+/// JSON shape (one line, sent by shell/lcc.zsh):
+/// `{"type":"command_finished","command":"npm test","exit_code":0,"duration":134.2,
+///   "cwd":"/Users/me/app","term_program":"iTerm.app","shell_pid":4242,"finished_at":1733900000.5}`
+public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
+    public static let finishedType = "command_finished"
+
+    /// Local identity for UI lists; not part of the wire format.
+    public let id: UUID
+    public var type: String
+    public var command: String
+    public var exitCode: Int
+    public var durationSeconds: Double
+    public var cwd: String?
+    public var termProgram: String?
+    public var shellPID: Int?
+    public var finishedAt: Date
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case command
+        case exitCode = "exit_code"
+        case durationSeconds = "duration"
+        case cwd
+        case termProgram = "term_program"
+        case shellPID = "shell_pid"
+        case finishedAt = "finished_at"
+    }
+
+    public init(
+        type: String = CommandEvent.finishedType,
+        command: String,
+        exitCode: Int,
+        durationSeconds: Double,
+        cwd: String? = nil,
+        termProgram: String? = nil,
+        shellPID: Int? = nil,
+        finishedAt: Date = Date()
+    ) {
+        self.id = UUID()
+        self.type = type
+        self.command = command
+        self.exitCode = exitCode
+        self.durationSeconds = durationSeconds
+        self.cwd = cwd
+        self.termProgram = termProgram
+        self.shellPID = shellPID
+        self.finishedAt = finishedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = UUID()
+        type = try container.decode(String.self, forKey: .type)
+        command = try container.decode(String.self, forKey: .command)
+        exitCode = try container.decode(Int.self, forKey: .exitCode)
+        durationSeconds = try container.decode(Double.self, forKey: .durationSeconds)
+        cwd = try container.decodeIfPresent(String.self, forKey: .cwd)
+        termProgram = try container.decodeIfPresent(String.self, forKey: .termProgram)
+        shellPID = try container.decodeIfPresent(Int.self, forKey: .shellPID)
+        if let seconds = try container.decodeIfPresent(Double.self, forKey: .finishedAt) {
+            finishedAt = Date(timeIntervalSince1970: seconds)
+        } else {
+            finishedAt = Date()
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(type, forKey: .type)
+        try container.encode(command, forKey: .command)
+        try container.encode(exitCode, forKey: .exitCode)
+        try container.encode(durationSeconds, forKey: .durationSeconds)
+        try container.encodeIfPresent(cwd, forKey: .cwd)
+        try container.encodeIfPresent(termProgram, forKey: .termProgram)
+        try container.encodeIfPresent(shellPID, forKey: .shellPID)
+        try container.encode(finishedAt.timeIntervalSince1970, forKey: .finishedAt)
+    }
+
+    public var succeeded: Bool { exitCode == 0 }
+}
+
+public enum CommandEventDecoder {
+    public static let maxLineBytes = 64 * 1024
+    public static let maxCommandLength = 2000
+    static let maxCwdLength = 4096
+
+    /// Decodes one newline-delimited JSON line. Returns nil for oversize lines,
+    /// malformed JSON, missing fields or an unknown `type`.
+    public static func decode(line: String) -> CommandEvent? {
+        guard line.utf8.count <= maxLineBytes else { return nil }
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return decode(data: Data(trimmed.utf8))
+    }
+
+    public static func decode(data: Data) -> CommandEvent? {
+        guard data.count <= maxLineBytes,
+              var event = try? JSONDecoder().decode(CommandEvent.self, from: data),
+              event.type == CommandEvent.finishedType else {
+            return nil
+        }
+        guard event.durationSeconds.isFinite, event.durationSeconds >= 0 else { return nil }
+        if event.command.count > maxCommandLength {
+            event.command = String(event.command.prefix(maxCommandLength))
+        }
+        if let cwd = event.cwd, cwd.count > maxCwdLength {
+            event.cwd = String(cwd.prefix(maxCwdLength))
+        }
+        return event
+    }
+}
