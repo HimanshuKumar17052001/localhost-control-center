@@ -46,8 +46,10 @@ struct ExpandedView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .padding(.top, state.notchSize.height + 6)
-        .padding(.horizontal, 14)
-        .padding(.bottom, 12)
+        // 14pt inside the body, which starts after the top flare, so 14pt row
+        // corners sit concentric with the 28pt bottom corners.
+        .padding(.horizontal, NotchLayout.corners(for: .expanded).top + 14)
+        .padding(.bottom, 14)
         .frame(width: NotchLayout.expandedSize.width, height: NotchLayout.expandedSize.height, alignment: .top)
     }
 

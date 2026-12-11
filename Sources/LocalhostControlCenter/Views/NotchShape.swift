@@ -1,37 +1,22 @@
+import LCCCore
 import SwiftUI
 
-/// The notch silhouette: flat top flush with the screen edge and rounded bottom
-/// corners, so the collapsed panel blends into the hardware notch.
+/// The notch silhouette: a flat top flush with the screen edge, top corners that
+/// flare outward into the menu bar, and rounded bottom corners, so the panel
+/// blends into the hardware notch. The path comes from `NotchOutline`.
 struct NotchShape: Shape {
+    var topRadius: CGFloat
     var bottomRadius: CGFloat
 
-    var animatableData: CGFloat {
-        get { bottomRadius }
-        set { bottomRadius = newValue }
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(topRadius, bottomRadius) }
+        set {
+            topRadius = newValue.first
+            bottomRadius = newValue.second
+        }
     }
 
     func path(in rect: CGRect) -> Path {
-        let radius = max(0, min(bottomRadius, rect.height / 2, rect.width / 2))
-        var path = Path()
-        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
-        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY - radius))
-        path.addArc(
-            center: CGPoint(x: rect.maxX - radius, y: rect.maxY - radius),
-            radius: radius,
-            startAngle: .degrees(0),
-            endAngle: .degrees(90),
-            clockwise: false
-        )
-        path.addLine(to: CGPoint(x: rect.minX + radius, y: rect.maxY))
-        path.addArc(
-            center: CGPoint(x: rect.minX + radius, y: rect.maxY - radius),
-            radius: radius,
-            startAngle: .degrees(90),
-            endAngle: .degrees(180),
-            clockwise: false
-        )
-        path.closeSubpath()
-        return path
+        Path(NotchOutline.path(in: rect, topRadius: topRadius, bottomRadius: bottomRadius))
     }
 }

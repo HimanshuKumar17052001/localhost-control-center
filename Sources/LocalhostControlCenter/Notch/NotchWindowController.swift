@@ -74,12 +74,15 @@ final class NotchWindowController {
         let frame = self.frame(for: mode)
         targetFrame = frame
         if animated {
-            withAnimation(.easeInOut(duration: NotchLayout.animationDuration)) {
+            let curve = NotchLayout.timingCurve
+            withAnimation(.timingCurve(curve.c0x, curve.c0y, curve.c1x, curve.c1y, duration: NotchLayout.animationDuration)) {
                 state.mode = mode
             }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = NotchLayout.animationDuration
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.timingFunction = CAMediaTimingFunction(
+                    controlPoints: Float(curve.c0x), Float(curve.c0y), Float(curve.c1x), Float(curve.c1y)
+                )
                 panel.animator().setFrame(frame, display: true)
             }
         } else {

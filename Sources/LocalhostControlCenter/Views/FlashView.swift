@@ -10,6 +10,7 @@ struct FlashView: View {
     let onOpen: () -> Void
 
     var body: some View {
+        let inset = NotchLayout.corners(for: .flashing(alert)).top
         VStack(spacing: 0) {
             HStack(spacing: 0) {
                 Image(systemName: alert.sourceSymbolName)
@@ -18,11 +19,13 @@ struct FlashView: View {
                     .frame(maxWidth: .infinity)
                 Spacer(minLength: notchSize.width)
                 Text(Formatting.formatRelativeTime(alert.createdAt))
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 10, weight: .medium, design: .rounded))
                     .foregroundColor(NotchStyle.tertiaryText)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)
             }
+            // Keep the top row inside the body, clear of the transparent top flare.
+            .padding(.horizontal, inset)
             .frame(height: notchSize.height)
 
             HStack(spacing: 6) {
@@ -33,8 +36,8 @@ struct FlashView: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
-            .font(.system(size: 12.5, weight: .semibold))
-            .padding(.horizontal, 16)
+            .font(.system(size: 12.5, weight: .semibold, design: .rounded))
+            .padding(.horizontal, 16 + inset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .contentShape(Rectangle())

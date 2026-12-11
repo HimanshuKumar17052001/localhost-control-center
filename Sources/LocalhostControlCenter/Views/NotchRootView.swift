@@ -11,7 +11,8 @@ struct NotchRootView: View {
     let commands: CommandsStore
 
     var body: some View {
-        let shape = NotchShape(bottomRadius: NotchLayout.cornerRadius(for: state.mode))
+        let corners = NotchLayout.corners(for: state.mode)
+        let shape = NotchShape(topRadius: corners.top, bottomRadius: corners.bottom)
         ZStack(alignment: .top) {
             shape.fill(Color.black)
             content

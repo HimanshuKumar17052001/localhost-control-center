@@ -9,21 +9,26 @@ struct CollapsedView: View {
     @ObservedObject var containers: ContainersStore
 
     var body: some View {
+        let inset = NotchLayout.corners(for: .collapsed).top
+        let wing = NotchLayout.collapsedWing - inset
         HStack(spacing: 0) {
             Image(systemName: containers.needsAttention ? "exclamationmark.triangle.fill" : "network")
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundColor(containers.needsAttention ? NotchStyle.failure : NotchStyle.primaryText)
-                .frame(width: NotchLayout.collapsedWing)
+                .frame(width: wing)
 
             Spacer(minLength: state.notchSize.width)
 
             Text(portLabel)
-                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .foregroundColor(NotchStyle.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-                .frame(width: NotchLayout.collapsedWing)
+                .frame(width: wing)
         }
+        // Keep the wings inside the body, clear of the transparent top flare.
+        .padding(.horizontal, inset)
         .frame(height: state.notchSize.height)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .contentShape(Rectangle())
