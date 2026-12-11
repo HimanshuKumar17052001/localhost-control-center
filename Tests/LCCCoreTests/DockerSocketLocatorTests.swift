@@ -102,4 +102,115 @@ final class DockerSocketLocatorTests: XCTestCase {
         XCTAssertEqual(DockerSocketCandidate(path: "/x", source: .orbStack).sourceDescription, "OrbStack")
         XCTAssertEqual(DockerSocketCandidate(path: "/x", source: .dockerDesktop).sourceDescription, "Docker Desktop")
     }
+
+    func testExistingCandidatesKeepPriorityOrder() {
+        let existing: Set<String> = ["/var/run/docker.sock", "/Users/test/.docker/run/docker.sock", "/Users/test/.orbstack/run/docker.sock"]
+        XCTAssertEqual(locator(existing: existing).existingCandidates().map(\.source), [.orbStack, .dockerDesktop, .system])
+        XCTAssertEqual(locator(existing: []).existingCandidates(), [])
+    }
+}
+
+final class DockerSocketSelectionTests: XCTestCase {
+    private let orbStack = DockerSocketCandidate(path: "/Users/test/.orbstack/run/docker.sock", source: .orbStack)
+    private let desktop = DockerSocketCandidate(path: "/Users/test/.docker/run/docker.sock", source: .dockerDesktop)
+    private let system = DockerSocketCandidate(path: "/var/run/docker.sock", source: .system)
+
+    /// Fake engines keyed by socket path. Paths not listed answer with their name.
+    private func attempt(failing failures: [String: DockerClientError]) -> @Sendable (DockerSocketCandidate) async throws -> String {
+        { candidate in
+            if let error = failures[candidate.path] { throw error }
+            return candidate.path
+        }
+    }
+
+    func testStaleSocketFallsThroughToTheRunningRuntime() async throws {
+        // OrbStack quit and left its socket behind; Docker Desktop is running.
+        let outcome = await DockerSocketSelection.firstAnswering(
+            [orbStack, desktop, system],
+            attempt: attempt(failing: [orbStack.path: .transport(.connectionRefused(orbStack.path))])
+        )
+        XCTAssertEqual(outcome?.candidate, desktop)
+        XCTAssertEqual(try outcome?.result.get(), desktop.path)
+    }
+
+    func testMissingAndInaccessibleSocketsAlsoFallThrough() async throws {
+        let outcome = await DockerSocketSelection.firstAnswering(
+            [orbStack, desktop, system],
+            attempt: attempt(failing: [
+                orbStack.path: .transport(.socketNotFound(orbStack.path)),
+                desktop.path: .transport(.permissionDenied(desktop.path))
+            ])
+        )
+        XCTAssertEqual(outcome?.candidate, system)
+    }
+
+    func testAnEngineThatAnswersBadlyIsReportedNotSkipped() async {
+        for error: DockerClientError in [.transport(.timeout), .api(statusCode: 500, message: "boom"), .decoding("x")] {
+            let outcome = await DockerSocketSelection.firstAnswering([orbStack, desktop], attempt: attempt(failing: [orbStack.path: error]))
+            XCTAssertEqual(outcome?.candidate, orbStack, "\(error)")
+            XCTAssertThrowsError(try outcome?.result.get()) { thrown in
+                XCTAssertEqual(thrown as? DockerClientError, error)
+            }
+        }
+    }
+
+    func testWhenNothingAnswersTheFirstFailureIsReported() async {
+        let outcome = await DockerSocketSelection.firstAnswering(
+            [orbStack, desktop],
+            attempt: attempt(failing: [
+                orbStack.path: .transport(.connectionRefused(orbStack.path)),
+                desktop.path: .transport(.connectionRefused(desktop.path))
+            ])
+        )
+        XCTAssertEqual(outcome?.candidate, orbStack)
+        XCTAssertThrowsError(try outcome?.result.get()) { thrown in
+            XCTAssertEqual(thrown as? DockerClientError, .transport(.connectionRefused(self.orbStack.path)))
+        }
+    }
+
+    func testNoCandidates() async {
+        let outcome = await DockerSocketSelection.firstAnswering([], attempt: attempt(failing: [:]))
+        XCTAssertNil(outcome)
+    }
+
+    func testSkippableErrors() {
+        XCTAssertTrue(DockerSocketSelection.shouldTryNextCandidate(after: DockerClientError.transport(.connectionRefused("/x"))))
+        XCTAssertTrue(DockerSocketSelection.shouldTryNextCandidate(after: UnixHTTPError.socketNotFound("/x")))
+        XCTAssertFalse(DockerSocketSelection.shouldTryNextCandidate(after: DockerClientError.transport(.timeout)))
+        XCTAssertFalse(DockerSocketSelection.shouldTryNextCandidate(after: DockerClientError.invalidContainerID("x")))
+        XCTAssertFalse(DockerSocketSelection.shouldTryNextCandidate(after: CocoaError(.fileNoSuchFile)))
+    }
+
+    /// The real client against two paths with no listener: both fail with a skippable
+    /// transport error and the first candidate's error is reported.
+    func testRealClientFallsThroughMissingSockets() async {
+        let first = DockerSocketCandidate(path: "/tmp/lcc-none-\(UUID().uuidString.prefix(8)).sock", source: .orbStack)
+        let second = DockerSocketCandidate(path: "/tmp/lcc-none-\(UUID().uuidString.prefix(8)).sock", source: .dockerDesktop)
+        let tried = AttemptLog()
+        let outcome = await DockerSocketSelection.firstAnswering([first, second]) { candidate in
+            tried.append(candidate.path)
+            return try await DockerClient(socketPath: candidate.path, timeout: 1).listContainers(all: true)
+        }
+        XCTAssertEqual(tried.paths, [first.path, second.path])
+        XCTAssertEqual(outcome?.candidate, first)
+        guard case .failure(let error)? = outcome?.result else { return XCTFail("expected a failure") }
+        XCTAssertTrue(DockerSocketSelection.shouldTryNextCandidate(after: error), "\(error)")
+    }
+}
+
+private final class AttemptLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: [String] = []
+
+    func append(_ path: String) {
+        lock.lock()
+        storage.append(path)
+        lock.unlock()
+    }
+
+    var paths: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
 }

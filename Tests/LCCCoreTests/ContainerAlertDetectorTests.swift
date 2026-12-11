@@ -117,4 +117,46 @@ final class ContainerAlertDetectorTests: XCTestCase {
         )
         XCTAssertEqual(alerts, [])
     }
+
+    func testRunningToRestartingIsACrashLoopAlert() {
+        let alerts = ContainerAlertDetector.diff(
+            previous: [container(apiID, "api", .running, "Up 3 seconds")],
+            current: [container(apiID, "api", .restarting, "Restarting (1) 1 second ago")]
+        )
+        XCTAssertEqual(alerts, [.restarting(id: apiID, name: "api", exitCode: 1)])
+        XCTAssertEqual(alerts.first?.severity, .error)
+        XCTAssertEqual(alerts.first?.message, "api restarting (exit 1)")
+        XCTAssertEqual(alerts.first?.containerID, apiID)
+
+        let clean = ContainerAlert.restarting(id: jobID, name: "job", exitCode: 0)
+        XCTAssertEqual(clean.severity, .info)
+        XCTAssertEqual(ContainerAlert.restarting(id: jobID, name: "job", exitCode: nil).message, "job is restarting")
+    }
+
+    func testStayingInTheRestartLoopOrRecoveringIsQuiet() {
+        XCTAssertEqual(
+            ContainerAlertDetector.diff(
+                previous: [container(apiID, "api", .restarting, "Restarting (1) 5 seconds ago")],
+                current: [container(apiID, "api", .restarting, "Restarting (1) 8 seconds ago")]
+            ),
+            []
+        )
+        XCTAssertEqual(
+            ContainerAlertDetector.diff(
+                previous: [container(apiID, "api", .restarting, "Restarting (1) 5 seconds ago")],
+                current: [container(apiID, "api", .running, "Up Less than a second")]
+            ),
+            []
+        )
+    }
+
+    func testRequestedStopExitCodesAreInfo() {
+        // docker stop / compose stop: SIGTERM honoured (143) or a clean shutdown (0).
+        XCTAssertEqual(ContainerAlert.exited(id: apiID, name: "api", exitCode: 143).severity, .info)
+        XCTAssertEqual(ContainerAlert.exited(id: apiID, name: "api", exitCode: 0).severity, .info)
+        // SIGKILL (stop timeout or the OOM killer), crashes and unknown codes stay errors.
+        XCTAssertEqual(ContainerAlert.exited(id: apiID, name: "api", exitCode: 137).severity, .error)
+        XCTAssertEqual(ContainerAlert.exited(id: apiID, name: "api", exitCode: 1).severity, .error)
+        XCTAssertEqual(ContainerAlert.exited(id: apiID, name: "api", exitCode: nil).severity, .error)
+    }
 }

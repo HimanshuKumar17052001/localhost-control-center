@@ -71,11 +71,17 @@ final class ContainerStatusTests: XCTestCase {
     func testPruneAlertedIDs() {
         let down = container("a", "api", .exited, "Exited (1)")
         let back = container("b", "db", .running, "Up 1 second")
+        let looping = container("c", "worker", .restarting, "Restarting (1) 3 seconds ago")
         let pruned = ContainerOverview.pruneAlertedIDs(
-            [down.id, back.id, String(repeating: "f", count: 64)],
-            containers: [down, back]
+            [down.id, back.id, looping.id, String(repeating: "f", count: 64)],
+            containers: [down, back, looping]
         )
-        XCTAssertEqual(pruned, [down.id])
+        XCTAssertEqual(pruned, [down.id, looping.id])
+    }
+
+    func testRestartLoopNeedsAttentionWithoutAnAlert() {
+        let looping = container("c", "worker", .restarting, "Restarting (1) 3 seconds ago")
+        XCTAssertTrue(ContainerOverview.needsAttention(containers: [looping], alertedIDs: []))
     }
 
     func testSortedPutsRunningFirstThenProjectAndName() {

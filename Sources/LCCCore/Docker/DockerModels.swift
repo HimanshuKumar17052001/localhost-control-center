@@ -130,12 +130,17 @@ public struct DockerContainer: Hashable, Sendable, Identifiable, Decodable {
         return DockerContainer.parseHealth(status: status)
     }
 
-    /// Exit code from a status such as "Exited (137) 5 seconds ago".
+    /// Exit code from a status such as "Exited (137) 5 seconds ago" or "Restarting (1) 2 seconds ago".
     public var exitCode: Int? { DockerContainer.parseExitCode(status: status) }
 
-    /// Host ports published by this container, deduplicated across IPv4/IPv6 bindings.
-    public var publishedPorts: [UInt16] {
-        Array(Set(ports.compactMap(\.publicPort))).sorted()
+    /// Host TCP ports published by this container, deduplicated across IPv4/IPv6 bindings.
+    public var publishedPorts: [UInt16] { publishedPorts(type: "tcp") }
+
+    /// Host UDP ports published by this container. Never matched against TCP listeners.
+    public var publishedUDPPorts: [UInt16] { publishedPorts(type: "udp") }
+
+    private func publishedPorts(type: String) -> [UInt16] {
+        Array(Set(ports.filter { $0.type.lowercased() == type }.compactMap(\.publicPort))).sorted()
     }
 
     public static func parseHealth(status: String) -> ContainerHealth {
@@ -147,11 +152,12 @@ public struct DockerContainer: Hashable, Sendable, Identifiable, Decodable {
     }
 
     public static func parseExitCode(status: String) -> Int? {
-        let prefix = "Exited ("
-        guard status.hasPrefix(prefix) else { return nil }
-        let rest = status.dropFirst(prefix.count)
-        guard let close = rest.firstIndex(of: ")") else { return nil }
-        return Int(rest[..<close])
+        for prefix in ["Exited (", "Restarting ("] where status.hasPrefix(prefix) {
+            let rest = status.dropFirst(prefix.count)
+            guard let close = rest.firstIndex(of: ")") else { return nil }
+            return Int(rest[..<close])
+        }
+        return nil
     }
 
     private static func stripSlash(_ name: String) -> String {

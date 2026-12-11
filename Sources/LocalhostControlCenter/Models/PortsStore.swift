@@ -72,16 +72,14 @@ final class PortsStore: ObservableObject {
                 guard let self else { return }
                 await self.refresh()
                 self.killingIDs.remove(id)
-                let stillListening = self.ports.contains { $0.pid == pid }
-                if stillListening && ProcessControl.isAlive(pid: pid) {
-                    if force {
-                        self.actionMessage = "\(label) is still running after SIGKILL"
-                    } else {
-                        self.stubbornPIDs.insert(pid)
-                        self.actionMessage = "\(label) ignored SIGTERM. Use Force Kill to send SIGKILL."
-                    }
-                } else {
+                switch KillFollowUp.evaluate(pid: pid, force: force, listeningPIDs: Set(self.ports.map(\.pid))) {
+                case .done:
                     self.stubbornPIDs.remove(pid)
+                case .offerForceKill:
+                    self.stubbornPIDs.insert(pid)
+                    self.actionMessage = "\(label) ignored SIGTERM. Use Force Kill to send SIGKILL."
+                case .stillRunningAfterForceKill:
+                    self.actionMessage = "\(label) is still running after SIGKILL"
                 }
             }
         case .failure(.alreadyGone):

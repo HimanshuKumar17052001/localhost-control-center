@@ -120,12 +120,39 @@ final class DockerModelsTests: XCTestCase {
         XCTAssertNil(DockerContainer.parseExitCode(status: "Dead"))
     }
 
+    func testRestartingStatusCarriesTheExitCode() {
+        XCTAssertEqual(DockerContainer.parseExitCode(status: "Restarting (1) 2 seconds ago"), 1)
+        XCTAssertEqual(DockerContainer.parseExitCode(status: "Restarting (137) Less than a second ago"), 137)
+        XCTAssertNil(DockerContainer.parseExitCode(status: "Restarting"))
+        let looping = DockerContainer(id: Self.apiID, names: ["/api"], image: "api", state: .restarting, status: "Restarting (3) 4 seconds ago")
+        XCTAssertEqual(looping.exitCode, 3)
+    }
+
     func testPublishedPortsAreDedupedAndSorted() throws {
         let containers = try decodeFixture()
         XCTAssertEqual(containers[0].publishedPorts, [3000])
         XCTAssertEqual(containers[1].publishedPorts, [5433])
         XCTAssertEqual(containers[2].publishedPorts, [])
         XCTAssertEqual(containers[4].publishedPorts, [6379, 16380])
+    }
+
+    func testPublishedPortsAreSplitByProtocol() throws {
+        let json = #"""
+        {"Id":"x","Ports":[
+          {"IP":"0.0.0.0","PrivatePort":53,"PublicPort":53,"Type":"udp"},
+          {"IP":"0.0.0.0","PrivatePort":53,"PublicPort":53,"Type":"tcp"},
+          {"IP":"::","PrivatePort":8125,"PublicPort":8125,"Type":"udp"},
+          {"IP":"0.0.0.0","PrivatePort":8125,"PublicPort":8125,"Type":"UDP"},
+          {"IP":"0.0.0.0","PrivatePort":9000,"PublicPort":9000,"Type":"sctp"}
+        ]}
+        """#
+        let container = try JSONDecoder().decode(DockerContainer.self, from: Data(json.utf8))
+        XCTAssertEqual(container.publishedPorts, [53])
+        XCTAssertEqual(container.publishedUDPPorts, [53, 8125])
+        XCTAssertEqual(container.publishedPortsLabel, ":53 :53/udp :8125/udp")
+
+        let none = DockerContainer(id: Self.apiID, names: ["/job"], image: "job", state: .exited, status: "Exited (0)")
+        XCTAssertNil(none.publishedPortsLabel)
     }
 
     func testNullListsAndUnknownStates() throws {

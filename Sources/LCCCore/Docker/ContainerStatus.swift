@@ -45,24 +45,33 @@ extension DockerContainer {
         case (nil, nil): return nil
         }
     }
+
+    /// Published host ports for a row, TCP first: ":3000 :5432 :53/udp". Nil when none.
+    public var publishedPortsLabel: String? {
+        let labels = publishedPorts.map { ":\($0)" } + publishedUDPPorts.map { ":\($0)/udp" }
+        return labels.isEmpty ? nil : labels.joined(separator: " ")
+    }
 }
 
 /// Summaries over the whole container list, used by the collapsed notch and the list order.
 public enum ContainerOverview {
-    /// True when a running container is unhealthy, or a container that raised an
-    /// error alert (crashed while the app was watching) is still down. Old exited
-    /// containers that never alerted do not count, so leftovers do not keep the notch red.
+    /// True when a running container is unhealthy, a container is in a restart
+    /// loop, or a container that raised an error alert (crashed while the app was
+    /// watching) is still down. Old exited containers that never alerted do not
+    /// count, so leftovers do not keep the notch red.
     public static func needsAttention(containers: [DockerContainer], alertedIDs: Set<String>) -> Bool {
         containers.contains { container in
             if container.state == .running && container.health == .unhealthy { return true }
+            if container.state == .restarting { return true }
             return alertedIDs.contains(container.id) && (container.state == .exited || container.state == .dead)
         }
     }
 
-    /// Keeps alerted ids only while their container still exists and is down or unhealthy.
+    /// Keeps alerted ids only while their container still exists and is down, restarting or unhealthy.
     public static func pruneAlertedIDs(_ ids: Set<String>, containers: [DockerContainer]) -> Set<String> {
         let stillBad = containers.filter { container in
-            container.state == .exited || container.state == .dead || container.health == .unhealthy
+            container.state == .exited || container.state == .dead || container.state == .restarting
+                || container.health == .unhealthy
         }
         return ids.intersection(stillBad.map(\.id))
     }

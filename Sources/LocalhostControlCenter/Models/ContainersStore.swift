@@ -24,8 +24,6 @@ enum DockerConnection: Equatable {
 @MainActor
 final class ContainersStore: ObservableObject {
     static let pollInterval: TimeInterval = 3
-    /// Containers restarted or stopped from the app raise no alerts for this long.
-    static let suppressionWindow: TimeInterval = 15
     /// Older stats samples are not used for CPU deltas.
     static let maxSampleAge: TimeInterval = 15
     /// UserDefaults key for a custom socket path (`defaults write dev.localhostcontrolcenter.app dockerSocketPath ...`).
@@ -61,12 +59,12 @@ final class ContainersStore: ObservableObject {
     }
 
     private let defaults: UserDefaults
+    /// Client of the socket that answered the last poll; used for stats and actions.
     private var client: DockerClient?
-    /// Last successful poll, compared with the next one for alerts. Nil after
-    /// launch or a lost connection so reconnecting raises no alerts.
-    private var baseline: [DockerContainer]?
+    /// Baseline, suppression of app-initiated actions, held exit alerts and restart
+    /// cooldowns. Reset on a lost connection so reconnecting raises no alerts.
+    private var tracker = ContainerAlertTracker()
     private var samples: [String: (sample: DockerStatsSample, takenAt: Date)] = [:]
-    private var suppressedUntil: [String: Date] = [:]
     private var pollTask: Task<Void, Never>?
     private var isPolling = false
 
@@ -107,22 +105,30 @@ final class ContainersStore: ObservableObject {
 
         let locator = DockerSocketLocator()
         let override = socketOverride
-        guard let candidate = locator.locate(override: override) else {
+        let existing = locator.existingCandidates(override: override)
+        // A stale socket file (runtime not running) is skipped in favor of the next one.
+        let cached = client
+        let outcome = await DockerSocketSelection.firstAnswering(existing) { candidate in
+            let client = cached.flatMap { $0.socketPath == candidate.path ? $0 : nil }
+                ?? DockerClient(socketPath: candidate.path, timeout: 5)
+            return (client, try await client.listContainers(all: true))
+        }
+        guard let outcome else {
             connection = .notFound(triedPaths: locator.candidates(override: override).map(\.path))
             resetAfterDisconnect()
             return
         }
 
-        let client = self.client(for: candidate.path)
-        do {
-            let list = try await client.listContainers(all: true)
-            connection = .connected(socketPath: candidate.path)
+        switch outcome.result {
+        case .success(let (client, list)):
+            self.client = client
+            connection = .connected(socketPath: outcome.candidate.path)
             apply(list)
             if isExpanded {
                 await refreshStats(client: client, ids: list.filter { $0.state == .running }.map(\.id))
             }
-        } catch {
-            connection = .error(message: ContainersStore.describe(error), socketPath: candidate.path)
+        case .failure(let error):
+            connection = .error(message: ContainersStore.describe(error), socketPath: outcome.candidate.path)
             resetAfterDisconnect()
         }
     }
@@ -151,29 +157,12 @@ final class ContainersStore: ObservableObject {
         defaults.string(forKey: ContainersStore.socketOverrideKey)
     }
 
-    private func client(for path: String) -> DockerClient {
-        if let client, client.socketPath == path { return client }
-        let created = DockerClient(socketPath: path, timeout: 5)
-        client = created
-        return created
-    }
-
     private func apply(_ list: [DockerContainer]) {
-        let now = Date()
-        suppressedUntil = suppressedUntil.filter { $0.value > now }
-
-        if let baseline {
-            let alerts = ContainerAlertDetector.diff(
-                previous: baseline,
-                current: list,
-                suppressedIDs: Set(suppressedUntil.keys)
-            )
-            if !alerts.isEmpty {
-                alertedIDs.formUnion(alerts.filter { $0.severity == .error }.map(\.containerID))
-                onAlerts?(alerts)
-            }
+        let alerts = tracker.ingest(list)
+        if !alerts.isEmpty {
+            alertedIDs.formUnion(alerts.filter { $0.severity == .error }.map(\.containerID))
+            onAlerts?(alerts)
         }
-        baseline = list
 
         let sorted = ContainerOverview.sorted(list)
         if sorted != containers { containers = sorted }
@@ -246,11 +235,11 @@ final class ContainersStore: ObservableObject {
     }
 
     private func suppress(_ id: String) {
-        suppressedUntil[id] = Date().addingTimeInterval(ContainersStore.suppressionWindow)
+        tracker.suppress(id: id)
     }
 
     private func resetAfterDisconnect() {
-        baseline = nil
+        tracker.reset()
         samples.removeAll()
         if !containers.isEmpty { containers = [] }
         if !usage.isEmpty { usage = [:] }

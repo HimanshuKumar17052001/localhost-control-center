@@ -80,6 +80,7 @@ enum Diagnose {
                 case .kill: action = "killable"
                 case .stopContainer(_, let name): action = "container \(name)"
                 case .managedByContainerRuntime: action = "managed by container runtime"
+                case .systemService(let label, _): action = "macOS system service: \(label)"
                 case .protected: action = "protected"
                 }
                 print("  :\(port.port)  pid \(port.pid)  \(port.processName)  [\(port.addresses.joined(separator: ", "))]\(lan)  (\(action))")
@@ -101,22 +102,30 @@ enum Diagnose {
         for candidate in locator.candidates(override: override) {
             print("    \(candidateState(candidate.path, isSocket: locator.isSocket))  \(candidate.path)  (\(candidate.sourceDescription))")
         }
-        guard let found = locator.locate(override: override) else {
+        let existing = locator.existingCandidates(override: override)
+        guard !existing.isEmpty else {
             item("result", "Docker not running or socket not found")
             return
         }
-        item("using", "\(found.path) (\(found.sourceDescription))")
 
-        let client = DockerClient(socketPath: found.path, timeout: 3)
-        switch waitFor(timeout: 5, { try await client.listContainers(all: true) }) {
-        case .none:
+        // Same selection as the app: a socket nobody answers on is skipped for the next one.
+        let selection = waitFor(timeout: 8) {
+            await DockerSocketSelection.firstAnswering(existing) { candidate in
+                try await DockerClient(socketPath: candidate.path, timeout: 3).listContainers(all: true)
+            }
+        }
+        guard case .success(let outcome?) = selection else {
             item("listContainers", "timed out")
+            return
+        }
+        item("using", "\(outcome.candidate.path) (\(outcome.candidate.sourceDescription))")
+        switch outcome.result {
         case .failure(let error):
             item("listContainers", "error: \(ContainersStore.describe(error))")
         case .success(let containers):
             item("listContainers", "\(containers.count) containers")
             for container in ContainerOverview.sorted(containers).prefix(30) {
-                let ports = container.publishedPorts.map { ":\($0)" }.joined(separator: " ")
+                let ports = container.publishedPortsLabel ?? ""
                 print("    \(container.displayName)  \(container.state.rawValue)  \"\(container.status)\"  \(ports)")
             }
         }

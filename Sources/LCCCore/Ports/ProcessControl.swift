@@ -69,6 +69,13 @@ public enum ProcessControl {
 public enum KillPolicy: Equatable, Sendable {
     case killable
     case managedByContainerRuntime
+    /// A macOS system service (executable under /System/ or /usr/libexec/), such as
+    /// ControlCenter, which serves AirPlay Receiver on :5000 and :7000. launchd starts
+    /// these again right away, so killing one frees the port only for a moment.
+    case systemService
+
+    /// Executable locations that belong to macOS itself (read-only system volume).
+    static let systemExecutablePrefixes = ["/System/", "/usr/libexec/"]
 
     /// Lowercased process name prefixes of known port forwarders.
     static let runtimeNamePrefixes = [
@@ -112,6 +119,38 @@ public enum KillPolicy: Equatable, Sendable {
                 return .managedByContainerRuntime
             }
         }
+        if let commandLine, isSystemExecutable(commandLine) {
+            return .systemService
+        }
         return .killable
+    }
+
+    /// True when the command line starts with a path on the macOS system volume.
+    /// /System/Volumes/ holds the data volume (e.g. /System/Volumes/Data/Users/...), so it does not count.
+    static func isSystemExecutable(_ commandLine: String) -> Bool {
+        if commandLine.hasPrefix("/System/Volumes/") { return false }
+        return systemExecutablePrefixes.contains { commandLine.hasPrefix($0) }
+    }
+}
+
+/// What to do once the port list has been refreshed after a kill signal.
+public enum KillFollowUp: Equatable, Sendable {
+    /// The process exited or no longer listens. Nothing more to offer.
+    case done
+    /// Still alive and listening after SIGTERM: offer Force Kill (SIGKILL).
+    case offerForceKill
+    /// Still alive and listening even after SIGKILL.
+    case stillRunningAfterForceKill
+
+    /// Force Kill is offered only when the pid is both alive and still listening.
+    /// A pid that is gone, or a zombie that already released its socket, needs nothing more.
+    public static func evaluate(
+        pid: Int32,
+        force: Bool,
+        listeningPIDs: Set<Int32>,
+        isAlive: (Int32) -> Bool = ProcessControl.isAlive
+    ) -> KillFollowUp {
+        guard listeningPIDs.contains(pid), isAlive(pid) else { return .done }
+        return force ? .stillRunningAfterForceKill : .offerForceKill
     }
 }

@@ -54,6 +54,52 @@ final class KillPolicyTests: XCTestCase {
             .killable
         )
     }
+
+    func testMacOSSystemExecutablesAreSystemServices() {
+        XCTAssertEqual(
+            KillPolicy.classify(
+                processName: "ControlCenter",
+                commandLine: "/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter"
+            ),
+            .systemService
+        )
+        XCTAssertEqual(KillPolicy.classify(processName: "rapportd", commandLine: "/usr/libexec/rapportd"), .systemService)
+    }
+
+    func testUserExecutablesOutsideTheSystemVolumeAreKillable() {
+        let commandLines = [
+            "/System/Volumes/Data/Users/me/bin/devserver --port 5000",
+            "/usr/bin/python3 -m http.server 8000",
+            "/opt/homebrew/bin/redis-server *:6379",
+            "/Applications/Xcode.app/Contents/Developer/usr/bin/python3 app.py",
+            "python3 -m http.server"
+        ]
+        for commandLine in commandLines {
+            XCTAssertEqual(KillPolicy.classify(processName: "server", commandLine: commandLine), .killable, commandLine)
+        }
+        // Without a command line there is no path to judge by.
+        XCTAssertEqual(KillPolicy.classify(processName: "ControlCenter", commandLine: nil), .killable)
+    }
+}
+
+final class KillFollowUpTests: XCTestCase {
+    func testOffersForceKillOnlyWhenAliveAndStillListening() {
+        XCTAssertEqual(KillFollowUp.evaluate(pid: 42, force: false, listeningPIDs: [42, 7], isAlive: { _ in true }), .offerForceKill)
+        XCTAssertEqual(KillFollowUp.evaluate(pid: 42, force: true, listeningPIDs: [42], isAlive: { _ in true }), .stillRunningAfterForceKill)
+    }
+
+    func testGoneOrNotListeningIsDone() {
+        // Exited, but the last scan still lists it (e.g. the refresh failed).
+        XCTAssertEqual(KillFollowUp.evaluate(pid: 42, force: false, listeningPIDs: [42], isAlive: { _ in false }), .done)
+        // A zombie or a process that closed its socket and is shutting down.
+        XCTAssertEqual(KillFollowUp.evaluate(pid: 42, force: false, listeningPIDs: [7], isAlive: { _ in true }), .done)
+        XCTAssertEqual(KillFollowUp.evaluate(pid: 42, force: true, listeningPIDs: [], isAlive: { _ in true }), .done)
+    }
+
+    func testDefaultLivenessCheckUsesTheRealProcessTable() {
+        XCTAssertEqual(KillFollowUp.evaluate(pid: getpid(), force: false, listeningPIDs: [getpid()]), .offerForceKill)
+        XCTAssertEqual(KillFollowUp.evaluate(pid: 0, force: false, listeningPIDs: [0]), .done)
+    }
 }
 
 final class ProcessControlTests: XCTestCase {

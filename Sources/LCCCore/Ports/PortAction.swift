@@ -5,23 +5,32 @@ import Foundation
 public enum PortAction: Equatable, Sendable {
     /// An ordinary process: offer Kill, then Force Kill if it ignores SIGTERM.
     case kill
-    /// The port is published by a container. Stopping the container is offered
-    /// instead of killing the runtime's port forwarder.
+    /// The row is the container runtime's forwarder for a port a container publishes.
+    /// Stopping the container is offered instead of killing the forwarder.
     case stopContainer(id: String, name: String)
     /// A Docker/OrbStack/Colima helper with no matching container. Never killable.
     case managedByContainerRuntime
+    /// A macOS system service that launchd restarts right away. `label` is shown
+    /// instead of Kill and `hint` explains how to free the port.
+    case systemService(label: String, hint: String)
     /// pid 0 or 1 (kernel, launchd) or this app itself. Never killable.
     case protected
 }
 
 /// Links listening ports to Docker containers and decides which action the UI offers.
 public enum PortContainerMatcher {
+    /// Ports AirPlay Receiver (served by ControlCenter) listens on.
+    static let airPlayReceiverPorts: Set<UInt16> = [5000, 7000]
+
     /// The first container that still owns its published ports (running,
-    /// restarting or paused) and publishes `port` on the host.
+    /// restarting or paused) and publishes `port` over TCP on the host.
     public static func container(publishing port: UInt16, in containers: [DockerContainer]) -> DockerContainer? {
         containers.first { $0.isUp && $0.publishedPorts.contains(port) }
     }
 
+    /// Only a container runtime's forwarder stands in for a container. A native
+    /// process can listen on the same port number on another address (Homebrew
+    /// Postgres on 127.0.0.1:5432 next to a compose db on *:5432), and it keeps Kill.
     public static func action(
         for port: ListeningPort,
         containers: [DockerContainer],
@@ -30,12 +39,29 @@ public enum PortContainerMatcher {
         if port.pid <= 1 || port.pid == ownPID {
             return .protected
         }
-        if let container = container(publishing: port.port, in: containers) {
-            return .stopContainer(id: container.id, name: container.displayName)
-        }
-        if KillPolicy.classify(processName: port.processName, commandLine: port.commandLine) == .managedByContainerRuntime {
+        switch KillPolicy.classify(processName: port.processName, commandLine: port.commandLine) {
+        case .managedByContainerRuntime:
+            if let container = container(publishing: port.port, in: containers) {
+                return .stopContainer(id: container.id, name: container.displayName)
+            }
             return .managedByContainerRuntime
+        case .systemService:
+            return systemServiceAction(processName: port.processName, port: port.port)
+        case .killable:
+            return .kill
         }
-        return .kill
+    }
+
+    static func systemServiceAction(processName: String, port: UInt16) -> PortAction {
+        if processName == "ControlCenter", airPlayReceiverPorts.contains(port) {
+            return .systemService(
+                label: "AirPlay Receiver",
+                hint: "macOS AirPlay Receiver listens here. Turn it off in System Settings > General > AirDrop & Handoff to free the port."
+            )
+        }
+        return .systemService(
+            label: "System",
+            hint: "A macOS system service. launchd starts it again right away if it is killed."
+        )
     }
 }

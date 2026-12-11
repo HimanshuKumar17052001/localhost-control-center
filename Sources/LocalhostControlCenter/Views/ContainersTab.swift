@@ -119,8 +119,8 @@ private struct ContainerRow: View {
                     Text(container.image)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                    if !container.publishedPorts.isEmpty {
-                        Text(container.publishedPorts.map { ":\(String($0))" }.joined(separator: " "))
+                    if let ports = container.publishedPortsLabel {
+                        Text(ports)
                             .foregroundColor(NotchStyle.secondaryText)
                             .lineLimit(1)
                     }

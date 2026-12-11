@@ -147,6 +147,12 @@ private struct PortRow: View {
                 .font(.system(size: 10, weight: .medium))
                 .foregroundColor(NotchStyle.tertiaryText)
                 .help("This port is forwarded by the container runtime. Killing it would break every container.")
+        case .systemService(let label, let hint):
+            Text(label)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundColor(NotchStyle.tertiaryText)
+                .lineLimit(1)
+                .help(hint)
         case .protected:
             Text("System")
                 .font(.system(size: 10, weight: .medium))
