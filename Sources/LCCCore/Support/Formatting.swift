@@ -51,6 +51,33 @@ public enum Formatting {
         return String(text.prefix(head)) + "…" + String(text.suffix(tail))
     }
 
+    /// CPU usage as shown in container rows: "–" when unknown, "0.4%", "12%", "250%".
+    public static func formatPercent(_ percent: Double?) -> String {
+        guard let percent, percent.isFinite else { return "–" }
+        let value = max(percent, 0)
+        if value < 10 {
+            return String(format: "%.1f%%", value)
+        }
+        return String(format: "%.0f%%", value)
+    }
+
+    /// "45.3 MiB / 1.5 GiB", "45.3 MiB" without a limit, "–" when unknown.
+    public static func formatMemory(used: UInt64?, limit: UInt64?) -> String {
+        guard let used else { return "–" }
+        guard let limit, limit > 0 else { return formatBytes(used) }
+        return "\(formatBytes(used)) / \(formatBytes(limit))"
+    }
+
+    /// Short relative time: "just now", "45s ago", "12m ago", "3h ago", "2d ago".
+    public static func formatRelativeTime(_ date: Date, now: Date = Date()) -> String {
+        let seconds = Int(now.timeIntervalSince(date).rounded(.down))
+        if seconds < 10 { return "just now" }
+        if seconds < 60 { return "\(seconds)s ago" }
+        if seconds < 3600 { return "\(seconds / 60)m ago" }
+        if seconds < 86_400 { return "\(seconds / 3600)h ago" }
+        return "\(seconds / 86_400)d ago"
+    }
+
     private static func pad(_ value: Int) -> String {
         value < 10 ? "0\(value)" : "\(value)"
     }

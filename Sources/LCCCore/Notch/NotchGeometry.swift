@@ -67,6 +67,18 @@ public struct NotchGeometry: Equatable, Sendable {
         return clampedToScreen(frame)
     }
 
+    /// The collapsed frame widened to `sideWidth` per side and extended
+    /// `extraHeight` below the notch, so a one-line message fits under it.
+    public func flashFrame(sideWidth: CGFloat, extraHeight: CGFloat) -> CGRect {
+        let frame = CGRect(
+            x: notchRect.minX - sideWidth,
+            y: notchRect.minY - max(extraHeight, 0),
+            width: notchRect.width + 2 * sideWidth,
+            height: notchRect.height + max(extraHeight, 0)
+        )
+        return clampedToScreen(frame)
+    }
+
     /// A panel of `size` hanging from the top edge, centered under the notch
     /// and kept inside the screen.
     public func expandedFrame(size: CGSize) -> CGRect {

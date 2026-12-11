@@ -34,6 +34,18 @@ final class NotchGeometryTests: XCTestCase {
         XCTAssertEqual(frame, CGRect(x: 496, y: 642, width: 520, height: 340))
     }
 
+    func testFlashFrameIsWiderAndExtendsBelowTheNotch() {
+        let frame = macBookPro14().flashFrame(sideWidth: 150, extraHeight: 30)
+        XCTAssertEqual(frame, CGRect(x: 507, y: 920, width: 498, height: 62))
+        XCTAssertEqual(frame.maxY, 982, "flash frame stays flush with the top edge")
+        XCTAssertEqual(frame.midX, 756)
+    }
+
+    func testFlashFrameIgnoresNegativeExtraHeight() {
+        let geometry = macBookPro14()
+        XCTAssertEqual(geometry.flashFrame(sideWidth: 70, extraHeight: -10), geometry.collapsedFrame(sideWidth: 70))
+    }
+
     func testExpandedFrameIsClampedInsideScreen() {
         let geometry = macBookPro14()
         let huge = geometry.expandedFrame(size: CGSize(width: 4000, height: 4000))

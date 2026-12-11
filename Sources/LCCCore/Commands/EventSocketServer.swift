@@ -54,6 +54,9 @@ public final class EventSocketServer: @unchecked Sendable {
     /// Idle connections are dropped after this many seconds without data.
     static let readTimeout: TimeInterval = 2
 
+    /// Longest socket path that fits in sockaddr_un.sun_path (103 bytes on macOS).
+    public static var maxPathBytes: Int { UnixSocket.maxPathBytes }
+
     public init(
         socketPath: String = AppPaths.eventSocketPath,
         maxBytesPerConnection: Int = 256 * 1024,
