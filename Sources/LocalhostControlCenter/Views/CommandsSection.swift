@@ -83,25 +83,44 @@ private struct CommandRow: View {
                     .truncationMode(.middle)
                     .help(record.display)
             } detail: {
-                if event.wasInterrupted { Text("interrupted") }
-                if let cwd = event.cwd, !cwd.isEmpty {
-                    Text(Formatting.shortenPath(cwd)).font(PanelFont.detailCode).truncationMode(.middle)
-                }
-                if let term = event.termProgram, !term.isEmpty {
-                    Text(term.replacingOccurrences(of: ".app", with: ""))
+                if let prod = event.prodContext {
+                    // A production change the user said y to in the terminal.
+                    Text("exit \(String(event.exitCode)), \(Formatting.formatDuration(event.durationSeconds)), ran on \(KubeProduction.shortName(prod)), you confirmed")
+                        .truncationMode(.middle)
+                        .accessibilityLabel("Ran on production, you confirmed")
+                } else {
+                    if event.wasInterrupted { Text("interrupted") }
+                    if let cwd = event.cwd, !cwd.isEmpty {
+                        Text(Formatting.shortenPath(cwd)).font(PanelFont.detailCode).truncationMode(.middle)
+                    }
+                    if let term = event.termProgram, !term.isEmpty {
+                        Text(term.replacingOccurrences(of: ".app", with: ""))
+                    }
                 }
             }
 
             Spacer(minLength: 4)
 
-            if isHovered {
+            if event.prodContext != nil && !isHovered {
+                Badge(text: "Prod", color: NotchStyle.failure, help: "Ran on a production context after you confirmed it in the terminal")
+                    .accessibilityLabel("Production")
+            }
+
+            // Re-run would run outside the terminal's production check, so a
+            // production row offers Copy only.
+            if isHovered, event.prodContext == nil {
                 IconButton(symbol: "arrow.clockwise", help: "Re-run in a new terminal window", action: onRerun)
+            }
+            if isHovered {
                 IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy command", tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
                     Clipboard.copy(event.command)
                     copied = true
                 }
             }
 
+            // A production row says exit and duration in its detail; at rest the Prod
+            // badge stands in for this column, which still gives the time on hover.
+            if event.prodContext == nil || isHovered {
             VStack(alignment: .trailing, spacing: 0) {
                 // A failure shows its exit code beside the red glyph, so it does not
                 // rely on color alone.
@@ -113,6 +132,7 @@ private struct CommandRow: View {
                     .foregroundColor(NotchStyle.secondaryText)
             }
             .lineLimit(1)
+            }
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }

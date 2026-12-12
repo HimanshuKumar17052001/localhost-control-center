@@ -352,6 +352,110 @@ final class ZshHookTests: XCTestCase {
         XCTAssertEqual(CommandEventDecoder.decode(line: normal.stdout)?.quick, false)
     }
 
+    func testProductionCheckKnowsWhichCommandsChangeACluster() throws {
+        let script = #"""
+        source "$1"
+        for c in "kubectl delete pod x" "kubectl get pods" "kubectl -n pay apply -f x.yaml" "kubectl rollout restart deploy/api" \
+                 "kubectl rollout status deploy/api" "kubectl describe pod x" "kubectl logs -f api" "kubectl scale --replicas=0 deploy/x" \
+                 "kubectl drain node-1" "kubectl patch deploy x -p '{}'" "helm upgrade api ./chart" "helm uninstall api" "helm list" \
+                 "FOO=1 /usr/local/bin/kubectl delete ns x" "kubectl --context prod -n x delete pod y" "ls -la" "echo kubectl delete"; do
+          _lcc_prod_changes "$c" && print -r -- "change:$c" || print -r -- "read:$c"
+        done
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook], environment: ["LCC_FORCE": "1"])
+        XCTAssertEqual(result.stdout, """
+        change:kubectl delete pod x
+        read:kubectl get pods
+        change:kubectl -n pay apply -f x.yaml
+        change:kubectl rollout restart deploy/api
+        read:kubectl rollout status deploy/api
+        read:kubectl describe pod x
+        read:kubectl logs -f api
+        change:kubectl scale --replicas=0 deploy/x
+        change:kubectl drain node-1
+        change:kubectl patch deploy x -p '{}'
+        change:helm upgrade api ./chart
+        change:helm uninstall api
+        read:helm list
+        change:FOO=1 /usr/local/bin/kubectl delete ns x
+        change:kubectl --context prod -n x delete pod y
+        read:ls -la
+        read:echo kubectl delete
+
+        """, result.stderr)
+    }
+
+    /// The context comes from --context, else from the first kubeconfig file that sets
+    /// current-context (quoted or not), without running kubectl.
+    func testProductionCheckReadsTheContextAndTheMarks() throws {
+        let directory = try TestSupport.makeShortTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        try "apiVersion: v1\nclusters: []\nkind: Config\n".write(toFile: directory + "/empty", atomically: true, encoding: .utf8)
+        try "apiVersion: v1\ncontexts: []\ncurrent-context: \"arn:aws:eks:us-east-1:1:cluster/prod-eks\"  \nkind: Config\n"
+            .write(toFile: directory + "/kc", atomically: true, encoding: .utf8)
+        try "on\narn:aws:eks:us-east-1:1:cluster/prod-eks\nstaging\n".write(toFile: directory + "/marks", atomically: true, encoding: .utf8)
+        try "off\nstaging\n".write(toFile: directory + "/off", atomically: true, encoding: .utf8)
+        let script = #"""
+        source "$1"
+        _lcc_kube_context "kubectl delete pod x" && print -r -- "file:$REPLY" || print none
+        _lcc_kube_context "kubectl --context=staging delete pod x" && print -r -- "flag:$REPLY"
+        _lcc_kube_context "helm upgrade --kube-context dev api ." && print -r -- "helm:$REPLY"
+        KUBECONFIG=$2/missing _lcc_kube_context "kubectl delete pod x" && print found || print "missing:none"
+        _lcc_prod_marked "arn:aws:eks:us-east-1:1:cluster/prod-eks" && print marked
+        _lcc_prod_marked "dev" || print "dev:not marked"
+        LCC_PROD_FILE=$2/off; _lcc_prod_marked "staging" || print "off:not marked"
+        LCC_PROD_FILE=$2/none; _lcc_prod_marked "staging" || print "no file:not marked"
+        """#
+        let result = try TestSupport.runZsh(
+            script, arguments: [hook, directory],
+            environment: ["LCC_FORCE": "1", "KUBECONFIG": "\(directory)/missing:\(directory)/empty:\(directory)/kc", "LCC_PROD_FILE": directory + "/marks"]
+        )
+        XCTAssertEqual(result.stdout, """
+        file:arn:aws:eks:us-east-1:1:cluster/prod-eks
+        flag:staging
+        helm:dev
+        missing:none
+        marked
+        dev:not marked
+        off:not marked
+        no file:not marked
+
+        """, result.stderr)
+    }
+
+    /// A production change the user confirmed is reported whatever its duration, with
+    /// its context; outside zle (scripts, `zsh -c`) Enter is never wrapped.
+    func testConfirmedProductionChangesAreAlwaysReported() throws {
+        let systemSockets = ["/var/run/mDNSResponder", "/var/run/syslog", "/private/var/run/mDNSResponder"]
+        guard let anySocket = systemSockets.first(where: DockerSocketLocator.isUnixSocket) else {
+            throw XCTSkip("No system Unix socket found to satisfy the hook's -S check")
+        }
+        let script = #"""
+        source "$1"
+        _lcc_send() { [[ $1 == *shell_env* ]] || print -r -- "$1" }
+        _lcc_preexec "kubectl delete pod x"; _lcc_prod_confirmed=prod-eks; true; _lcc_precmd
+        _lcc_preexec "kubectl delete pod y"; true; _lcc_precmd
+        print -r -- "wrapped:${+widgets[_lcc_prod_next_accept_line]}"
+        """#
+        let result = try TestSupport.runZsh(
+            script, arguments: [hook],
+            environment: ["LCC_FORCE": "1", "LCC_MIN_SECONDS": "10", "LCC_SOCKET": anySocket]
+        )
+        let lines = result.stdout.split(separator: "\n").map(String.init)
+        XCTAssertEqual(lines.count, 2, result.stdout + result.stderr)
+        let event = try XCTUnwrap(CommandEventDecoder.decode(line: lines[0]), lines[0])
+        XCTAssertEqual(event.command, "kubectl delete pod x")
+        XCTAssertEqual(event.prodContext, "prod-eks")
+        XCTAssertTrue(event.quick, "sent only because it was confirmed")
+        XCTAssertEqual(lines[1], "wrapped:0")
+    }
+
+    func testZshHookDefaultMatchesTheAppsProdCheckFile() throws {
+        let script = try String(contentsOfFile: hook, encoding: .utf8)
+        XCTAssertTrue(script.contains(#"LCC_PROD_FILE:="$HOME/Library/Application Support/LocalhostControlCenter/prod-check""#))
+        XCTAssertEqual(AppPaths(homeDirectory: "/Users/me").prodCheckPath, "/Users/me/Library/Application Support/LocalhostControlCenter/prod-check")
+    }
+
     func testEnvJSONDecodes() throws {
         let result = try TestSupport.runZsh(
             #"source "$1"; AWS_PROFILE='a"b' KUBECONFIG=/k1:/k2 _lcc_env_json; print -r -- "$REPLY""#,

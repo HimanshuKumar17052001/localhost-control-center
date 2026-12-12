@@ -13,6 +13,16 @@
 #                    that port, and stays quiet if none does.
 #   LCC_SOCKET       path of the app's event socket
 #   LCC_IGNORE       array of command names that are never reported (interactive tools)
+#   LCC_PROD_CHECK   "off" turns the production check off in this shell
+#   LCC_PROD_FILE    the app's list of production contexts (written while the check
+#                    is turned on in the app)
+#
+# Production check, off until turned on in the app: Enter on a kubectl or helm
+# command that changes a cluster (apply, delete, patch, scale, drain, rollout
+# restart; helm upgrade, uninstall) whose context is marked production asks
+# "Run it? [y/N]" first. y runs it, Enter or n does not, any other key leaves it on
+# the line. It reads two small files with zsh builtins and lets the command run on
+# any problem, or when the check takes over 50 ms.
 #
 # Never reported: commands typed with a leading space (the histignorespace
 # convention, handy for command lines with secrets) and jobs suspended with Ctrl-Z.
@@ -31,6 +41,7 @@ zmodload zsh/net/socket 2>/dev/null || return 0
 : ${LCC_MIN_SECONDS:=10}
 : ${LCC_MIN_FAIL_SECONDS:=2}
 : ${LCC_SOCKET:="$HOME/Library/Application Support/LocalhostControlCenter/events.sock"}
+: ${LCC_PROD_FILE:="$HOME/Library/Application Support/LocalhostControlCenter/prod-check"}
 if (( ! ${+LCC_IGNORE} )); then
   typeset -ga LCC_IGNORE
   LCC_IGNORE=(vim nvim vi nano less more man top htop btop ssh mosh tmux screen watch tail fzf lazygit)
@@ -55,8 +66,9 @@ _lcc_json_escape() {
   REPLY=$s
 }
 
-# Builds the event line. Args: command, exit code, duration, and 1 for a quick failure
-# sent only because it may be a port clash. Result in $REPLY.
+# Builds the event line. Args: command, exit code, duration, 1 for a quick failure
+# sent only because it may be a port clash, and the production context the user
+# confirmed the command for. Result in $REPLY.
 _lcc_event_json() {
   emulate -L zsh
   local cmd cwd term=null extra=""
@@ -66,7 +78,109 @@ _lcc_event_json() {
     _lcc_json_escape "$TERM_PROGRAM"; term="\"$REPLY\""
   fi
   (( ${4:-0} )) && extra=",\"quick\":true"
+  if [[ -n ${5:-} ]]; then
+    _lcc_json_escape "$5"; extra+=",\"prod_context\":\"$REPLY\""
+  fi
   REPLY="{\"type\":\"command_finished\",\"command\":\"$cmd\",\"exit_code\":$2,\"duration\":$3,\"cwd\":\"$cwd\",\"term_program\":$term,\"shell_pid\":$$,\"finished_at\":$EPOCHREALTIME$extra}"
+}
+
+# True when the line runs kubectl or helm with a verb that changes the cluster.
+_lcc_prod_changes() {
+  emulate -L zsh
+  setopt extendedglob
+  local -a words positional
+  words=(${(z)1})
+  local i=1 w prog
+  while (( i <= ${#words} )) && [[ ${words[i]} == [[:alpha:]_][[:alnum:]_]#=* ]]; do (( i++ )); done
+  prog=${${(Q)words[i]:-}:t}
+  [[ $prog == kubectl || $prog == helm ]] || return 1
+  local -a takes_value=(-n --namespace --context --kube-context --kubeconfig --cluster --user -l --selector -o --output -c --container -s --server --token --as)
+  for (( i++; i <= ${#words}; i++ )); do
+    w=${(Q)words[i]}
+    if [[ $w == -* ]]; then
+      [[ $w != *=* ]] && (( ${takes_value[(Ie)$w]} )) && (( i++ ))
+      continue
+    fi
+    positional+=$w
+    (( ${#positional} >= 2 )) && break
+  done
+  if [[ $prog == kubectl ]]; then
+    [[ ${positional[1]-} == (apply|delete|patch|scale|drain) ]] && return 0
+    [[ ${positional[1]-} == rollout && ${positional[2]-} == restart ]] && return 0
+  else
+    [[ ${positional[1]-} == (upgrade|uninstall) ]] && return 0
+  fi
+  return 1
+}
+
+# The kubectl context the line will use: --context (helm: --kube-context) on the line,
+# else current-context from the first kubeconfig file that sets one. Result in
+# $REPLY; returns 1 when it is not known.
+_lcc_kube_context() {
+  emulate -L zsh
+  setopt extendedglob
+  local -a words files
+  words=(${(z)1})
+  local i w file content
+  for (( i = 1; i <= ${#words}; i++ )); do
+    w=${(Q)words[i]}
+    case $w in
+      --context=*|--kube-context=*) REPLY=${w#*=}; [[ -n $REPLY ]] && return 0 ;;
+      --context|--kube-context) REPLY=${(Q)words[i+1]-}; [[ -n $REPLY ]] && return 0 ;;
+    esac
+  done
+  files=(${(s.:.)${KUBECONFIG:-$HOME/.kube/config}})
+  for file in $files; do
+    [[ -f $file && -r $file ]] || continue
+    content=$(<$file) 2>/dev/null || continue
+    if [[ $content == (#b)(|*$'\n')current-context:[[:blank:]]#([^$'\n']#)(|$'\n'*) ]]; then
+      REPLY=${match[2]%%[[:blank:]]#}
+      REPLY=${${REPLY#[\"\']}%[\"\']}
+      [[ -n $REPLY ]] && return 0
+    fi
+  done
+  return 1
+}
+
+# True when the app's file says the check is on and lists context $1.
+_lcc_prod_marked() {
+  emulate -L zsh
+  [[ -f $LCC_PROD_FILE && -r $LCC_PROD_FILE ]] || return 1
+  local -a lines
+  lines=("${(@f)$(<$LCC_PROD_FILE)}") 2>/dev/null || return 1
+  [[ ${lines[1]-} == on ]] || return 1
+  (( ${lines[2,-1][(Ie)$1]} ))
+}
+
+# Enter: asks before a production change, then runs the line as usual.
+_lcc_prod_accept_line() {
+  emulate -L zsh
+  local start=$EPOCHREALTIME context key
+  typeset -g _lcc_prod_confirmed=""
+  if [[ ${LCC_PROD_CHECK:-} != off ]] && _lcc_prod_changes "$BUFFER" && _lcc_kube_context "$BUFFER"; then
+    context=$REPLY
+    # Too slow (a huge kubeconfig) or not production: run it as typed.
+    if (( EPOCHREALTIME - start < 0.05 )) && _lcc_prod_marked "$context" && (( EPOCHREALTIME - start < 0.05 )); then
+      zle -I
+      print -r -- "LCC: this changes production (context: $context)."
+      print -rn -- "Run it? [y/N] "
+      read -k 1 key
+      print
+      case $key in
+        [yY])
+          typeset -g _lcc_prod_confirmed=$context ;;
+        $'\n'|$'\r'|[nN])
+          print -r -- "Not run."
+          BUFFER=""
+          zle .accept-line
+          return 0 ;;
+        *)
+          zle reset-prompt
+          return 0 ;;
+      esac
+    fi
+  fi
+  zle _lcc_prod_next_accept_line
 }
 
 # True if a quick failure may be a port clash: the command names a port (--port 3000,
@@ -174,15 +288,21 @@ _lcc_precmd() {
     [[ $fail_min == <->(|.<->) ]] || fail_min=2
     (( fail_min < min )) && min=$fail_min
   fi
+  # A production change the user confirmed is reported whatever its duration.
+  local prod=${_lcc_prod_confirmed-}
+  typeset -g _lcc_prod_confirmed=""
+  # Quick: shorter than the threshold, sent only because it may matter (a port
+  # clash, a confirmed production change). The app shows it only for that reason.
   local quick=0
   if (( duration < min )); then
-    # Too short to report, unless it is a failure that may be a port clash.
-    (( ec != 0 && ec != 130 )) && _lcc_may_hold_port "$cmd" || return $ec
+    if [[ -z $prod ]]; then
+      (( ec != 0 && ec != 130 )) && _lcc_may_hold_port "$cmd" || return $ec
+    fi
     quick=1
   fi
   _lcc_is_ignored "$cmd" && return $ec
 
-  _lcc_event_json "$cmd" "$ec" "$duration" "$quick"
+  _lcc_event_json "$cmd" "$ec" "$duration" "$quick" "$prod"
   _lcc_send "$REPLY" "$sock"
 
   return $ec
@@ -191,3 +311,14 @@ _lcc_precmd() {
 autoload -Uz add-zsh-hook
 (( ${preexec_functions[(Ie)_lcc_preexec]} )) || add-zsh-hook preexec _lcc_preexec
 (( ${precmd_functions[(Ie)_lcc_precmd]} )) || add-zsh-hook precmd _lcc_precmd
+
+# Wrap Enter once, keeping any accept-line another plugin defined.
+zmodload -i zsh/zleparameter 2>/dev/null
+if [[ -o zle ]] && (( ${+widgets} )) && (( ! ${+widgets[_lcc_prod_next_accept_line]} )); then
+  if [[ ${widgets[accept-line]-} == user:* ]]; then
+    zle -A accept-line _lcc_prod_next_accept_line
+  else
+    zle -A .accept-line _lcc_prod_next_accept_line
+  fi
+  zle -N accept-line _lcc_prod_accept_line
+fi

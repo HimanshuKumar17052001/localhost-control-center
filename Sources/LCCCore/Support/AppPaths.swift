@@ -38,10 +38,42 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("run")
     }
 
+    /// <appSupport>/prod-check: "on", then one production context per line, while the
+    /// production check is turned on (the hook's LCC_PROD_FILE). Absent while it is off.
+    public var prodCheckPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("prod-check")
+    }
+
     public static var current: AppPaths { AppPaths() }
     public static var appSupportDirectory: String { current.appSupportDirectory }
     public static var eventSocketPath: String { current.eventSocketPath }
     public static var installedHookPath: String { current.installedHookPath }
     public static var portBookPath: String { current.portBookPath }
     public static var runDirectory: String { current.runDirectory }
+    public static var prodCheckPath: String { current.prodCheckPath }
+}
+
+/// The file the hook's production check reads: "on", then the production contexts.
+public enum ProdCheckFile {
+    public static func contents(contexts: Set<String>) -> String {
+        (["on"] + contexts.sorted().filter { !$0.isEmpty && !$0.contains("\n") }).joined(separator: "\n") + "\n"
+    }
+
+    /// Writes the file while the check is on and removes it while it is off. Returns
+    /// an error description on failure.
+    @discardableResult
+    public static func sync(enabled: Bool, contexts: Set<String>, path: String = AppPaths.prodCheckPath) -> String? {
+        do {
+            if enabled {
+                try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+                try Data(contents(contexts: contexts).utf8).write(to: URL(fileURLWithPath: path), options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+            } else if FileManager.default.fileExists(atPath: path) {
+                try FileManager.default.removeItem(atPath: path)
+            }
+            return nil
+        } catch {
+            return error.localizedDescription
+        }
+    }
 }

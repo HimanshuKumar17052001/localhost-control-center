@@ -17,11 +17,14 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     public var termProgram: String?
     public var shellPID: Int?
     public var finishedAt: Date
-    /// The hook sent this failure although it ran shorter than the failure threshold,
-    /// because it may be a port clash (it names a port or starts a dev server). The app
-    /// shows it only if that port is really held; otherwise it stays quiet, like any
-    /// quick failure.
+    /// The hook sent this command although it ran shorter than its threshold, because
+    /// it may matter anyway: a failure that may be a port clash (shown only if that
+    /// port is really held), or a production change the user confirmed (listed, no
+    /// toast). Otherwise it stays quiet, like any quick command.
     public var quick: Bool
+    /// The production kubectl context the user said y to in the terminal (the hook's
+    /// production check), nil for every other command.
+    public var prodContext: String?
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -33,6 +36,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         case shellPID = "shell_pid"
         case finishedAt = "finished_at"
         case quick
+        case prodContext = "prod_context"
     }
 
     public init(
@@ -44,7 +48,8 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         termProgram: String? = nil,
         shellPID: Int? = nil,
         finishedAt: Date = Date(),
-        quick: Bool = false
+        quick: Bool = false,
+        prodContext: String? = nil
     ) {
         self.id = UUID()
         self.type = type
@@ -56,6 +61,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         self.shellPID = shellPID
         self.finishedAt = finishedAt
         self.quick = quick
+        self.prodContext = prodContext
     }
 
     public init(from decoder: Decoder) throws {
@@ -74,6 +80,8 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
             finishedAt = Date()
         }
         quick = (try? container.decodeIfPresent(Bool.self, forKey: .quick)) ?? false
+        let context = (try? container.decodeIfPresent(String.self, forKey: .prodContext)) ?? nil
+        prodContext = context.flatMap { $0.isEmpty ? nil : String($0.prefix(512)) }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -87,6 +95,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         try container.encodeIfPresent(shellPID, forKey: .shellPID)
         try container.encode(finishedAt.timeIntervalSince1970, forKey: .finishedAt)
         if quick { try container.encode(true, forKey: .quick) }
+        try container.encodeIfPresent(prodContext, forKey: .prodContext)
     }
 
     public var succeeded: Bool { exitCode == 0 }

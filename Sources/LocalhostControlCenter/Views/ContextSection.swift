@@ -15,6 +15,13 @@ struct ContextSection: View {
                 }
                 if let context = kube.current {
                     KubeRow(kube: kube, context: context)
+                    if kube.showsProdCheckOffer {
+                        ProdCheckOffer(context: KubeProduction.shortName(context.name)) {
+                            kube.setProdCheck(true)
+                        } onNotNow: {
+                            kube.dismissProdCheckOffer()
+                        }
+                    }
                 }
                 if let status = aws.status {
                     AWSRow(status: status, now: aws.now)
@@ -72,6 +79,48 @@ private struct KubeRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+    }
+}
+
+/// Offered once, the first time the current context is production: the terminal can
+/// ask y/N before a change to it. Not now, or no answer, changes nothing.
+private struct ProdCheckOffer: View {
+    let context: String
+    let onTurnOn: () -> Void
+    let onNotNow: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle.fill")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(NotchStyle.info)
+                .frame(width: 16)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Also ask y/N in the terminal before changes to \(context)?")
+                    .font(PanelFont.detail)
+                    .foregroundColor(NotchStyle.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    Text("Reads such as get, describe and logs never ask.")
+                        .font(PanelFont.detail)
+                        .foregroundColor(NotchStyle.secondaryText)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 4)
+                    RowAction(symbol: "checkmark", label: "Turn on", tint: NotchStyle.info,
+                              help: "Turn on the production check. The menu bar item turns it off.", rowHovered: true, action: onTurnOn)
+                    Button("Not now", action: onNotNow).buttonStyle(QuietButtonStyle())
+                }
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
+                .fill(NotchStyle.info.opacity(0.12))
+        )
+        .reportsRowFrame()
     }
 }
 

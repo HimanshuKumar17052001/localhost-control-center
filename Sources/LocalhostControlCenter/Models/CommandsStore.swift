@@ -104,7 +104,9 @@ final class CommandsStore: ObservableObject {
             hookWorks = true
             UserDefaults.standard.set(true, forKey: CommandsStore.hookWorksKey)
         }
-        if !event.quick { record(event) }
+        // A quick production change the user confirmed is listed (its row is the
+        // record of it); a quick failure is listed only once it is a port clash.
+        if !event.quick || event.prodContext != nil { record(event) }
         onEvent?(event)
     }
 

@@ -96,6 +96,13 @@ final class CommandEventDecoderTests: XCTestCase {
         XCTAssertEqual(CommandEventDecoder.decode(line: line.replacingOccurrences(of: #","quick":true"#, with: ""))?.quick, false)
         XCTAssertEqual(CommandEventDecoder.decode(line: line.replacingOccurrences(of: "true", with: "\"yes\""))?.quick, false)
 
+        let prodLine = #"{"type":"command_finished","command":"kubectl delete pod x","exit_code":0,"duration":0.2,"finished_at":1750000000,"quick":true,"prod_context":"prod-eks"}"#
+        XCTAssertEqual(CommandEventDecoder.decode(line: prodLine)?.prodContext, "prod-eks")
+        XCTAssertNil(CommandEventDecoder.decode(line: prodLine.replacingOccurrences(of: "prod-eks", with: ""))?.prodContext)
+        XCTAssertNil(CommandEventDecoder.decode(line: line)?.prodContext)
+        let prod = CommandEvent(command: "kubectl delete pod x", exitCode: 0, durationSeconds: 0.2, quick: true, prodContext: "prod-eks")
+        XCTAssertEqual(CommandEventDecoder.decode(data: try JSONEncoder().encode(prod))?.prodContext, "prod-eks")
+
         let quick = CommandEvent(command: "flask run", exitCode: 1, durationSeconds: 0.3, quick: true)
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(quick)) as? [String: Any])
         XCTAssertEqual(object["quick"] as? Bool, true)

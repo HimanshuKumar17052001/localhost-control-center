@@ -128,6 +128,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// which the hook sends only because it may be a port clash, stays quiet (and
     /// unlisted) when it is not one.
     private func commandFinished(_ event: CommandEvent) {
+        // A production change sent only because the user confirmed it: its Commands
+        // row is the whole trace, no toast.
+        if event.prodContext != nil && event.quick { return }
         // Commands stopped with Ctrl-C are listed but do not flash.
         guard !event.succeeded, !event.wasInterrupted else {
             if !event.quick, let alert = FlashAlertFactory.alert(for: event) { alertCenter.post(alert) }
@@ -247,6 +250,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(diskWarning)
         menu.addItem(makeLaunchAtLoginItem())
         menu.addItem(makeProductionContextsItem())
+        let prodCheck = makeItem("Production Check in Terminal", action: #selector(toggleProdCheck))
+        prodCheck.state = kube.prodCheckEnabled ? .on : .off
+        prodCheck.toolTip = "Asks y/N before a change to a production cluster. Needs the hook."
+        prodCheck.setAccessibilityLabel("Production check")
+        menu.addItem(prodCheck)
         menu.addItem(.separator())
 
         menu.addItem(makeInfoItem(dockerStatusLine))
@@ -376,6 +384,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func toggleDiskWarning() {
         disk.warnsWhenAlmostFull.toggle()
+    }
+
+    @objc private func toggleProdCheck() {
+        kube.setProdCheck(!kube.prodCheckEnabled)
     }
 
     @objc private func toggleLaunchAtLogin() {

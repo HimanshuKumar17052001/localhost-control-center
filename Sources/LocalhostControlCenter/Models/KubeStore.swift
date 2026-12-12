@@ -15,6 +15,17 @@ final class KubeStore: ObservableObject {
     @Published private(set) var productionContexts: Set<String>
     @Published private(set) var isSwitching = false
     @Published var actionMessage: String?
+    /// Production Check in Terminal (off by default): the hook asks y/N before a change
+    /// to a production context. The app only writes the file the hook reads.
+    @Published private(set) var prodCheckEnabled: Bool
+    /// The Context section offers the check once, the first time a context is production.
+    @Published private(set) var prodCheckOffered: Bool
+    nonisolated static let prodCheckKey = "prodCheckInTerminal"
+    nonisolated static let prodCheckOfferedKey = "prodCheckOffered"
+
+    /// The one-time offer shows while the current context is production and the
+    /// check was never turned on or declined.
+    var showsProdCheckOffer: Bool { isProduction && !prodCheckEnabled && !prodCheckOffered }
 
     /// KUBECONFIG reported by the shell hook. Nil means the default path.
     var kubeconfigEnv: String? {
@@ -41,6 +52,29 @@ final class KubeStore: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         productionContexts = Set(defaults.stringArray(forKey: KubeStore.productionKey) ?? [])
+        prodCheckEnabled = defaults.bool(forKey: KubeStore.prodCheckKey)
+        prodCheckOffered = defaults.bool(forKey: KubeStore.prodCheckOfferedKey)
+        syncProdCheckFile()
+    }
+
+    func setProdCheck(_ on: Bool) {
+        prodCheckEnabled = on
+        prodCheckOffered = true
+        defaults.set(on, forKey: KubeStore.prodCheckKey)
+        defaults.set(true, forKey: KubeStore.prodCheckOfferedKey)
+        syncProdCheckFile()
+    }
+
+    /// Not now: the offer goes away and nothing changes.
+    func dismissProdCheckOffer() {
+        prodCheckOffered = true
+        defaults.set(true, forKey: KubeStore.prodCheckOfferedKey)
+    }
+
+    private func syncProdCheckFile() {
+        if let failure = ProdCheckFile.sync(enabled: prodCheckEnabled, contexts: productionContexts) {
+            actionMessage = "Could not update the production check: \(failure)"
+        }
     }
 
     func start() {
@@ -67,6 +101,7 @@ final class KubeStore: ObservableObject {
     func setProduction(_ name: String, _ on: Bool) {
         if on { productionContexts.insert(name) } else { productionContexts.remove(name) }
         defaults.set(productionContexts.sorted(), forKey: KubeStore.productionKey)
+        syncProdCheckFile()
     }
 
     /// Runs `kubectl config use-context`, so kubectl's own rules decide which file changes.
