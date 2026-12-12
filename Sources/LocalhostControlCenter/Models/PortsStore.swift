@@ -221,8 +221,12 @@ final class PortsStore: ObservableObject {
         return await Task.detached(priority: .userInitiated) { () -> PortClash? in
             let folder = event.cwd.flatMap { $0.isEmpty ? nil : $0 }
             let hints = PortHints.hints(for: event.command) { name in
+                // In Documents, Desktop, iCloud Drive and the like, reading package.json
+                // would make macOS ask for access: only the command's own words count there.
                 guard let folder else { return nil }
-                return PortsStore.readSmallFile((folder as NSString).appendingPathComponent(name))
+                let path = ((folder as NSString).appendingPathComponent(name) as NSString).standardizingPath
+                guard !ProtectedFolders.mayPrompt(folder), !ProtectedFolders.mayPrompt(path) else { return nil }
+                return PortsStore.readSmallFile(path)
             }
             guard !hints.isEmpty, let listeners = try? scanner.scan(ports: hints.map(\.port)), !listeners.isEmpty else { return nil }
             let started = event.finishedAt.addingTimeInterval(-event.durationSeconds)
