@@ -64,8 +64,17 @@ final class AlertCenter: ObservableObject {
     }
 
     static func duration(for alert: FlashAlert) -> TimeInterval {
-        guard alert.severity == .error else { return successDuration }
+        guard alert.severity.isProblem else { return successDuration }
         return alert.action == nil ? failureDuration : actionFailureDuration
+    }
+
+    /// What VoiceOver says before the toast's text, and the glyph's label.
+    static func lead(for severity: FlashSeverity) -> String {
+        switch severity {
+        case .error: return "Failed"
+        case .warning: return "Warning"
+        case .success, .info: return "Done"
+        }
     }
 
     func post(_ alert: FlashAlert) {
@@ -166,7 +175,7 @@ final class AlertCenter: ObservableObject {
         // VoiceOver reads the toast as it appears ("Failed. Port 3000 is in use. ..."),
         // with the same text the toast shows.
         let text = alert.toastText(toastDetails)
-        let lead = alert.severity == .error ? "Failed" : "Done"
+        let lead = AlertCenter.lead(for: alert.severity)
         AlertCenter.announce(([lead, text.title, text.subtitle] as [String?]).compactMap { $0 }.joined(separator: ". "))
         startClock(AlertCenter.duration(for: alert))
     }

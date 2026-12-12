@@ -106,7 +106,7 @@ private struct ToastContent: View {
                 Image(systemName: alert.symbolName)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchStyle.color(for: alert.severity))
-                    .accessibilityLabel(alert.severity == .error ? "Failed" : "Done")
+                    .accessibilityLabel(AlertCenter.lead(for: alert.severity))
                 Text(text.title)
                     .font(showsCode ? PanelFont.code.weight(.medium) : PanelFont.titleBold)
                     .foregroundColor(NotchStyle.primaryText)
@@ -117,7 +117,7 @@ private struct ToastContent: View {
                     Spacer(minLength: 10)
                     Text(trailing)
                         .font(PanelFont.number)
-                        .foregroundColor(alert.severity == .error ? NotchStyle.failure : NotchStyle.primaryText)
+                        .foregroundColor(alert.severity.isProblem ? NotchStyle.color(for: alert.severity) : NotchStyle.primaryText)
                         .lineLimit(1)
                         .fixedSize()
                 }

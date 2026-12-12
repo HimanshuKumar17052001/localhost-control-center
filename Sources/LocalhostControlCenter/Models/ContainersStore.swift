@@ -240,6 +240,13 @@ final class ContainersStore: ObservableObject {
         perform("start", on: container) { client, id in try await client.start(id: id) }
     }
 
+    /// What Docker says it uses on disk (images, containers, volumes, build cache), for
+    /// the Disk section. Nil without a running engine or when it does not answer.
+    func diskUsage() async -> Int64? {
+        guard let client else { return nil }
+        return try? await client.diskUsage().totalBytes
+    }
+
     /// Stops the container with this id (used by the Ports tab and the port toast).
     /// `done` gets nil once it stopped, or what went wrong.
     func stopContainer(id: String, done: ((String?) -> Void)? = nil) {

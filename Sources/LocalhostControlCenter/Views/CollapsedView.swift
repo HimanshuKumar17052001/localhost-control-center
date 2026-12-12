@@ -14,9 +14,10 @@ struct WingContent: Equatable {
     var rightSymbol: String
     var rightText: String?
     var rightColor: Color
+    var rightAccessibility: String
 
     @MainActor
-    init(ports: PortsStore, containers: ContainersStore, kube: KubeStore, aws: AWSStore) {
+    init(ports: PortsStore, containers: ContainersStore, kube: KubeStore, aws: AWSStore, disk: DiskStore) {
         if kube.current != nil {
             kubeDot = kube.isProduction ? NotchStyle.failure : Color.white.opacity(0.5)
         }
@@ -36,11 +37,19 @@ struct WingContent: Equatable {
             rightSymbol = left <= 0 ? "key.slash" : "key.fill"
             rightText = left <= 0 ? "exp" : "\(max(Int((left / 60).rounded(.up)), 0))m"
             rightColor = left <= 2 * 60 ? NotchStyle.failure : NotchStyle.warning
+            rightAccessibility = left <= 0 ? "AWS credentials expired" : "AWS credentials expire in \(rightText ?? "")"
+        } else if disk.showsLow, let space = disk.space {
+            // While the disk is almost full (until it is over 15% again, or hidden for today).
+            rightSymbol = "internaldrive"
+            rightText = space.percentLabel
+            rightColor = NotchStyle.warning
+            rightAccessibility = "Disk, \(space.percentFree) percent free"
         } else {
             rightSymbol = "dot.radiowaves.left.and.right"
             let count = ports.hasLoaded ? ports.ports.count : ports.lastKnownCount
             rightText = count.map(String.init)
             rightColor = NotchStyle.primaryText
+            rightAccessibility = "Listening ports, \(rightText ?? "unknown")"
         }
     }
 }
@@ -55,9 +64,10 @@ struct CollapsedView: View {
     @ObservedObject var containers: ContainersStore
     @ObservedObject var kube: KubeStore
     @ObservedObject var aws: AWSStore
+    @ObservedObject var disk: DiskStore
 
     var body: some View {
-        let content = WingContent(ports: ports, containers: containers, kube: kube, aws: aws)
+        let content = WingContent(ports: ports, containers: containers, kube: kube, aws: aws, disk: disk)
         let side = NotchLayout.wing - NotchLayout.flare
         HStack(spacing: 0) {
             HStack(spacing: 3) {
@@ -90,6 +100,8 @@ struct CollapsedView: View {
             .minimumScaleFactor(0.6)
             .frame(width: side, alignment: .leading)
             .padding(.leading, 2)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(content.rightAccessibility)
         }
         .padding(.horizontal, NotchLayout.flare)
         .contentShape(Rectangle())
@@ -109,6 +121,9 @@ struct CollapsedView: View {
             parts.append("Containers: \(counts.running) running of \(counts.total)\(containers.isReachable ? "" : " (Docker not running)")")
         }
         parts.append("Listening ports: \(ports.hasLoaded ? ports.ports.count : (ports.lastKnownCount ?? 0))")
+        if disk.showsLow, let space = disk.space {
+            parts.append("Disk: \(space.percentLabel) free (\(space.availableLabel))")
+        }
         return parts.joined(separator: "\n")
     }
 }

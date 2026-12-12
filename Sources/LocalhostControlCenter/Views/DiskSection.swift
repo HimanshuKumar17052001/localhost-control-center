@@ -1,0 +1,91 @@
+import LCCCore
+import SwiftUI
+
+/// The last section, only while the disk is almost full: the five largest developer
+/// folders over 1 GB, each with Reveal in Finder. It sizes them when the panel opens
+/// (cached for 5 minutes) and deletes nothing.
+struct DiskSection: View {
+    @ObservedObject var disk: DiskStore
+
+    var body: some View {
+        PanelSection(title: "Disk", count: disk.space.map { "\($0.percentLabel) free" }) {
+            Button("Hide for today") { disk.hideForToday() }
+                .buttonStyle(QuietButtonStyle())
+                .help("Hide the disk warning for today")
+                .accessibilityLabel("Hide the disk warning for today")
+        } content: {
+            VStack(spacing: 0) {
+                if let scan = disk.scan {
+                    if scan.folders.isEmpty {
+                        CompactNote(symbol: "checkmark.circle", text: "No developer folder is over 1 GB", detail: "Check Downloads and Trash in Finder.")
+                    }
+                    ForEach(scan.folders) { folder in
+                            DiskFolderRow(folder: folder, isGone: disk.goneIDs.contains(folder.id)) { disk.reveal(folder) }
+                    }
+                    if scan.skippedForPermission > 0 {
+                        let count = scan.skippedForPermission
+                        CompactNote(symbol: "lock", text: "Skipped \(count) \(count == 1 ? "folder" : "folders") that needs permission",
+                                    detail: "In Desktop, Documents, Downloads or iCloud Drive")
+                    }
+                }
+                // Shown from the first frame, before the scan starts after the open
+                // motion, so the panel does not change height twice.
+                if disk.isScanning || disk.scan == nil {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small).frame(width: 16)
+                        Text(disk.scan == nil ? "Looking for big folders…" : "Updating sizes…")
+                            .font(PanelFont.title)
+                            .foregroundColor(NotchStyle.secondaryText)
+                        Spacer(minLength: 4)
+                    }
+                    .panelRow(hovered: false)
+                }
+                Text("Nothing is deleted. Reveal the folder and decide in Finder.")
+                    .font(PanelFont.detail)
+                    .foregroundColor(NotchStyle.secondaryText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .reportsRowFrame()
+            }
+        }
+    }
+}
+
+private struct DiskFolderRow: View {
+    let folder: DiskFolder
+    let isGone: Bool
+    let onReveal: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RowIcon(symbol: folder.revealPath == nil ? "shippingbox" : "folder")
+            RowText {
+                Text(folder.title).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
+            } detail: {
+                Text(isGone ? "Folder is gone" : folder.detail).truncationMode(.middle)
+            }
+            .help(folder.revealPath.map { "\($0) · \(folder.sizeLabel) on disk" } ?? folder.detail)
+            Spacer(minLength: 4)
+            if isHovered, !isGone, folder.revealPath != nil {
+                RowAction(
+                    symbol: "folder", label: "Reveal in Finder", tint: NotchStyle.info,
+                    help: "Show it in Finder", rowHovered: true, action: onReveal
+                )
+                .accessibilityLabel("Reveal \(folder.title) in Finder")
+            } else {
+                Text(folder.sizeLabel)
+                    .font(PanelFont.number)
+                    .foregroundColor(NotchStyle.primaryText)
+                    .fixedSize()
+            }
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(folder.title), \(folder.sizeLabel)")
+        .accessibilityValue(isGone ? "Folder is gone" : folder.detail)
+        .accessibilityAction(named: "Reveal in Finder") { if !isGone, folder.revealPath != nil { onReveal() } }
+    }
+}

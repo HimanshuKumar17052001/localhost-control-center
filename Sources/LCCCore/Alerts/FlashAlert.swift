@@ -8,6 +8,8 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
     case ports
     case containers
     case commands
+    /// Only while the disk is almost full.
+    case disk
 
     public var title: String {
         switch self {
@@ -15,6 +17,7 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
         case .ports: return "Ports"
         case .containers: return "Containers"
         case .commands: return "Commands"
+        case .disk: return "Disk"
         }
     }
 }
@@ -24,8 +27,14 @@ public enum FlashSeverity: String, Hashable, Sendable {
     case success
     /// Worth knowing, nothing broke (e.g. a container exited with code 0).
     case info
+    /// Nothing failed yet, but soon will (the disk is almost full). Amber, and it
+    /// stays and sounds like a failure.
+    case warning
     /// A failed command, a crashed or unhealthy container.
     case error
+
+    /// Failures and warnings stay longer and use the Basso sound.
+    public var isProblem: Bool { self == .error || self == .warning }
 }
 
 /// How much a toast says. A screen share cannot be detected reliably, so by default
@@ -123,6 +132,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case aws
         /// A command failed because something else holds its port.
         case port
+        /// The startup disk is almost full.
+        case disk
     }
 
     public let id: UUID
@@ -198,6 +209,7 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case (.aws, _): return "key.fill"
         case (.port, .error): return "xmark.octagon.fill"
         case (.port, _): return "checkmark.circle.fill"
+        case (.disk, _): return "exclamationmark.triangle.fill"
         }
     }
 
@@ -209,12 +221,14 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case .tunnel: return "point.3.connected.trianglepath.dotted"
         case .aws: return "key"
         case .port: return "network"
+        case .disk: return "internaldrive"
         }
     }
 
-    /// System sound played when the flash appears: Glass for good news, Basso for failures.
+    /// System sound played when the flash appears: Glass for good news, Basso for
+    /// failures and warnings.
     public var soundName: String {
-        severity == .error ? "Basso" : "Glass"
+        severity.isProblem ? "Basso" : "Glass"
     }
 }
 
@@ -410,6 +424,16 @@ public enum FlashAlertFactory {
                 subtitle: "Turn off AirPlay Receiver under AirDrop & Handoff.", targetTab: .ports, createdAt: now
             )
         }
+    }
+
+    /// "Disk is almost full" / "12 GB left. Click to see what is big." with "8% free"
+    /// at the end of the line. Sizes are not secrets, so nothing is hidden.
+    public static func alert(forLowDisk space: DiskSpace, now: Date = Date()) -> FlashAlert {
+        FlashAlert(
+            kind: .disk, severity: .warning, title: "Disk is almost full", trailing: "\(space.percentLabel) free",
+            subtitle: "\(space.availableLabel) left. Click to see what is big.",
+            detail: "\(space.availableLabel) of \(DiskSpace.formatBytes(space.total)) free", targetTab: .disk, createdAt: now
+        )
     }
 
     /// "port-forward svc/api :8080 stopped".

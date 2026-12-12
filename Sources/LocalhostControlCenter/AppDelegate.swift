@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let commands = CommandsStore()
     private let kube = KubeStore()
     private let aws = AWSStore()
+    private let disk = DiskStore()
 
     private var notchController: NotchWindowController?
     private var statusItem: NSStatusItem?
@@ -35,6 +36,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         aws.onAlert = { [weak self] status in
             self?.alertCenter.post(FlashAlertFactory.alert(forAWS: status))
         }
+        disk.onLow = { [weak self] space in
+            self?.alertCenter.post(FlashAlertFactory.alert(forLowDisk: space))
+        }
+        // node_modules worth sizing: where commands ran and where servers listened from.
+        disk.projectFolders = { [weak self] in
+            guard let self else { return [] }
+            return self.commands.records.compactMap(\.event.cwd) + self.ports.book.holders.values.compactMap(\.cwd)
+        }
+        disk.dockerUsage = { [weak self] in await self?.containers.diskUsage() }
         // Clicking or opening a container flash mutes that container until it recovers.
         alertCenter.onAcknowledge = { [weak self] alert in
             self?.containers.acknowledge(ids: alert.containerIDs)
@@ -53,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             .sink { [weak self] expanded in
                 self?.ports.isExpanded = expanded
                 self?.containers.isExpanded = expanded
+                self?.disk.isExpanded = expanded
                 if expanded { self?.containers.markSeen() }
             }
             .store(in: &cancellables)
@@ -62,9 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         containers.start()
         kube.start()
         aws.start()
+        disk.start()
 
         let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
-            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws)
+            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk)
         } toast: {
             ToastHost(alerts: self.alertCenter) { [unowned self] alert in
                 // The AirPlay card opens the panel with the System group open.
@@ -77,7 +89,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, kube: self.kube, aws: self.aws, onHeightChange: onHeight
+                commands: self.commands, kube: self.kube, aws: self.aws, disk: self.disk, onHeightChange: onHeight
             )
         }
         notchController = controller
@@ -190,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         containers.stop()
         kube.stop()
         aws.stop()
+        disk.stop()
     }
 
     // MARK: - Status item
@@ -228,6 +241,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sounds.state = alertCenter.playSounds ? .on : .off
         menu.addItem(sounds)
         menu.addItem(makeToastDetailsItem())
+        let diskWarning = makeItem("Warn When Disk Is Almost Full", action: #selector(toggleDiskWarning))
+        diskWarning.state = disk.warnsWhenAlmostFull ? .on : .off
+        diskWarning.toolTip = "Under 10% free: one toast, the free space in the notch and a Disk section with the biggest developer folders. Nothing is deleted."
+        menu.addItem(diskWarning)
         menu.addItem(makeLaunchAtLoginItem())
         menu.addItem(makeProductionContextsItem())
         menu.addItem(.separator())
@@ -355,6 +372,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePlaySounds() {
         alertCenter.playSounds.toggle()
+    }
+
+    @objc private func toggleDiskWarning() {
+        disk.warnsWhenAlmostFull.toggle()
     }
 
     @objc private func toggleLaunchAtLogin() {

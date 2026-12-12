@@ -17,6 +17,7 @@ struct PanelView: View {
     @ObservedObject var commands: CommandsStore
     @ObservedObject var kube: KubeStore
     @ObservedObject var aws: AWSStore
+    @ObservedObject var disk: DiskStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
 
@@ -71,6 +72,9 @@ struct PanelView: View {
                             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.endID, anchor: .bottom) }
                         })
                         .id(PanelTab.commands)
+                        if disk.showsLow {
+                            DiskSection(disk: disk).id(PanelTab.disk)
+                        }
                         Color.clear.frame(height: 0).id(PanelView.endID)
                     }
                     .padding(.horizontal, 8)
@@ -104,16 +108,11 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            HStack(spacing: 0) {
-                let tabs = PanelTab.allCases.filter { $0 != .context || showsContext }
-                ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
-                    if index > 0 {
-                        Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, 8)
-                    }
-                    JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab)) {
-                        state.jump(to: tab)
-                    }
-                }
+            // Five links (Disk while the disk is low) get narrower gaps to fit.
+            ViewThatFits(in: .horizontal) {
+                links(gap: 8)
+                links(gap: 5)
+                links(gap: 3)
             }
             .frame(height: 22)
 
@@ -150,6 +149,31 @@ struct PanelView: View {
         .padding(.bottom, 2)
     }
 
+    /// Context only with a context, Disk only while the disk is almost full.
+    private var tabs: [PanelTab] {
+        PanelTab.allCases.filter { tab in
+            switch tab {
+            case .context: return showsContext
+            case .disk: return disk.showsLow
+            case .ports, .containers, .commands: return true
+            }
+        }
+    }
+
+    private func links(gap: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                if index > 0 {
+                    Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, gap)
+                }
+                JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab)) {
+                    state.jump(to: tab)
+                }
+            }
+        }
+        .fixedSize()
+    }
+
     private func footer(_ proxy: ScrollViewProxy) -> some View {
         Button {
             withAnimation(.easeOut(duration: 0.25)) {
@@ -184,6 +208,7 @@ struct PanelView: View {
         case .ports: return (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)
         case .containers: return containers.countsLabel
         case .commands: return String(commands.records.count)
+        case .disk: return disk.space?.percentLabel
         }
     }
 
@@ -198,6 +223,8 @@ struct PanelView: View {
             return containers.needsAttention ? NotchStyle.failure : nil
         case .commands:
             return nil
+        case .disk:
+            return NotchStyle.warning
         }
     }
 }

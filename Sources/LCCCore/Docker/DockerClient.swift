@@ -17,6 +17,55 @@ public enum DockerClientError: Error, Equatable, LocalizedError {
     }
 }
 
+/// The parts of `GET /system/df` that add up to the space Docker uses.
+public struct DockerDiskUsage: Decodable, Equatable, Sendable {
+    struct Container: Decodable, Equatable, Sendable {
+        var sizeRw: Int64?
+        enum CodingKeys: String, CodingKey { case sizeRw = "SizeRw" }
+    }
+
+    struct Volume: Decodable, Equatable, Sendable {
+        struct Usage: Decodable, Equatable, Sendable {
+            var size: Int64?
+            enum CodingKeys: String, CodingKey { case size = "Size" }
+        }
+        var usageData: Usage?
+        enum CodingKeys: String, CodingKey { case usageData = "UsageData" }
+    }
+
+    struct BuildCache: Decodable, Equatable, Sendable {
+        var size: Int64?
+        var shared: Bool?
+        enum CodingKeys: String, CodingKey {
+            case size = "Size"
+            case shared = "Shared"
+        }
+    }
+
+    var layersSize: Int64?
+    var containers: [Container]?
+    var volumes: [Volume]?
+    var buildCache: [BuildCache]?
+
+    enum CodingKeys: String, CodingKey {
+        case layersSize = "LayersSize"
+        case containers = "Containers"
+        case volumes = "Volumes"
+        case buildCache = "BuildCache"
+    }
+
+    /// Image layers (counted once even when shared), writable layers, volumes and the
+    /// build cache that is not shared with images. Sizes Docker could not compute
+    /// (-1) count as 0.
+    public var totalBytes: Int64 {
+        let layers = max(layersSize ?? 0, 0)
+        let writable = (containers ?? []).reduce(0) { $0 + max($1.sizeRw ?? 0, 0) }
+        let volumeBytes = (volumes ?? []).reduce(0) { $0 + max($1.usageData?.size ?? 0, 0) }
+        let cache = (buildCache ?? []).filter { $0.shared != true }.reduce(0) { $0 + max($1.size ?? 0, 0) }
+        return layers + writable + volumeBytes + cache
+    }
+}
+
 /// Small Docker Engine API client. Paths are unversioned so the engine picks
 /// its own default API version (works across Docker Desktop, OrbStack, Colima).
 public final class DockerClient: @unchecked Sendable {
@@ -52,6 +101,14 @@ public final class DockerClient: @unchecked Sendable {
         let id = try DockerClient.validatedID(id)
         let response = try await request("GET", "/containers/\(id)/json", timeout: timeout)
         return try decode(ContainerInspectResponse.self, from: response.body).exit
+    }
+
+    /// Space Docker uses inside its disk image (`GET /system/df`): image layers,
+    /// containers' writable layers, volumes and build cache. Docker computes it, so it
+    /// can take seconds; asked only when the Disk section is open.
+    public func diskUsage(timeout: TimeInterval? = 8) async throws -> DockerDiskUsage {
+        let response = try await request("GET", "/system/df", timeout: timeout)
+        return try decode(DockerDiskUsage.self, from: response.body)
     }
 
     public func restart(id: String) async throws {

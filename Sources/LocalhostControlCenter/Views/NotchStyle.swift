@@ -30,6 +30,7 @@ enum NotchStyle {
         switch severity {
         case .success: return success
         case .info: return info
+        case .warning: return warning
         case .error: return failure
         }
     }
