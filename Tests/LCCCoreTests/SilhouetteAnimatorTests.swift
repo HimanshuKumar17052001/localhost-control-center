@@ -206,6 +206,69 @@ final class SilhouetteAnimatorTests: XCTestCase {
         XCTAssertEqual(animator.frame.contentOpacity, 1, accuracy: 0.001)
     }
 
+    /// Depth of the body below the menu bar, in points.
+    private func depth(_ frame: SilhouetteFrame) -> CGFloat {
+        max(frame.params.height - frame.params.bodyTop, 0)
+    }
+
+    /// The end of a close used to leave a sliver of body a few points deep, at full
+    /// contrast and with its shadow, as a hard line under the menu bar for several
+    /// frames. Now the shadow is gone before the body is shallow, and the body fades
+    /// over its last points of depth.
+    func testClosingEndsWithoutAHardLineUnderTheMenuBar() {
+        var animator = SilhouetteAnimator(resting: expanded)
+        animator.reset(to: expanded, contentOpacity: 1, toastOpacity: 0, wingsOpacity: 1)
+        animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 0)
+        let closing = animator.trajectory(from: 0, interval: 1.0 / 60).frames
+        let lipped = closing.filter { depth($0) > 0 && depth($0) <= SilhouetteAnimator.lip + 0.5 }
+        XCTAssertGreaterThan(lipped.count, 4, "the lip trails, so the body is shallow for a while")
+        for frame in lipped {
+            XCTAssertLessThan(frame.shadowStrength, 0.02, "no shadow around the lip (depth \(depth(frame)))")
+            XCTAssertLessThanOrEqual(frame.bodyOpacity, 0.51, "the lip is at most half opaque")
+        }
+        for frame in closing where depth(frame) > 0 && depth(frame) <= 5 {
+            XCTAssertLessThan(frame.bodyOpacity, 0.05, "a sliver \(depth(frame))pt deep is nearly transparent")
+        }
+        XCTAssertEqual(closing.last?.bodyOpacity ?? 1, 0, accuracy: 0.001)
+        XCTAssertEqual(closing.last?.shadowStrength ?? 1, 0, accuracy: 0.001)
+    }
+
+    /// The shadow changes a little in every frame, never all at once, in both directions.
+    func testShadowFadesWithoutJumps() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        let opening = animator.trajectory(from: 0, interval: 1.0 / 60).frames
+        animator.catchUp(to: 2)
+        animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 2)
+        let closing = animator.trajectory(from: 2, interval: 1.0 / 60).frames
+        for (name, frames) in [("open", opening), ("close", closing)] {
+            let shadow = frames.map(\.shadowStrength)
+            let steps = zip(shadow, shadow.dropFirst()).map { abs($1 - $0) }
+            XCTAssertLessThan(steps.max() ?? 1, 0.2, "\(name): largest change in one frame")
+            XCTAssertGreaterThanOrEqual(shadow.filter { $0 > 0.05 && $0 < 0.95 }.count, 5, "\(name): fades over several frames")
+        }
+        let opened = opening.map(\.shadowStrength), closed = closing.map(\.shadowStrength)
+        XCTAssertEqual(zip(opened, opened.dropFirst()).filter { $1 < $0 - 0.001 }.count, 0, "only grows while opening")
+        XCTAssertEqual(zip(closed, closed.dropFirst()).filter { $1 > $0 + 0.001 }.count, 0, "only fades while closing")
+        XCTAssertEqual(opened.last ?? 0, 1, accuracy: 0.001)
+    }
+
+    /// The reverse at the start of an opening: the body fades in as it drops out of the
+    /// menu bar, and is opaque once it is deeper than the fade depth.
+    func testOpeningFadesTheBodyInAsItAppears() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        let opening = animator.trajectory(from: 0, interval: 1.0 / 60).frames
+        for frame in opening where depth(frame) > 0 && depth(frame) <= 5 {
+            XCTAssertLessThan(frame.bodyOpacity, 0.05)
+        }
+        for frame in opening where depth(frame) >= SilhouetteAnimator.bodyFadeDepth {
+            XCTAssertEqual(frame.bodyOpacity, 1, accuracy: 0.001)
+        }
+        let bodies = opening.map(\.bodyOpacity)
+        XCTAssertEqual(zip(bodies, bodies.dropFirst()).filter { $1 < $0 - 0.001 }.count, 0, "never fades back while opening")
+    }
+
     func testTrajectoryFrameAtATimeRestsOnItsLastFrame() {
         var animator = SilhouetteAnimator(resting: collapsed)
         open(&animator, at: 10)

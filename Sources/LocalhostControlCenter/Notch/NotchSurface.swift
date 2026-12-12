@@ -128,7 +128,11 @@ final class NotchSurface {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         hairlineClip.frame = belowMenuBar
-        stripClip.frame = CGRect(x: 0, y: size.height - menuBand, width: size.width, height: menuBand)
+        // The opaque strip stops exactly at the menu bar's bottom edge: everything
+        // below it is body, which fades while it is shallow. (Reaching one point lower,
+        // as it did, drew the last point of a closing body as a black line.)
+        let menuBar = g.menuBarHeight
+        stripClip.frame = CGRect(x: 0, y: size.height - menuBar, width: size.width, height: menuBar)
         let h = size.height
         tint.locations = [0, NSNumber(value: Double(bodyTop / h)), NSNumber(value: Double(min((bodyTop + 28) / h, 1))), 1]
         CATransaction.commit()
@@ -177,9 +181,16 @@ final class NotchSurface {
         animate("opacity", frames.map { NSNumber(value: Float($0.contentOpacity)) }, panel.layer.map { [$0] } ?? [], trajectory)
         if frames.contains(where: { $0.bodyOpacity < 1 }) {
             let body = frames.map { NSNumber(value: Float($0.bodyOpacity)) }
-            animate("opacity", body, [materialHolder.layer, tint, hairlineContainer, shadowContainer].compactMap { $0 }, trajectory)
+            animate("opacity", body, bodyFadeLayers, trajectory)
         }
         CATransaction.commit()
+    }
+
+    /// What fades with `bodyOpacity`. The material fades through its mask: at a view
+    /// alpha of 0 AppKit stops drawing the HUD material at once, mid-animation, which
+    /// left the tint alone (a grey band) for the last frames of a close.
+    private var bodyFadeLayers: [CALayer] {
+        [materialHolder.maskLayer, tint, hairlineContainer, shadowContainer]
     }
 
     // MARK: - Private
@@ -204,10 +215,10 @@ final class NotchSurface {
         return path
     }
 
-    /// The shadow grows in with the body, so the collapsed strip has none.
+    /// The shadow follows the motion's own shadow fade (in with the drop, out at the
+    /// start of a close), so it never pops; the collapsed strip has none.
     private func shadowOpacity(_ frame: SilhouetteFrame) -> Double {
-        let depth = min(max((frame.params.height - frame.params.bodyTop) / 40, 0), 1)
-        return 0.45 * Double(depth)
+        0.45 * frame.shadowStrength
     }
 
     /// The outline in a content view's own coordinates.
@@ -230,8 +241,7 @@ final class NotchSurface {
         wings.alphaValue = CGFloat(frame.wingsOpacity)
         toast.alphaValue = CGFloat(frame.toastOpacity)
         panel.alphaValue = CGFloat(frame.contentOpacity)
-        materialHolder.alphaValue = CGFloat(frame.bodyOpacity)
-        for layer in [tint, hairlineContainer, shadowContainer] {
+        for layer in bodyFadeLayers {
             layer.opacity = Float(frame.bodyOpacity)
         }
     }

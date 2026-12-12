@@ -46,24 +46,43 @@ public struct SpringValue: Equatable, Sendable {
 
 /// What the notch shows besides its outline: the panel content, the toast and the
 /// wing counters, each with its own opacity. `bodyOpacity` fades the outline below
-/// the menu bar (material, tint, shadow, hairline); only Reduce Motion uses it, the
-/// springs keep it at 1. The strip inside the menu bar is always opaque.
+/// the menu bar (material, tint, shadow, hairline): the springs fade it over the
+/// body's first `SilhouetteAnimator.bodyFadeDepth` points, so a body that is only a
+/// few points deep (the start of an opening, the end of a closing) never shows as a
+/// hard line under the menu bar; Reduce Motion cross-fades it. `shadowOpacity`
+/// scales the drop shadow, which fades in with the drop and out at the start of a
+/// close. The strip inside the menu bar is always opaque.
 public struct SilhouetteFrame: Equatable, Sendable {
     public var params: SilhouetteParams
     public var contentOpacity: Double
     public var toastOpacity: Double
     public var wingsOpacity: Double
     public var bodyOpacity: Double
+    public var shadowOpacity: Double
 
     public init(
         params: SilhouetteParams, contentOpacity: Double = 0, toastOpacity: Double = 0,
-        wingsOpacity: Double = 1, bodyOpacity: Double = 1
+        wingsOpacity: Double = 1, bodyOpacity: Double = 1, shadowOpacity: Double = 1
     ) {
         self.params = params
         self.contentOpacity = contentOpacity
         self.toastOpacity = toastOpacity
         self.wingsOpacity = wingsOpacity
         self.bodyOpacity = bodyOpacity
+        self.shadowOpacity = shadowOpacity
+    }
+
+    /// How strong the drop shadow is, 0...1: the shadow's own fade, and never more
+    /// than the body's depth allows (a shallow body casts a light shadow).
+    public var shadowStrength: Double {
+        let depth = Double(max(params.height - params.bodyTop, 0))
+        return shadowOpacity * SilhouetteFrame.smoothstep(depth / 40)
+    }
+
+    /// 0 below 0, 1 above 1, and an S-curve between: no kink where a fade starts or ends.
+    static func smoothstep(_ x: Double) -> Double {
+        let t = min(max(x, 0), 1)
+        return t * t * (3 - 2 * t)
     }
 }
 
@@ -77,7 +96,8 @@ extension SilhouetteFrame {
         ]
         let opacities = [
             (contentOpacity, other.contentOpacity), (toastOpacity, other.toastOpacity),
-            (wingsOpacity, other.wingsOpacity), (bodyOpacity, other.bodyOpacity)
+            (wingsOpacity, other.wingsOpacity), (bodyOpacity, other.bodyOpacity),
+            (shadowOpacity, other.shadowOpacity)
         ]
         return geometry.allSatisfy { abs($0 - $1) <= 0.25 } && opacities.allSatisfy { abs($0 - $1) <= 0.005 }
     }
@@ -147,7 +167,8 @@ public struct SilhouetteTrajectory: Equatable, Sendable {
                 contentOpacity: a.contentOpacity + (b.contentOpacity - a.contentOpacity) * p,
                 toastOpacity: a.toastOpacity + (b.toastOpacity - a.toastOpacity) * p,
                 wingsOpacity: a.wingsOpacity + (b.wingsOpacity - a.wingsOpacity) * p,
-                bodyOpacity: a.bodyOpacity + (b.bodyOpacity - a.bodyOpacity) * p
+                bodyOpacity: a.bodyOpacity + (b.bodyOpacity - a.bodyOpacity) * p,
+                shadowOpacity: a.shadowOpacity + (b.shadowOpacity - a.shadowOpacity) * p
             )
         }
         var frames = [from]
@@ -192,6 +213,14 @@ public struct SilhouetteAnimator: Sendable {
     public static let lip: CGFloat = 20
     public static let lipResponse: Double = 0.14
     public static let widthDamping: Double = 1.0
+    /// The body below the menu bar fades in over its first this many points of depth
+    /// (and out over its last ones): the band left at the end of a close (the 20pt
+    /// lip, then less) is never drawn at full contrast, so it cannot read as a hard
+    /// line under the menu bar. Twice the lip, so the lip itself is half transparent.
+    public static let bodyFadeDepth: CGFloat = 40
+    /// The drop shadow's fade (critically damped): out from the start of a close, so
+    /// it is gone before the body is shallow; in with the drop when opening.
+    public static let shadowResponse: Double = 0.24
     /// Stage starts as fractions of `duration`.
     static let growDropDelay = 0.25
     static let growContentDelay = 0.6
@@ -202,7 +231,7 @@ public struct SilhouetteAnimator: Sendable {
     static let maxStep: Double = 0.1
 
     enum Field: CaseIterable {
-        case neck, body, lip, drop, fillet, shoulder, bottom, content, toast, wings
+        case neck, body, lip, drop, fillet, shoulder, bottom, content, toast, wings, shadow
     }
 
     public private(set) var frame: SilhouetteFrame
@@ -226,6 +255,7 @@ public struct SilhouetteAnimator: Sendable {
                 damping: isFade ? 1 : Self.geometryDamping
             )
         }
+        springs[.shadow] = SpringValue(value: params.hasBody ? 1 : 0, response: Self.shadowResponse, damping: 1)
         // The lip leads (no overshoot), so the body shows below the menu bar within
         // a few frames and its widening is visible.
         springs[.lip]?.response = Self.lipResponse
@@ -274,14 +304,19 @@ public struct SilhouetteAnimator: Sendable {
             .bottom: Double(target.bottom),
             .content: contentOpacity,
             .toast: toastOpacity,
-            .wings: wingsOpacity
+            .wings: wingsOpacity,
+            .shadow: target.hasBody ? 1 : 0
         ]
         let t = Self.duration
         for (field, value) in targets {
             guard var spring = springs[field] else { continue }
             let isFade = field == .content || field == .toast || field == .wings
             let delay: Double
-            if isFade {
+            if field == .shadow {
+                // In with the drop, out at once: no shadow is left around the thin
+                // body at the end of a close.
+                delay = value > spring.value ? Self.growDropDelay * t : 0
+            } else if isFade {
                 // Fades out start at once; fades in wait for the shape.
                 let fadingIn = value > spring.value
                 delay = fadingIn ? Self.growContentDelay * t : 0
@@ -308,7 +343,7 @@ public struct SilhouetteAnimator: Sendable {
             if field == .neck {
                 floors[field] = min(start, value)
                 ceilings[field] = max(start, value)
-            } else if !growing && !isFade && value < start {
+            } else if !growing && !isFade && field != .shadow && value < start {
                 floors[field] = value
             }
         }
@@ -326,6 +361,7 @@ public struct SilhouetteAnimator: Sendable {
         set(.shoulder, Double(target.shoulder))
         set(.content, contentOpacity)
         set(.toast, toastOpacity)
+        set(.shadow, target.hasBody ? 1 : 0)
         rebuildFrame()
     }
 
@@ -444,11 +480,14 @@ public struct SilhouetteAnimator: Sendable {
         params.fillet = CGFloat(max(v(.fillet), 0))
         params.shoulder = CGFloat(max(v(.shoulder), 0))
         params.bottom = CGFloat(max(v(.bottom), 0))
+        let depth = Double(max(params.height - params.bodyTop, 0))
         frame = SilhouetteFrame(
             params: params,
             contentOpacity: min(max(v(.content), 0), 1),
             toastOpacity: min(max(v(.toast), 0), 1),
-            wingsOpacity: min(max(v(.wings), 0), 1)
+            wingsOpacity: min(max(v(.wings), 0), 1),
+            bodyOpacity: SilhouetteFrame.smoothstep(depth / Double(Self.bodyFadeDepth)),
+            shadowOpacity: min(max(v(.shadow), 0), 1)
         )
     }
 }
