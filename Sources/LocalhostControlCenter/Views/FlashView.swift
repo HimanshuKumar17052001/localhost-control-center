@@ -13,7 +13,7 @@ struct ToastHost: View {
 
     var body: some View {
         if let alert = alerts.current ?? alerts.lastShown {
-            ToastView(alert: alert) { onOpen(alert) }
+            ToastView(alert: alert, details: alerts.toastDetails) { onOpen(alert) }
                 .id(alert.id)
         }
     }
@@ -21,7 +21,11 @@ struct ToastHost: View {
 
 struct ToastView: View {
     let alert: FlashAlert
+    /// Hide or show commands, folders and names (the menu bar item's Toast Details).
+    var details: ToastDetails = .hide
     var onOpen: () -> Void = {}
+
+    private var text: ToastText { alert.toastText(details) }
 
     static let horizontalPadding: CGFloat = 14
     static let verticalPadding: CGFloat = 7
@@ -33,13 +37,13 @@ struct ToastView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchStyle.color(for: alert.severity))
                     .accessibilityLabel(alert.severity == .error ? "Failed" : "Done")
-                Text(alert.title)
-                    .font(alert.kind == .command ? PanelFont.code.weight(.medium) : PanelFont.titleBold)
+                Text(text.title)
+                    .font(showsCode ? PanelFont.code.weight(.medium) : PanelFont.titleBold)
                     .foregroundColor(NotchStyle.primaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(1)
-                if let trailing = alert.trailing {
+                if let trailing = text.trailing {
                     Spacer(minLength: 10)
                     Text(trailing)
                         .font(PanelFont.number)
@@ -48,9 +52,9 @@ struct ToastView: View {
                         .fixedSize()
                 }
             }
-            if let subtitle = alert.subtitle {
+            if let subtitle = text.subtitle {
                 Text(subtitle)
-                    .font(alert.kind == .command ? PanelFont.detailCode : PanelFont.detail)
+                    .font(showsCode ? PanelFont.detailCode : PanelFont.detail)
                     .foregroundColor(NotchStyle.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -63,13 +67,19 @@ struct ToastView: View {
         .fixedSize(horizontal: false, vertical: true)
         .contentShape(Rectangle())
         .onTapGesture(perform: onOpen)
-        .help(alert.detail ?? alert.title)
+        .help(text.detail ?? text.title)
+    }
+
+    /// A command and its folder are set in the code font; a hidden command toast
+    /// ("npm failed", "after 43s") is plain text.
+    private var showsCode: Bool {
+        alert.kind == .command && (details == .show || alert.brief == nil)
     }
 
     /// The size the toast needs, measured by laying it out off screen.
     @MainActor
-    static func size(for alert: FlashAlert) -> CGSize {
-        let host = NSHostingView(rootView: ToastView(alert: alert).fixedSize().environment(\.colorScheme, .dark))
+    static func size(for alert: FlashAlert, details: ToastDetails) -> CGSize {
+        let host = NSHostingView(rootView: ToastView(alert: alert, details: details).fixedSize().environment(\.colorScheme, .dark))
         let size = host.fittingSize
         return CGSize(width: min(ceil(size.width), NotchLayout.maxToastWidth), height: ceil(size.height))
     }

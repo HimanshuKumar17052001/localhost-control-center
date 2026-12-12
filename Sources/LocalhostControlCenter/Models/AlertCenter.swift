@@ -21,6 +21,11 @@ final class AlertCenter: ObservableObject {
     @Published var playSounds: Bool {
         didSet { defaults.set(playSounds, forKey: AlertCenter.playSoundsKey) }
     }
+    /// Hide (the default) keeps commands, folders, AWS profiles and cluster names out of
+    /// toasts; the panel always shows them.
+    @Published var toastDetails: ToastDetails {
+        didSet { defaults.set(toastDetails.rawValue, forKey: ToastDetails.defaultsKey) }
+    }
 
     /// Called when the user clicks or opens a toast: the problem has been seen.
     var onAcknowledge: ((FlashAlert) -> Void)?
@@ -36,6 +41,7 @@ final class AlertCenter: ObservableObject {
         self.defaults = defaults
         defaults.register(defaults: [AlertCenter.playSoundsKey: true])
         playSounds = defaults.bool(forKey: AlertCenter.playSoundsKey)
+        toastDetails = defaults.string(forKey: ToastDetails.defaultsKey).flatMap(ToastDetails.init(rawValue:)) ?? .hide
     }
 
     static func duration(for alert: FlashAlert) -> TimeInterval {

@@ -21,8 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         hookInstallError = HookInstaller.install()
 
-        containers.onAlerts = { [weak self] alerts in
-            self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts))
+        containers.onAlerts = { [weak self] alerts, exits in
+            self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts, exits: exits))
         }
         commands.onEvent = { [weak self] event in
             // A Ctrl-C'd tunnel went away on purpose.
@@ -170,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sounds = makeItem("Play Sounds", action: #selector(togglePlaySounds))
         sounds.state = alertCenter.playSounds ? .on : .off
         menu.addItem(sounds)
+        menu.addItem(makeToastDetailsItem())
         menu.addItem(makeLaunchAtLoginItem())
         menu.addItem(makeProductionContextsItem())
         menu.addItem(.separator())
@@ -221,6 +222,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         item.submenu = submenu
         return item
+    }
+
+    /// "Toast Details" with Hide (the default) and Show.
+    private func makeToastDetailsItem() -> NSMenuItem {
+        let help = "Hide keeps commands and names out of toasts, so a screen share does not leak them. The panel always shows them."
+        let item = NSMenuItem(title: "Toast Details", action: nil, keyEquivalent: "")
+        item.toolTip = help
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for (title, value) in [("Hide", ToastDetails.hide), ("Show", ToastDetails.show)] {
+            let entry = makeItem(title, action: #selector(chooseToastDetails(_:)))
+            entry.representedObject = value.rawValue
+            entry.state = alertCenter.toastDetails == value ? .on : .off
+            entry.toolTip = help
+            submenu.addItem(entry)
+        }
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func chooseToastDetails(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let value = ToastDetails(rawValue: raw) else { return }
+        alertCenter.toastDetails = value
     }
 
     @objc private func toggleProduction(_ sender: NSMenuItem) {

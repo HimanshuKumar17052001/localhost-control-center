@@ -47,6 +47,13 @@ public final class DockerClient: @unchecked Sendable {
         return try decode(DockerStatsSample.self, from: response.body)
     }
 
+    /// Why the container last stopped (`GET /containers/{id}/json`, only the State part).
+    public func inspectExit(id: String, timeout: TimeInterval? = nil) async throws -> ContainerExit {
+        let id = try DockerClient.validatedID(id)
+        let response = try await request("GET", "/containers/\(id)/json", timeout: timeout)
+        return try decode(ContainerInspectResponse.self, from: response.body).exit
+    }
+
     public func restart(id: String) async throws {
         let id = try DockerClient.validatedID(id)
         _ = try await request("POST", "/containers/\(id)/restart?t=\(stopGraceSeconds)", timeout: slowTimeout)

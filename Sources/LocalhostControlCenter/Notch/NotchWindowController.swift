@@ -140,7 +140,7 @@ final class NotchWindowController {
     private func apply(animated: Bool) {
         let next = currentTarget()
         if case .toast(let alert) = next {
-            toastSize = ToastView.size(for: alert)
+            toastSize = ToastView.size(for: alert, details: alertCenter.toastDetails)
             // The body is at least wide enough for its curves; lay the text out at that width.
             state.toastWidth = SilhouetteTargets.toast(state.geometry, contentSize: toastSize).bodyWidth
         }

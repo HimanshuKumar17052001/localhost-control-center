@@ -33,6 +33,42 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertEqual(alert.soundName, "Basso")
     }
 
+    /// Details hidden (the default): the program name, the exit code and the duration;
+    /// no arguments, folder or tooltip.
+    func testHiddenDetailsKeepOnlyTheProgram() throws {
+        let failed = try XCTUnwrap(FlashAlertFactory.alert(
+            for: CommandEvent(command: "cd ~/web && PORT=3000 npm run build --token abc123", exitCode: 1, durationSeconds: 43, cwd: "/Users/me/web"),
+            home: "/Users/me"
+        ))
+        let hidden = failed.toastText(.hide)
+        XCTAssertEqual(hidden.title, "npm failed")
+        XCTAssertEqual(hidden.trailing, "exit 1")
+        XCTAssertEqual(hidden.subtitle, "after 43s")
+        XCTAssertNil(hidden.detail)
+        for text in [hidden.title, hidden.subtitle ?? ""] {
+            XCTAssertFalse(text.contains("web") || text.contains("abc123") || text.contains("build"), text)
+        }
+        // Show: everything, as before.
+        let shown = failed.toastText(.show)
+        XCTAssertTrue(shown.title.hasPrefix("cd ~/web && PORT=3000 npm run build"))
+        XCTAssertEqual(shown.subtitle, "~/web · 43s")
+
+        let done = try XCTUnwrap(FlashAlertFactory.alert(for: CommandEvent(command: "./bin/rails test", exitCode: 0, durationSeconds: 12)))
+        XCTAssertEqual(done.toastText(.hide).title, "rails finished")
+        XCTAssertEqual(done.toastText(.hide).trailing, "12s")
+        XCTAssertNil(done.toastText(.hide).subtitle)
+    }
+
+    func testHiddenDetailsDropTheAWSProfileAndTunnelCommand() {
+        let status = AWSSessionStatus(profile: "prod-admin", kind: .sso, expiresAt: Date(timeIntervalSince1970: 1_000 + 300))
+        let alert = FlashAlertFactory.alert(forAWS: status, now: Date(timeIntervalSince1970: 1_000))
+        XCTAssertEqual(alert.toastText(.show).title, "AWS prod-admin: 5m left")
+        XCTAssertEqual(alert.toastText(.hide).title, "AWS session: 5m left")
+        XCTAssertNil(alert.toastText(.hide).detail)
+        let expired = FlashAlertFactory.alert(forAWS: status, now: Date(timeIntervalSince1970: 2_000))
+        XCTAssertEqual(expired.toastText(.hide).title, "AWS session expired")
+    }
+
     func testCtrlCDoesNotFlash() throws {
         let interrupted = CommandEvent(command: "npm run dev", exitCode: 130, durationSeconds: 3600)
         XCTAssertTrue(interrupted.wasInterrupted)
@@ -70,11 +106,56 @@ final class FlashAlertTests: XCTestCase {
             .exited(id: apiID, name: "api", exitCode: 137),
             .exited(id: jobID, name: "migrate", exitCode: 0)
         ])
-        XCTAssertEqual(alerts.map(\.title), ["api exited (137)", "migrate exited (0)"])
+        XCTAssertEqual(alerts.map(\.title), ["api stopped", "migrate stopped"])
+        XCTAssertEqual(alerts.map(\.trailing), ["137", "0"])
+        // Docker did not answer in time: the bare code, never a guess.
+        XCTAssertEqual(alerts.map(\.subtitle), ["Exited with code 137", "Exited with code 0"])
         XCTAssertEqual(alerts.map(\.severity), [.error, .info])
         XCTAssertEqual(alerts.map(\.targetTab), [.containers, .containers])
         XCTAssertEqual(alerts.map(\.symbolName), ["exclamationmark.triangle.fill", "shippingbox.fill"])
         XCTAssertEqual(alerts.map(\.soundName), ["Basso", "Glass"])
+        // Container names are not hidden: the toast is the same with details hidden.
+        XCTAssertNil(alerts[0].brief)
+        XCTAssertEqual(alerts[0].toastText(.hide).subtitle, "Exited with code 137")
+    }
+
+    func testContainerToastSaysWhyItStopped() {
+        let oom = FlashAlertFactory.alerts(
+            for: [.exited(id: apiID, name: "api", exitCode: 137)],
+            exits: [apiID: ContainerExit(oomKilled: true, exitCode: 137)]
+        )
+        XCTAssertEqual(oom.first?.title, "api stopped")
+        XCTAssertEqual(oom.first?.trailing, "137")
+        XCTAssertEqual(oom.first?.subtitle, "Out of memory (reported by Docker)")
+
+        // 137 without Docker's out-of-memory flag is a kill, not a guess at memory.
+        let killed = FlashAlertFactory.alerts(
+            for: [.exited(id: apiID, name: "api", exitCode: 137)],
+            exits: [apiID: ContainerExit(oomKilled: false, exitCode: 137)]
+        )
+        XCTAssertEqual(killed.first?.subtitle, "137: stopped by a kill signal")
+
+        let crashed = FlashAlertFactory.alerts(
+            for: [.exited(id: apiID, name: "api", exitCode: 1)],
+            exits: [apiID: ContainerExit(exitCode: 1)]
+        )
+        XCTAssertEqual(crashed.first?.subtitle, "Exit 1: the app crashed")
+    }
+
+    func testRestartLoopReadsAsOneProblem() {
+        let first = FlashAlertFactory.alerts(
+            for: [.restarting(id: apiID, name: "api", exitCode: 137)],
+            exits: [apiID: ContainerExit(exitCode: 137, restartCount: 1)]
+        )
+        XCTAssertEqual(first.first?.title, "api is restarting")
+        XCTAssertEqual(first.first?.subtitle, "Last exit 137: stopped by a kill signal")
+
+        let loop = FlashAlertFactory.alerts(
+            for: [.restarting(id: apiID, name: "api", exitCode: 137)],
+            exits: [apiID: ContainerExit(oomKilled: true, exitCode: 137, restartCount: 4)]
+        )
+        XCTAssertEqual(loop.first?.title, "api restarted 4 times")
+        XCTAssertEqual(loop.first?.subtitle, "Last exit 137: out of memory (reported by Docker)")
     }
 
     func testStopFromTheCLIAndCrashLoopFlashes() {
@@ -82,7 +163,8 @@ final class FlashAlertTests: XCTestCase {
             .exited(id: apiID, name: "api", exitCode: 143),
             .restarting(id: dbID, name: "worker", exitCode: 1)
         ])
-        XCTAssertEqual(alerts.map(\.title), ["api exited (143)", "worker restarting (exit 1)"])
+        XCTAssertEqual(alerts.map(\.title), ["api stopped", "worker is restarting"])
+        XCTAssertEqual(alerts.map(\.subtitle), ["Exited with code 143", "Last exit 1: the app crashed"])
         XCTAssertEqual(alerts.map(\.severity), [.info, .error])
         XCTAssertEqual(alerts.map(\.soundName), ["Glass", "Basso"])
 

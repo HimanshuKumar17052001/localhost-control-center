@@ -133,6 +133,13 @@ public struct DockerContainer: Hashable, Sendable, Identifiable, Decodable {
     /// Exit code from a status such as "Exited (137) 5 seconds ago" or "Restarting (1) 2 seconds ago".
     public var exitCode: Int? { DockerContainer.parseExitCode(status: status) }
 
+    /// "5 minutes ago" from "Exited (137) 5 minutes ago"; nil for other statuses.
+    public var statusAge: String? {
+        guard status.hasPrefix("Exited ("), let close = status.firstIndex(of: ")") else { return nil }
+        let rest = status[status.index(after: close)...].trimmingCharacters(in: .whitespaces)
+        return rest.isEmpty ? nil : rest
+    }
+
     /// Host TCP ports published by this container, deduplicated across IPv4/IPv6 bindings.
     public var publishedPorts: [UInt16] { publishedPorts(type: "tcp") }
 

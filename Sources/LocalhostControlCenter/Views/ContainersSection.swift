@@ -37,6 +37,7 @@ struct ContainersSection: View {
                         container: container,
                         level: containers.statusLevel(of: container),
                         usage: containers.usage[container.id],
+                        exit: containers.exits[container.id],
                         isBusy: containers.busyIDs.contains(container.id),
                         isMuted: containers.acknowledgedIDs.contains(container.id),
                         canMute: containers.canAcknowledge(container),
@@ -89,6 +90,8 @@ private struct ContainerRow: View {
     let container: DockerContainer
     let level: ContainerStatusLevel
     let usage: ContainerResourceUsage?
+    /// Why it last stopped, when Docker has told us.
+    let exit: ContainerExit?
     let isBusy: Bool
     let isMuted: Bool
     let canMute: Bool
@@ -121,7 +124,7 @@ private struct ContainerRow: View {
                 if container.state == .running {
                     Text(container.image).font(PanelFont.detailCode).truncationMode(.middle)
                 } else {
-                    Text(container.status)
+                    Text(stoppedDetail).truncationMode(.tail)
                 }
                 if let ports = container.publishedPortsLabel {
                     Text(ports).font(PanelFont.detailCode)
@@ -149,6 +152,20 @@ private struct ContainerRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+    }
+
+    /// "Out of memory (reported by Docker), 5 minutes ago" once Docker has said why;
+    /// "Restarted 4 times. Last exit 137: ..." for a restart loop; else Docker's status.
+    private var stoppedDetail: String {
+        guard let exit else { return container.status }
+        if container.state == .restarting {
+            let last = ExitReason.lastExit(exitCode: exit.exitCode, oomKilled: exit.oomKilled)
+            let count = exit.restartCount ?? 0
+            let head = count >= FlashAlertFactory.restartLoopCount ? "Restarted \(count) times" : "Restarting"
+            return [head, last].compactMap { $0 }.joined(separator: ". ")
+        }
+        guard let summary = exit.summary else { return container.status }
+        return [summary, container.statusAge].compactMap { $0 }.joined(separator: ", ")
     }
 
     @ViewBuilder

@@ -28,6 +28,37 @@ public enum FlashSeverity: String, Hashable, Sendable {
     case error
 }
 
+/// How much a toast says. A screen share cannot be detected reliably, so by default
+/// (`hide`) toasts leave out command arguments, folder paths, AWS profiles and accounts,
+/// and cluster names. Ports, process names, container names and sizes stay. The panel
+/// always shows everything.
+public enum ToastDetails: String, CaseIterable, Hashable, Sendable {
+    case hide
+    case show
+
+    public static let defaultsKey = "toastDetails"
+}
+
+/// What a toast shows when details are hidden.
+public struct FlashBrief: Hashable, Sendable {
+    public var title: String
+    public var subtitle: String?
+
+    public init(title: String, subtitle: String? = nil) {
+        self.title = title
+        self.subtitle = subtitle
+    }
+}
+
+/// The text a toast draws for one `ToastDetails` choice.
+public struct ToastText: Hashable, Sendable {
+    public var title: String
+    public var trailing: String?
+    public var subtitle: String?
+    /// Tooltip.
+    public var detail: String?
+}
+
 /// One message the notch flashes for a few seconds.
 public struct FlashAlert: Identifiable, Hashable, Sendable {
     public enum Kind: String, Hashable, Sendable {
@@ -54,6 +85,9 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     /// Containers this alert is about. Clicking the flash acknowledges them, which
     /// silences their repeats until they recover.
     public var containerIDs: [String]
+    /// The toast's text when details are hidden; nil when the alert has nothing to hide
+    /// (container names, ports and sizes are not hidden).
+    public var brief: FlashBrief?
 
     public init(
         kind: Kind,
@@ -64,7 +98,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         detail: String? = nil,
         targetTab: PanelTab,
         createdAt: Date = Date(),
-        containerIDs: [String] = []
+        containerIDs: [String] = [],
+        brief: FlashBrief? = nil
     ) {
         self.id = UUID()
         self.containerIDs = containerIDs
@@ -76,6 +111,16 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         self.detail = detail
         self.targetTab = targetTab
         self.createdAt = createdAt
+        self.brief = brief
+    }
+
+    /// What the toast draws: the brief text when details are hidden, everything otherwise.
+    /// A hidden toast has no tooltip, since the tooltip carries the full text.
+    public func toastText(_ details: ToastDetails) -> ToastText {
+        if details == .hide, let brief {
+            return ToastText(title: brief.title, trailing: trailing, subtitle: brief.subtitle, detail: nil)
+        }
+        return ToastText(title: title, trailing: trailing, subtitle: subtitle, detail: detail)
     }
 
     /// SF Symbol shown next to the message.
@@ -130,6 +175,11 @@ public enum FlashAlertFactory {
         // Toast: the command, then "11s" or "exit 1" at the end of the line, and
         // the directory (with the duration for failures) on the second line.
         let subtitleParts = [cwd, event.succeeded ? nil : duration].compactMap { $0 }
+        // Details hidden: only the program, as in "npm failed", "exit 1", "after 43s".
+        let program = ShellCommand.programName(Redactor.redact(event.command)) ?? "Command"
+        let brief = event.succeeded
+            ? FlashBrief(title: "\(program) finished")
+            : FlashBrief(title: "\(program) failed", subtitle: "after \(duration)")
         return FlashAlert(
             kind: .command,
             severity: event.succeeded ? .success : .error,
@@ -138,20 +188,31 @@ public enum FlashAlertFactory {
             subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · "),
             detail: detailParts.joined(separator: " · "),
             targetTab: .commands,
-            createdAt: event.finishedAt
+            createdAt: event.finishedAt,
+            brief: brief
         )
     }
 
+    /// A restart loop reads as "api restarted 4 times" from this many restarts.
+    public static let restartLoopCount = 3
+
     /// One flash per container alert, or a single combined flash when a poll
     /// reports more than `maxSeparateContainerAlerts` (e.g. `docker compose stop`).
-    public static func alerts(for containerAlerts: [ContainerAlert], now: Date = Date()) -> [FlashAlert] {
+    /// `exits` holds what Docker said about each container (by id), when it answered in
+    /// time: the toast then says why it stopped.
+    public static func alerts(
+        for containerAlerts: [ContainerAlert], exits: [String: ContainerExit] = [:], now: Date = Date()
+    ) -> [FlashAlert] {
         guard !containerAlerts.isEmpty else { return [] }
         if containerAlerts.count <= maxSeparateContainerAlerts {
             return containerAlerts.map { alert in
-                FlashAlert(
+                let text = containerText(alert, exit: exits[alert.containerID])
+                return FlashAlert(
                     kind: .container,
                     severity: alert.severity == .error ? .error : .info,
-                    title: alert.message,
+                    title: text.title,
+                    trailing: text.trailing,
+                    subtitle: text.subtitle,
                     detail: nil,
                     targetTab: .containers,
                     createdAt: now,
@@ -186,19 +247,43 @@ public enum FlashAlertFactory {
         )]
     }
 
+    /// Title, trailing value and second line of one container's toast: "api stopped",
+    /// "137", "Out of memory (reported by Docker)". Without Docker's answer the second
+    /// line falls back to the bare code.
+    static func containerText(_ alert: ContainerAlert, exit: ContainerExit?) -> (title: String, trailing: String?, subtitle: String?) {
+        switch alert {
+        case .exited(_, let name, let statusCode):
+            let code = exit?.exitCode ?? statusCode
+            let reason = exit.flatMap(\.summary) ?? code.map { "Exited with code \($0)" }
+            return ("\(name) stopped", code.map(String.init), reason)
+        case .restarting(_, let name, let statusCode):
+            let code = exit?.exitCode ?? statusCode
+            let restarts = exit?.restartCount ?? 0
+            let title = restarts >= restartLoopCount ? "\(name) restarted \(restarts) times" : "\(name) is restarting"
+            let reason = ExitReason.lastExit(exitCode: code, oomKilled: exit?.oomKilled ?? false)
+            return (title, code.map(String.init), reason)
+        case .unhealthy:
+            return (alert.message, nil, nil)
+        }
+    }
+
     /// "port-forward svc/api :8080 stopped".
     public static func alert(forStoppedTunnel tunnel: Tunnel, now: Date = Date()) -> FlashAlert {
-        FlashAlert(
+        let title = "\(tunnel.kindLabel) \(tunnel.target) \(tunnel.portsLabel) stopped"
+        return FlashAlert(
             kind: .tunnel,
             severity: .error,
-            title: "\(tunnel.kindLabel) \(tunnel.target) \(tunnel.portsLabel) stopped",
+            title: title,
             detail: Redactor.redact(tunnel.commandLine),
             targetTab: .ports,
-            createdAt: now
+            createdAt: now,
+            // The tooltip holds the full command line; the hidden toast has none.
+            brief: FlashBrief(title: title)
         )
     }
 
-    /// "AWS dev expires in 5m" / "AWS dev session expired".
+    /// "AWS dev expires in 5m" / "AWS dev session expired". With details hidden:
+    /// "AWS session: 5m left" / "AWS session expired", without the profile.
     public static func alert(forAWS status: AWSSessionStatus, now: Date = Date()) -> FlashAlert {
         let expired = status.isExpired(now: now)
         let left = status.remainingLabel(now: now) ?? ""
@@ -208,7 +293,8 @@ public enum FlashAlertFactory {
             title: expired ? "AWS \(status.profile) session expired" : "AWS \(status.profile): \(left)",
             detail: status.loginCommand.map { "Renew with: \($0)" },
             targetTab: .context,
-            createdAt: now
+            createdAt: now,
+            brief: FlashBrief(title: expired ? "AWS session expired" : "AWS session: \(left)")
         )
     }
 

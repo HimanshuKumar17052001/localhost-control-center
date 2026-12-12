@@ -50,8 +50,14 @@ final class ContainersStore: ObservableObject {
     @Published private(set) var acknowledgedIDs: Set<String> = []
     @Published var actionMessage: String?
 
-    /// Receives the alerts of each poll.
-    var onAlerts: (([ContainerAlert]) -> Void)?
+    /// Receives the alerts of each poll, with Docker's reason for each container that answered.
+    var onAlerts: (([ContainerAlert], [String: ContainerExit]) -> Void)?
+    /// Why each stopped container last stopped, by id (from Docker inspect). Asked when an
+    /// alert fires, and for a few stopped containers per poll while the panel is open.
+    @Published private(set) var exits: [String: ContainerExit] = [:]
+    /// A toast waits at most this long for Docker's answer.
+    static let alertInspectTimeout: TimeInterval = 1
+    static let inspectsPerPoll = 6
 
     /// Opening the panel polls at once, with stats.
     var isExpanded = false {
@@ -193,9 +199,22 @@ final class ContainersStore: ObservableObject {
         case .success(let (client, list)):
             self.client = client
             setConnection(.connected(socketPath: outcome.candidate.path))
-            apply(list)
+            let alerts = apply(list)
+            if !alerts.isEmpty {
+                // Ask Docker why, for at most a second, so the toast can say it.
+                let ids = alerts.compactMap { alert -> String? in
+                    if case .unhealthy = alert { return nil }
+                    return alert.containerID
+                }
+                let found = await inspectExits(client: client, ids: ids, timeout: ContainersStore.alertInspectTimeout)
+                remember(found)
+                onAlerts?(alerts, found)
+            }
             if isExpanded {
                 await refreshStats(client: client, ids: list.filter { $0.state == .running }.map(\.id))
+                // Stopped containers in the panel say why too; a few per poll.
+                let missing = list.filter { $0.state != .running && exits[$0.id] == nil }.prefix(ContainersStore.inspectsPerPoll).map(\.id)
+                remember(await inspectExits(client: client, ids: Array(missing), timeout: 2))
             }
         case .failure(let error):
             setConnection(.error(message: ContainersStore.describe(error), socketPath: outcome.candidate.path))
@@ -233,11 +252,42 @@ final class ContainersStore: ObservableObject {
         defaults.string(forKey: ContainersStore.socketOverrideKey)
     }
 
-    private func apply(_ list: [DockerContainer]) {
+    /// What Docker says about each id, asked in parallel; ids that do not answer within
+    /// `timeout` are left out (the toast then shows the bare exit code).
+    private func inspectExits(client: DockerClient, ids: [String], timeout: TimeInterval) async -> [String: ContainerExit] {
+        guard !ids.isEmpty else { return [:] }
+        return await withTaskGroup(of: (String, ContainerExit)?.self) { group in
+            for id in Set(ids) {
+                group.addTask {
+                    guard let exit = try? await client.inspectExit(id: id, timeout: timeout) else { return nil }
+                    return (id, exit)
+                }
+            }
+            var found: [String: ContainerExit] = [:]
+            for await result in group {
+                if let (id, exit) = result { found[id] = exit }
+            }
+            return found
+        }
+    }
+
+    private func remember(_ found: [String: ContainerExit]) {
+        guard !found.isEmpty else { return }
+        let merged = exits.merging(found) { _, new in new }
+        if merged != exits { exits = merged }
+    }
+
+    /// Returns the alerts of this poll; the caller adds Docker's reasons and posts them.
+    private func apply(_ list: [DockerContainer]) -> [ContainerAlert] {
         let alerts = tracker.ingest(list)
         if !alerts.isEmpty {
             alertedIDs.formUnion(alerts.filter { $0.severity == .error }.map(\.containerID))
-            onAlerts?(alerts)
+        }
+        defer {
+            // A container that runs again has no exit to explain; one that is gone takes its answer with it.
+            let stopped = Set(list.filter { $0.state != .running }.map(\.id))
+            let kept = exits.filter { stopped.contains($0.key) }
+            if kept != exits { exits = kept }
         }
 
         publishTrackerState()
@@ -256,6 +306,7 @@ final class ContainersStore: ObservableObject {
         let kept = usage.filter { running.contains($0.key) }
         if kept != usage { usage = kept }
         samples = samples.filter { running.contains($0.key) }
+        return alerts
     }
 
     private func refreshStats(client: DockerClient, ids: [String]) async {
