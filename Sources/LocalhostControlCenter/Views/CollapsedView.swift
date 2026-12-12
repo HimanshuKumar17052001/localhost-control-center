@@ -1,52 +1,114 @@
+import AppKit
 import LCCCore
 import SwiftUI
 
-/// The resting notch: a status icon in the left wing and the listening port
-/// count in the right wing. Nothing is drawn under the physical notch.
+/// What the two wings show. Every number has a glyph in front of it, and the
+/// values are the last known ones, so the strip is never empty or a placeholder.
+struct WingContent: Equatable {
+    /// Red for a production kubectl context, grey for others, nil without one.
+    var kubeDot: Color?
+    var containerSymbol: String
+    var containerColor: Color
+    /// "0/1": running of all containers. Nil when Docker never answered.
+    var containerCount: String?
+    var rightSymbol: String
+    var rightText: String?
+    var rightColor: Color
+
+    @MainActor
+    init(ports: PortsStore, containers: ContainersStore, kube: KubeStore, aws: AWSStore) {
+        if kube.current != nil {
+            kubeDot = kube.isProduction ? NotchStyle.failure : Color.white.opacity(0.5)
+        }
+        if containers.needsAttention {
+            containerSymbol = "exclamationmark.triangle.fill"
+            containerColor = NotchStyle.failure
+        } else {
+            containerSymbol = "shippingbox.fill"
+            // Docker not running: the glyph dims; the count stays the last known one.
+            containerColor = containers.isReachable ? NotchStyle.primaryText : NotchStyle.secondaryText
+        }
+        containerCount = containers.countsLabel
+
+        let status = aws.status
+        let left = status?.secondsLeft(now: aws.now)
+        if let status, status.isTemporary, let left, status.expiresAt != .distantPast, left <= 10 * 60 {
+            rightSymbol = left <= 0 ? "key.slash" : "key.fill"
+            rightText = left <= 0 ? "exp" : "\(max(Int((left / 60).rounded(.up)), 0))m"
+            rightColor = left <= 2 * 60 ? NotchStyle.failure : NotchStyle.warning
+        } else {
+            rightSymbol = "dot.radiowaves.left.and.right"
+            let count = ports.hasLoaded ? ports.ports.count : ports.lastKnownCount
+            rightText = count.map(String.init)
+            rightColor = NotchStyle.primaryText
+        }
+    }
+}
+
+/// The resting notch: in the left wing the kubectl dot and the containers
+/// ("0/1" running of all), in the right wing the listening ports, or an AWS
+/// countdown when temporary credentials run out within 10 minutes. Each wing is
+/// at most 52pt; names live in the panel.
 struct CollapsedView: View {
     @ObservedObject var state: NotchState
     @ObservedObject var ports: PortsStore
     @ObservedObject var containers: ContainersStore
+    @ObservedObject var kube: KubeStore
+    @ObservedObject var aws: AWSStore
 
     var body: some View {
-        let inset = NotchLayout.outline(for: .collapsed, notchHeight: state.notchSize.height).bodyInset
-        let wing = NotchLayout.collapsedWing - inset
+        let content = WingContent(ports: ports, containers: containers, kube: kube, aws: aws)
+        let side = NotchLayout.wing - NotchLayout.flare
         HStack(spacing: 0) {
-            Image(systemName: containers.needsAttention ? "exclamationmark.triangle.fill" : "network")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundColor(containers.needsAttention ? NotchStyle.failure : NotchStyle.primaryText)
-                .frame(width: wing)
+            HStack(spacing: 3) {
+                if let dot = content.kubeDot {
+                    Circle().fill(dot).frame(width: 6, height: 6).padding(.trailing, 1)
+                }
+                Image(systemName: content.containerSymbol)
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(content.containerColor)
+                if let count = content.containerCount {
+                    Text(count).font(PanelFont.number).foregroundColor(content.containerColor)
+                }
+            }
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(width: side, alignment: .trailing)
+            .padding(.trailing, 2)
 
-            Spacer(minLength: state.notchSize.width)
+            Spacer(minLength: 0)
 
-            Text(portLabel)
-                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                .monospacedDigit()
-                .foregroundColor(NotchStyle.primaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .frame(width: wing)
+            HStack(spacing: 3) {
+                Image(systemName: content.rightSymbol)
+                    .font(.system(size: 10.5, weight: .semibold))
+                if let text = content.rightText {
+                    Text(text).font(PanelFont.number)
+                }
+            }
+            .foregroundColor(content.rightColor)
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            .frame(width: side, alignment: .leading)
+            .padding(.leading, 2)
         }
-        // Keep the wings inside the body, clear of the transparent top flare.
-        .padding(.horizontal, inset)
-        .frame(height: state.notchSize.height)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.horizontal, NotchLayout.flare)
         .contentShape(Rectangle())
         .onTapGesture { state.toggle() }
         .help(helpText)
     }
 
-    private var portLabel: String {
-        if !ports.hasLoaded { return ":…" }
-        if ports.lastError != nil && ports.ports.isEmpty { return ":?" }
-        return ":\(ports.ports.count)"
-    }
-
     private var helpText: String {
-        var parts = ["\(ports.ports.count) listening ports"]
-        if case .connected = containers.connection {
-            parts.append("\(containers.runningCount) running containers")
+        var parts: [String] = []
+        if let context = kube.current {
+            parts.append("kubectl \(KubeProduction.shortName(context.name)) · \(context.effectiveNamespace)\(kube.isProduction ? " (production)" : "")")
         }
-        return parts.joined(separator: ", ")
+        if let status = aws.status {
+            parts.append("AWS \(status.profile)\(status.remainingLabel(now: aws.now).map { " · \($0)" } ?? "")")
+        }
+        if let counts = containers.lastKnownCounts {
+            parts.append("Containers: \(counts.running) running of \(counts.total)\(containers.isReachable ? "" : " (Docker not running)")")
+        }
+        parts.append("Listening ports: \(ports.hasLoaded ? ports.ports.count : (ports.lastKnownCount ?? 0))")
+        return parts.joined(separator: "\n")
     }
 }

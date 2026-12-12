@@ -9,7 +9,9 @@ final class FlashAlertTests: XCTestCase {
     func testSuccessfulCommand() throws {
         let event = CommandEvent(command: "npm test", exitCode: 0, durationSeconds: 134.2, cwd: "/Users/me/app")
         let alert = try XCTUnwrap(FlashAlertFactory.alert(for: event, home: "/Users/me"))
-        XCTAssertEqual(alert.title, "npm test · 2m 14s")
+        XCTAssertEqual(alert.title, "npm test")
+        XCTAssertEqual(alert.trailing, "2m 14s")
+        XCTAssertEqual(alert.subtitle, "~/app")
         XCTAssertEqual(alert.detail, "Finished in 2m 14s · ~/app")
         XCTAssertEqual(alert.severity, .success)
         XCTAssertEqual(alert.kind, .command)
@@ -22,10 +24,12 @@ final class FlashAlertTests: XCTestCase {
     func testFailedCommand() throws {
         let event = CommandEvent(command: "terraform apply", exitCode: 1, durationSeconds: 42)
         let alert = try XCTUnwrap(FlashAlertFactory.alert(for: event))
-        XCTAssertEqual(alert.title, "exit 1 · terraform apply")
+        XCTAssertEqual(alert.title, "terraform apply")
+        XCTAssertEqual(alert.trailing, "exit 1")
+        XCTAssertEqual(alert.subtitle, "42s")
         XCTAssertEqual(alert.detail, "Failed after 42s")
         XCTAssertEqual(alert.severity, .error)
-        XCTAssertEqual(alert.symbolName, "xmark.circle.fill")
+        XCTAssertEqual(alert.symbolName, "xmark.octagon.fill")
         XCTAssertEqual(alert.soundName, "Basso")
     }
 
@@ -46,7 +50,8 @@ final class FlashAlertTests: XCTestCase {
     func testLongAndMultilineCommandsAreShortened() throws {
         let long = "docker build --platform linux/amd64 -t registry.example.com/team/service:latest ."
         let alert = try XCTUnwrap(FlashAlertFactory.alert(for: CommandEvent(command: long, exitCode: 0, durationSeconds: 61)))
-        XCTAssertEqual(alert.title, "docker build --platform linux/amd64 -t registry… · 1m 01s")
+        XCTAssertEqual(alert.title, "docker build --platform linux/amd64 -t registry…")
+        XCTAssertEqual(alert.trailing, "1m 01s")
 
         XCTAssertEqual(FlashAlertFactory.displayCommand("make\n  deploy", maxLength: 48), "make …")
         XCTAssertEqual(FlashAlertFactory.displayCommand("\n\n  cargo build  \n", maxLength: 48), "cargo build")
@@ -123,7 +128,7 @@ final class FlashAlertTests: XCTestCase {
     }
 
     func testPanelTabTitles() {
-        XCTAssertEqual(PanelTab.allCases.map(\.title), ["Ports", "Containers", "Commands"])
+        XCTAssertEqual(PanelTab.allCases.map(\.title), ["Context", "Ports", "Containers", "Commands"])
     }
 }
 

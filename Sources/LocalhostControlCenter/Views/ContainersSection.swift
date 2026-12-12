@@ -1,0 +1,163 @@
+import LCCCore
+import SwiftUI
+
+/// Docker/OrbStack containers with status, CPU, memory, restart and mute.
+struct ContainersSection: View {
+    @ObservedObject var containers: ContainersStore
+
+    /// "0/1": running of all, the same reading as the collapsed notch.
+    private var count: String? { containers.countsLabel }
+
+    var body: some View {
+        PanelSection(title: "Containers", count: count) {
+            VStack(spacing: 0) {
+                if let message = containers.actionMessage {
+                    Banner(text: message) { containers.actionMessage = nil }
+                }
+                content
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch containers.connection {
+        case .searching:
+            CompactNote(symbol: "shippingbox", text: "Looking for Docker…")
+        case .notFound(let tried):
+            ConnectionProblem(text: "Docker is not running", detail: "Start Docker Desktop, OrbStack or Colima", paths: tried)
+        case .error(let message, let path):
+            ConnectionProblem(text: "Docker socket not reachable", detail: message, paths: [path])
+        case .connected:
+            if containers.containers.isEmpty {
+                CompactNote(symbol: "shippingbox", text: "No containers")
+            } else {
+                ForEach(containers.containers) { container in
+                    ContainerRow(
+                        container: container,
+                        level: containers.statusLevel(of: container),
+                        usage: containers.usage[container.id],
+                        isBusy: containers.busyIDs.contains(container.id),
+                        isMuted: containers.acknowledgedIDs.contains(container.id),
+                        canMute: containers.canAcknowledge(container),
+                        onRestart: { containers.restart(container) },
+                        onStart: { containers.start(container) },
+                        onMute: { containers.acknowledge(ids: [container.id]) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// Docker could not be reached: one row, with the socket paths behind Details.
+private struct ConnectionProblem: View {
+    let text: String
+    let detail: String
+    let paths: [String]
+    @State private var showsDetails = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            CompactNote(symbol: "shippingbox", text: text, detail: detail, tint: NotchStyle.warning) {
+                Button(showsDetails ? "Hide" : "Details") {
+                    withAnimation(.easeOut(duration: 0.18)) { showsDetails.toggle() }
+                }
+                .buttonStyle(QuietButtonStyle())
+            }
+            if showsDetails {
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(paths, id: \.self) { path in
+                        Text(Formatting.shortenPath(path)).lineLimit(1).truncationMode(.middle)
+                    }
+                    Text("defaults write dev.localhostcontrolcenter.app dockerSocketPath /path/to/docker.sock")
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                .font(PanelFont.detailCode)
+                .foregroundColor(NotchStyle.secondaryText)
+                .padding(.horizontal, 32)
+                .padding(.bottom, 6)
+                .reportsRowFrame()
+            }
+        }
+    }
+}
+
+private struct ContainerRow: View {
+    let container: DockerContainer
+    let level: ContainerStatusLevel
+    let usage: ContainerResourceUsage?
+    let isBusy: Bool
+    let isMuted: Bool
+    let canMute: Bool
+    let onRestart: () -> Void
+    let onStart: () -> Void
+    let onMute: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(NotchStyle.color(for: level))
+                .frame(width: 7, height: 7)
+                .frame(width: 16)
+                .help(container.status)
+                .accessibilityLabel(container.status)
+
+            RowText {
+                Text(container.displayName).font(PanelFont.titleBold).foregroundColor(NotchStyle.primaryText).layoutPriority(1)
+                if isMuted {
+                    Image(systemName: "bell.slash.fill")
+                        .font(.system(size: 9))
+                        .foregroundColor(NotchStyle.secondaryText)
+                        .help("Alerts muted until it has been healthy for 10 minutes")
+                }
+                if let compose = container.composeLabel {
+                    Text(compose).font(PanelFont.title).foregroundColor(NotchStyle.secondaryText)
+                }
+            } detail: {
+                if container.state == .running {
+                    Text(container.image).font(PanelFont.detailCode).truncationMode(.middle)
+                } else {
+                    Text(container.status)
+                }
+                if let ports = container.publishedPortsLabel {
+                    Text(ports).font(PanelFont.detailCode)
+                }
+            }
+            .help("\(container.image) · \(container.status)")
+
+            Spacer(minLength: 4)
+
+            if container.state == .running {
+                VStack(alignment: .trailing, spacing: 0) {
+                    Text(Formatting.formatPercent(usage?.cpuPercent)).font(PanelFont.number).foregroundColor(NotchStyle.primaryText)
+                    Text(Formatting.formatMemory(used: usage?.memoryUsed, limit: usage?.memoryLimit)).font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText)
+                }
+                .lineLimit(1)
+                .help("CPU and memory (used / limit)")
+            }
+            actions
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+    }
+
+    @ViewBuilder
+    private var actions: some View {
+        if isBusy {
+            ProgressView().controlSize(.small).frame(width: 20)
+        } else {
+            if canMute {
+                RowAction(symbol: "bell.slash", label: "Mute", help: "No more alerts for \(container.displayName) until it recovers", rowHovered: isHovered, action: onMute)
+            }
+            if container.canStart {
+                RowAction(symbol: "play.fill", label: "Start", tint: NotchStyle.success, help: "docker start \(container.displayName)", rowHovered: isHovered, action: onStart)
+            } else {
+                RowAction(symbol: "arrow.clockwise", label: "Restart", help: "docker restart \(container.displayName)", rowHovered: isHovered, action: onRestart)
+            }
+        }
+    }
+}

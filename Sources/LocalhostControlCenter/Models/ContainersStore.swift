@@ -19,11 +19,19 @@ enum DockerConnection: Equatable {
     }
 }
 
-/// Docker/OrbStack containers, polled every 3s so exit and health alerts work
-/// while the notch is collapsed. CPU and memory are only sampled while expanded.
+struct ContainerCounts: Equatable {
+    var running: Int
+    var total: Int
+}
+
+/// Docker/OrbStack containers, polled every 3s while the panel is open and every
+/// 5s (10s on battery) while it is closed, so exit and health alerts still work.
+/// CPU and memory are only sampled while the panel is open.
 @MainActor
 final class ContainersStore: ObservableObject {
-    static let pollInterval: TimeInterval = 3
+    static let expandedInterval: TimeInterval = 3
+    static let collapsedInterval: TimeInterval = 5
+    static let batteryInterval: TimeInterval = 10
     /// Older stats samples are not used for CPU deltas.
     static let maxSampleAge: TimeInterval = 15
     /// UserDefaults key for a custom socket path (`defaults write dev.localhostcontrolcenter.app dockerSocketPath ...`).
@@ -36,22 +44,67 @@ final class ContainersStore: ObservableObject {
     @Published private(set) var busyIDs: Set<String> = []
     /// Containers that raised an error alert and are still down or unhealthy.
     @Published private(set) var alertedIDs: Set<String> = []
+    /// Restarting or unhealthy within the last couple of polls (no flicker in a restart loop).
+    @Published private(set) var troubledIDs: Set<String> = []
+    /// Muted by the user until they recover.
+    @Published private(set) var acknowledgedIDs: Set<String> = []
     @Published var actionMessage: String?
 
     /// Receives the alerts of each poll.
     var onAlerts: (([ContainerAlert]) -> Void)?
 
+    /// Opening the panel polls (with stats) once the panel has finished moving, so
+    /// the result does not land on the main thread mid-motion.
     var isExpanded = false {
         didSet {
             guard isExpanded != oldValue else { return }
             if isExpanded {
-                Task { await self.poll() }
+                Task {
+                    try? await Task.sleep(nanoseconds: UInt64(PortsStore.motionGrace * 1_000_000_000))
+                    guard self.isExpanded else { return }
+                    await self.poll()
+                }
             }
         }
     }
 
     var needsAttention: Bool {
-        ContainerOverview.needsAttention(containers: containers, alertedIDs: alertedIDs)
+        ContainerOverview.needsAttention(
+            containers: containers,
+            alertedIDs: alertedIDs,
+            troubledIDs: troubledIDs,
+            acknowledgedIDs: acknowledgedIDs
+        )
+    }
+
+    /// The row shows a Mute button for these.
+    func canAcknowledge(_ container: DockerContainer) -> Bool {
+        guard !acknowledgedIDs.contains(container.id) else { return false }
+        return troubledIDs.contains(container.id) || alertedIDs.contains(container.id)
+            || container.state == .restarting || (container.state == .running && container.health == .unhealthy)
+    }
+
+    /// Status level with the trouble hold applied, so a restart loop stays red.
+    func statusLevel(of container: DockerContainer) -> ContainerStatusLevel {
+        troubledIDs.contains(container.id) ? .failing : container.statusLevel
+    }
+
+    /// Running and total containers from the last successful poll, kept across
+    /// launches; nil only before Docker has ever answered.
+    @Published private(set) var lastKnownCounts: ContainerCounts?
+    nonisolated static let lastCountsKey = "lastContainerCounts"
+
+    /// "0/1": running of all containers.
+    var countsLabel: String? {
+        guard let counts = lastKnownCounts else { return nil }
+        return "\(counts.running)/\(counts.total)"
+    }
+
+    var isReachable: Bool {
+        switch connection {
+        case .connected, .searching: return true
+        case .notFound, .error: return false
+        }
     }
 
     var runningCount: Int {
@@ -70,6 +123,9 @@ final class ContainersStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        if let saved = defaults.array(forKey: ContainersStore.lastCountsKey) as? [Int], saved.count == 2 {
+            lastKnownCounts = ContainerCounts(running: saved[0], total: saved[1])
+        }
     }
 
     func start() {
@@ -78,7 +134,15 @@ final class ContainersStore: ObservableObject {
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.poll()
-                try? await Task.sleep(nanoseconds: UInt64(ContainersStore.pollInterval * 1_000_000_000))
+                let interval = Power.interval(
+                    expanded: self.isExpanded,
+                    open: ContainersStore.expandedInterval,
+                    closed: ContainersStore.collapsedInterval,
+                    battery: ContainersStore.batteryInterval
+                )
+                // Hold trouble for two polls so one "running" poll in a loop does not flip it.
+                self.tracker.troubleHold = 2 * interval + 2
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             }
         }
     }
@@ -93,9 +157,19 @@ final class ContainersStore: ObservableObject {
         DockerSocketLocator().candidates(override: socketOverride)
     }
 
-    /// Clears the red attention state once the user has looked at the Containers tab.
-    func acknowledgeAlerts() {
+    /// Opening the panel shows the crashed containers, so their red state clears.
+    /// Ongoing problems (restart loops, unhealthy) stay red until muted or fixed.
+    func markSeen() {
         if !alertedIDs.isEmpty { alertedIDs.removeAll() }
+    }
+
+    /// The user clicked an alert or Mute: no more alerts and no red notch for these
+    /// containers until they have been running and healthy for a while.
+    func acknowledge(ids: [String]) {
+        guard !ids.isEmpty else { return }
+        for id in ids { tracker.acknowledge(id: id) }
+        publishTrackerState()
+        alertedIDs.subtract(ids)
     }
 
     func poll() async {
@@ -164,8 +238,15 @@ final class ContainersStore: ObservableObject {
             onAlerts?(alerts)
         }
 
+        publishTrackerState()
+
         let sorted = ContainerOverview.sorted(list)
         if sorted != containers { containers = sorted }
+        let counts = ContainerCounts(running: list.filter { $0.state == .running }.count, total: list.count)
+        if counts != lastKnownCounts {
+            lastKnownCounts = counts
+            defaults.set([counts.running, counts.total], forKey: ContainersStore.lastCountsKey)
+        }
         let pruned = ContainerOverview.pruneAlertedIDs(alertedIDs, containers: list)
         if pruned != alertedIDs { alertedIDs = pruned }
 
@@ -234,6 +315,12 @@ final class ContainersStore: ObservableObject {
         }
     }
 
+    private func publishTrackerState() {
+        let troubled = tracker.troubledIDs()
+        if troubled != troubledIDs { troubledIDs = troubled }
+        if tracker.acknowledgedIDs != acknowledgedIDs { acknowledgedIDs = tracker.acknowledgedIDs }
+    }
+
     private func suppress(_ id: String) {
         tracker.suppress(id: id)
     }
@@ -244,6 +331,7 @@ final class ContainersStore: ObservableObject {
         if !containers.isEmpty { containers = [] }
         if !usage.isEmpty { usage = [:] }
         if !alertedIDs.isEmpty { alertedIDs = [] }
+        publishTrackerState()
     }
 
     nonisolated static func describe(_ error: Error) -> String {

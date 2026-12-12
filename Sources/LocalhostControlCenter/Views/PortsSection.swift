@@ -1,0 +1,385 @@
+import Darwin
+import LCCCore
+import SwiftUI
+
+/// Tunnels, your ports, macOS system ports grouped in one row, and recently freed ports.
+struct PortsSection: View {
+    @ObservedObject var ports: PortsStore
+    @ObservedObject var containers: ContainersStore
+
+    private struct Entry: Identifiable {
+        let port: ListeningPort
+        let action: PortAction
+        var id: String { port.id }
+
+        var isSystem: Bool {
+            switch action {
+            case .systemService, .protected: return true
+            default: return false
+            }
+        }
+    }
+
+    var body: some View {
+        let entries = ports.plainPorts.map { port in
+            Entry(port: port, action: PortContainerMatcher.action(for: port, containers: containers.containers, ownPID: getpid()))
+        }
+        let own = entries.filter { !$0.isSystem }
+        let system = entries.filter(\.isSystem)
+
+        PanelSection(title: "Ports", count: (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)) {
+            VStack(spacing: 0) {
+                if let message = ports.actionMessage {
+                    Banner(text: message, color: NotchStyle.warning) { ports.actionMessage = nil }
+                }
+                if let message = containers.actionMessage {
+                    Banner(text: message) { containers.actionMessage = nil }
+                }
+                ForEach(ports.stoppedTunnels) { stopped in
+                    StoppedTunnelRow(stopped: stopped, onRestart: { ports.restart(stopped) }, onDismiss: { ports.dismiss(stopped) })
+                }
+                ForEach(ports.tunnels) { tunnel in
+                    TunnelRow(tunnel: tunnel) { ports.stopTunnel(tunnel) }
+                }
+                if let error = ports.lastError, ports.ports.isEmpty {
+                    CompactNote(symbol: "exclamationmark.triangle", text: "Could not list ports", detail: error, tint: NotchStyle.warning)
+                } else if !ports.hasLoaded {
+                    CompactNote(symbol: "network", text: "Scanning…")
+                } else if entries.isEmpty && ports.tunnels.isEmpty {
+                    CompactNote(symbol: "network.slash", text: "Nothing is listening")
+                }
+                let actions = Dictionary(own.map { ($0.port.id, $0.action) }, uniquingKeysWith: { first, _ in first })
+                ForEach(PortListing.items(own.map(\.port))) { item in
+                    switch item {
+                    case .single(let port):
+                        row(Entry(port: port, action: actions[port.id] ?? .kill))
+                    case .group(let name, let members):
+                        Group_(
+                            symbol: "square.stack.3d.up",
+                            title: "\(name) · \(members.count) ports",
+                            detail: members.map { ":\($0.port)" }.joined(separator: " "),
+                            help: "\(members.count) ports owned by \(name), \(Set(members.map(\.pid)).count) processes",
+                            badge: members.contains(where: \.isExposedToNetwork) ? "LAN" : nil
+                        ) {
+                            ForEach(members) { port in
+                                row(Entry(port: port, action: actions[port.id] ?? .kill), inGroup: true)
+                            }
+                        }
+                    }
+                }
+                if !system.isEmpty {
+                    Group_(
+                        symbol: "gearshape",
+                        title: "System · \(system.count) \(system.count == 1 ? "port" : "ports")",
+                        detail: systemSummary(system),
+                        help: "macOS services. launchd starts them again if they are killed."
+                    ) {
+                        ForEach(system) { entry in row(entry) }
+                    }
+                }
+                let freed = ports.recentlyFreed
+                if !freed.isEmpty {
+                    Group_(
+                        symbol: "clock.arrow.circlepath",
+                        title: "Recently freed · \(freed.count)",
+                        detail: freed.first.map { "last: :\($0.port) \($0.holder.projectName ?? $0.holder.processName) · \(Formatting.formatRelativeTime($0.holder.lastSeen))" } ?? "",
+                        help: "Who held a port before it was freed, for “address already in use”"
+                    ) {
+                        ForEach(freed, id: \.port) { entry in
+                            FreedRow(port: entry.port, holder: entry.holder, label: ports.book.labels[entry.port])
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func row(_ entry: Entry, inGroup: Bool = false) -> some View {
+        PortRow(
+            port: entry.port,
+            label: ports.label(for: entry.port.port),
+            inGroup: inGroup,
+            action: entry.action,
+            isKilling: ports.killingIDs.contains(entry.port.id),
+            needsForce: ports.stubbornPIDs.contains(entry.port.pid),
+            busyContainerIDs: containers.busyIDs,
+            onKill: { force in ports.kill(entry.port, force: force) },
+            onStopContainer: { id in containers.stopContainer(id: id) },
+            onRename: { text in ports.setLabel(text, for: entry.port.port) }
+        )
+    }
+
+    private func systemSummary(_ entries: [Entry]) -> String {
+        let numbers = entries.map { ":\($0.port.port)" }.joined(separator: " ")
+        var names: [String] = []
+        for entry in entries {
+            let name: String
+            if case .systemService(let label, _) = entry.action, label != "System" { name = label } else { name = entry.port.processName }
+            if !names.contains(name) { names.append(name) }
+        }
+        return "\(numbers) · \(names.joined(separator: ", "))"
+    }
+}
+
+/// A disclosure row with its children below when open.
+private struct Group_<Children: View>: View {
+    let symbol: String
+    let title: String
+    let detail: String
+    let help: String
+    var badge: String? = nil
+    @ViewBuilder var children: Children
+    @State private var isOpen = false
+    @State private var isHovered = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.easeOut(duration: 0.18)) { isOpen.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    RowIcon(symbol: symbol)
+                    RowText {
+                        Text(title).font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
+                        if let badge {
+                            Badge(text: badge, help: "At least one of these ports is reachable from other devices on your network")
+                        }
+                    } detail: {
+                        Text(detail).font(PanelFont.detailCode).truncationMode(.tail)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(NotchStyle.secondaryText)
+                        .rotationEffect(.degrees(isOpen ? 90 : 0))
+                        .frame(width: 20, height: 20)
+                }
+                .panelRow(hovered: isHovered)
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovered = $0 }
+            .help(help)
+            if isOpen {
+                children
+            }
+        }
+    }
+}
+
+// MARK: - Port rows
+
+private struct PortRow: View {
+    let port: ListeningPort
+    let label: String?
+    var inGroup = false
+    let action: PortAction
+    let isKilling: Bool
+    let needsForce: Bool
+    let busyContainerIDs: Set<String>
+    let onKill: (Bool) -> Void
+    let onStopContainer: (String) -> Void
+    let onRename: (String) -> Void
+    @State private var isHovered = false
+    @State private var isEditing = false
+    @State private var draft = ""
+    @FocusState private var fieldFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(":\(String(port.port))")
+                .font(PanelFont.number)
+                .foregroundColor(NotchStyle.primaryText)
+                .frame(width: 48, alignment: .leading)
+
+            RowText {
+                if isEditing {
+                    TextField("Name this port", text: $draft)
+                        .textFieldStyle(.plain)
+                        .font(PanelFont.title)
+                        .focused($fieldFocused)
+                        .onSubmit {
+                            onRename(draft)
+                            isEditing = false
+                        }
+                        .onExitCommand { isEditing = false }
+                        .onAppear { fieldFocused = true }
+                } else {
+                    // Title: your name for the port, else the program (argv[0]), never
+                    // lsof's file name when that is a version string.
+                    if let label {
+                        Text(label).font(PanelFont.titleBold).foregroundColor(NotchStyle.primaryText).layoutPriority(1)
+                        Text(port.displayName).font(PanelFont.title).foregroundColor(NotchStyle.secondaryText)
+                    } else {
+                        Text(port.displayName).font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
+                    }
+                    if port.isExposedToNetwork {
+                        Badge(text: "LAN", help: "Reachable from other devices on your network: bound to all interfaces (\(port.addresses.joined(separator: ", ")))")
+                    }
+                }
+            } detail: {
+                if case .stopContainer(_, let name) = action {
+                    Label(name, systemImage: "shippingbox")
+                        .foregroundColor(NotchStyle.info)
+                        .layoutPriority(1)
+                }
+                if case .systemService(let label, _) = action, label != "System" {
+                    Text(label).layoutPriority(1)
+                }
+                Text(path)
+                    .font(PanelFont.detailCode)
+                    .truncationMode(.middle)
+                    .help("pid \(port.pid) · \(port.processName) · \(Redactor.redact(port.commandLine ?? port.processName))")
+            }
+            .padding(.leading, inGroup ? 8 : 0)
+
+            Spacer(minLength: 4)
+            if isHovered && !isEditing {
+                IconButton(symbol: "tag", help: label == nil ? "Name this port" : "Rename this port") {
+                    draft = label ?? ""
+                    isEditing = true
+                }
+            }
+            trailing
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+    }
+
+    /// Second line: the owning binary's path (or the version lsof saw) and the
+    /// arguments; the pid and addresses when ps could not read the command line.
+    private var path: String {
+        guard let commandLine = port.commandLine, !commandLine.isEmpty else {
+            return "pid \(port.pid) · \(port.addresses.joined(separator: " "))"
+        }
+        let executable = String(commandLine.split(separator: " ", maxSplits: 1).first ?? "")
+        var parts: [String] = []
+        if executable.contains("/") {
+            parts.append(Formatting.shortenPath(executable))
+        } else if let version = port.processNameDetail {
+            parts.append(version)
+        }
+        if let arguments = port.arguments { parts.append(Redactor.redact(arguments)) }
+        if parts.isEmpty { parts.append("pid \(port.pid)") }
+        return parts.joined(separator: " ")
+    }
+
+    @ViewBuilder
+    private var trailing: some View {
+        switch action {
+        case .kill:
+            if isKilling {
+                ProgressView().controlSize(.small).frame(width: 20)
+            } else if needsForce {
+                RowAction(symbol: "bolt.fill", label: "Force Kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(port.pid)", rowHovered: true) { onKill(true) }
+            } else {
+                RowAction(symbol: "xmark", label: "Kill", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(port.pid)", rowHovered: isHovered) { onKill(false) }
+            }
+        case .stopContainer(let id, let name):
+            if busyContainerIDs.contains(id) {
+                ProgressView().controlSize(.small).frame(width: 20)
+            } else {
+                RowAction(symbol: "stop.fill", label: "Stop Container", tint: NotchStyle.warning, help: "docker stop \(name)", rowHovered: isHovered) { onStopContainer(id) }
+            }
+        case .managedByContainerRuntime:
+            RowStatusGlyph(symbol: "lock.fill", help: "Forwarded by the container runtime. Killing it would break every container.")
+        case .systemService(_, let hint):
+            RowStatusGlyph(symbol: "lock.fill", help: hint)
+        case .protected:
+            RowStatusGlyph(symbol: "lock.fill", help: "Part of macOS or this app")
+        }
+    }
+}
+
+private struct FreedRow: View {
+    let port: UInt16
+    let holder: PortHolder
+    let label: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(":\(String(port))")
+                .font(PanelFont.number)
+                .foregroundColor(NotchStyle.secondaryText)
+                .frame(width: 48, alignment: .leading)
+            RowText {
+                Text(label ?? holder.processName).font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
+            } detail: {
+                Text([holder.projectName, Formatting.formatRelativeTime(holder.lastSeen)].compactMap { $0 }.joined(separator: " · "))
+            }
+            .help(holder.commandLine ?? holder.processName)
+            Spacer(minLength: 4)
+        }
+        .panelRow(hovered: false)
+    }
+}
+
+// MARK: - Tunnels
+
+private struct TunnelRow: View {
+    let tunnel: Tunnel
+    let onStop: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(tunnel.ports.first.map { ":\(String($0))" } ?? "")
+                .font(PanelFont.number)
+                .foregroundColor(NotchStyle.primaryText)
+                .frame(width: 48, alignment: .leading)
+            RowText {
+                Image(systemName: tunnel.kind == .kubectlPortForward ? "steeringwheel" : "lock.shield")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundColor(NotchStyle.info)
+                Text(tunnel.target).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
+            } detail: {
+                Text(TunnelRow.detail(tunnel))
+            }
+            .help(Redactor.redact(tunnel.commandLine))
+            Spacer(minLength: 4)
+            RowAction(symbol: "xmark", label: "Stop", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(tunnel.pid)", rowHovered: isHovered, action: onStop)
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+    }
+
+    static func detail(_ tunnel: Tunnel) -> String {
+        var parts = [tunnel.kindLabel]
+        if tunnel.ports.count > 1 { parts.append(tunnel.portsLabel) }
+        if let namespace = tunnel.namespace { parts.append("ns \(namespace)") }
+        if let context = tunnel.context { parts.append(KubeProduction.shortName(context)) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+private struct StoppedTunnelRow: View {
+    let stopped: StoppedTunnel
+    let onRestart: () -> Void
+    let onDismiss: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(stopped.tunnel.ports.first.map { ":\(String($0))" } ?? "")
+                .font(PanelFont.number)
+                .foregroundColor(NotchStyle.secondaryText)
+                .frame(width: 48, alignment: .leading)
+            RowText {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(NotchStyle.warning)
+                Text(stopped.tunnel.target).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
+            } detail: {
+                Text("\(stopped.tunnel.kindLabel) stopped \(Formatting.formatRelativeTime(stopped.stoppedAt))")
+                    .foregroundColor(NotchStyle.warning)
+            }
+            .help(Redactor.redact(stopped.tunnel.commandLine))
+            Spacer(minLength: 4)
+            if isHovered {
+                IconButton(symbol: "xmark", help: "Dismiss", action: onDismiss)
+            }
+            RowAction(symbol: "arrow.clockwise", label: "Restart", tint: NotchStyle.success, help: "Run it again in a new terminal window", rowHovered: true, action: onRestart)
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+    }
+}

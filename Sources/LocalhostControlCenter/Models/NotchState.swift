@@ -3,61 +3,54 @@ import Combine
 import Foundation
 import LCCCore
 
-/// What the notch panel currently shows. The window controller sets it together
-/// with the panel frame so SwiftUI content and window size change in step.
-enum NotchMode: Equatable {
-    case collapsed
-    case flashing(FlashAlert)
-    case expanded
-}
-
-/// Sizes of the three panel states, in points.
+/// Sizes of the notch, the toast and the panel, in points.
 enum NotchLayout {
-    /// Wings on each side of the notch when collapsed. The wing includes the
-    /// top flare (`outline(for: .collapsed, ...).top`), so about 46pt per side
-    /// shows the icon and the port count, and less of the menu bar is covered.
-    static let collapsedWing: CGFloat = 52
-    /// Wings while a flash is showing.
-    static let flashWing: CGFloat = 150
-    /// Height of the message line below the notch while flashing.
-    static let flashLineHeight: CGFloat = 30
-    /// 2 x 22pt of shoulders and ears plus a 492pt body.
-    static let expandedSize = CGSize(width: 536, height: 340)
-    static let animationDuration: TimeInterval = 0.26
-    /// Cubic bezier control points of the ease-out curve shared by the SwiftUI
-    /// content change and the window frame animation, so both move together.
-    static let timingCurve: (c0x: Double, c0y: Double, c1x: Double, c1y: Double) = (0.2, 0.9, 0.25, 1.0)
-
-    /// The notch outline in each mode. The flash and expanded panels reach
-    /// below the notch, so a strip covers the menu-bar band beside the notch
-    /// (`notchHeight` tall) and the ears curve out of the bottom of that band.
-    /// In a full-screen space the band is black and the panel's visible edge
-    /// starts there, so that is where the curve has to be. The collapsed strip
-    /// is only as tall as the notch, so its ears start at the screen edge.
-    static func outline(for mode: NotchMode, notchHeight: CGFloat) -> NotchOutline.Metrics {
-        switch mode {
-        case .collapsed:
-            return NotchOutline.Metrics(top: 6, bottom: 12)
-        case .flashing:
-            return NotchOutline.Metrics(top: 8, bottom: 18, band: notchHeight, shoulder: 6)
-        case .expanded:
-            return NotchOutline.Metrics(top: 14, bottom: 28, band: notchHeight, shoulder: 8)
-        }
-    }
+    /// Wing beside the notch on each side when collapsed, flare included.
+    static let wing: CGFloat = 52
+    /// Concave flare where the strip meets the top edge of the screen.
+    static let flare: CGFloat = 6
+    /// Width of the open panel.
+    static let panelWidth: CGFloat = 352
+    /// Widest a toast gets before its command line is cut in the middle.
+    static let maxToastWidth: CGFloat = 340
+    /// Tallest the scrolling part of the panel gets before it scrolls.
+    static let maxViewportHeight: CGFloat = 430
+    static let rowHeight: CGFloat = 32
+    /// The one notch window: the widest and tallest the outline gets (springs
+    /// overshoot a little) plus room for the shadow. Transparent pixels pass
+    /// clicks through to the windows and menu bar below.
+    static let windowSize = CGSize(width: 408, height: 600)
+    /// The outline never grows past this, whatever the content reports.
+    static let maxOutlineHeight: CGFloat = 540
 }
 
-/// Shared UI state of the notch panel.
+/// A request to scroll the panel to a section. The token makes a second click on
+/// the same link scroll again.
+struct ScrollRequest: Equatable {
+    var tab: PanelTab
+    var token = UUID()
+}
+
+/// Shared UI state of the notch and the panel.
 @MainActor
 final class NotchState: ObservableObject {
-    /// What the user asked for (hover, click, menu). The controller derives `mode` from it.
+    /// What the user asked for (hover, click, menu, Esc).
     @Published var isExpanded = false
-    @Published var selectedTab: PanelTab = .ports
-    @Published var mode: NotchMode = .collapsed
+    @Published var scrollRequest: ScrollRequest?
     @Published var hasNotch = false
-    @Published var notchSize = CGSize(width: NotchGeometry.fakeNotchWidth, height: NotchGeometry.minimumFakeNotchHeight)
+    /// Width of the current toast's body; its content is laid out at exactly this width.
+    @Published var toastWidth: CGFloat = 240
+    @Published var geometry = SilhouetteTargets.Geometry(
+        notchWidth: NotchGeometry.fakeNotchWidth, notchHeight: NotchGeometry.minimumFakeNotchHeight,
+        menuBarHeight: 24, wing: NotchLayout.wing, flare: NotchLayout.flare
+    )
+
+    var notchHeight: CGFloat { geometry.notchHeight }
+    var menuBarHeight: CGFloat { geometry.menuBarHeight }
+    var stripWidth: CGFloat { geometry.notchWidth + 2 * geometry.wing }
 
     func expand(tab: PanelTab? = nil) {
-        if let tab { selectedTab = tab }
+        if let tab { scrollRequest = ScrollRequest(tab: tab) }
         if !isExpanded { isExpanded = true }
     }
 
@@ -67,5 +60,9 @@ final class NotchState: ObservableObject {
 
     func toggle() {
         isExpanded.toggle()
+    }
+
+    func jump(to tab: PanelTab) {
+        scrollRequest = ScrollRequest(tab: tab)
     }
 }

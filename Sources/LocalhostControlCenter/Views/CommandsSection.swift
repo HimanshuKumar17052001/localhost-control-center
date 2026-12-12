@@ -1,0 +1,211 @@
+import AppKit
+import LCCCore
+import SwiftUI
+
+/// Finished commands reported by the zsh hook: long ones and failed ones.
+struct CommandsSection: View {
+    @ObservedObject var commands: CommandsStore
+    /// False while the panel is closed: the hook setup opened by the info button
+    /// closes with the panel.
+    var panelOpen = true
+    /// Scrolls the panel to its end, so the hook setup opened by the info button is
+    /// in view even when the panel is at its full height.
+    var revealEnd: () -> Void = {}
+    @State private var showsSetup = false
+
+    var body: some View {
+        PanelSection(title: "Commands", count: String(commands.records.count)) {
+            if !commands.records.isEmpty {
+                Button("Clear") { commands.clear() }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Clear the list")
+            }
+        } content: {
+            VStack(spacing: 0) {
+                if let error = commands.serverError {
+                    Banner(text: error)
+                }
+                if let message = commands.actionMessage {
+                    Banner(text: message) { commands.actionMessage = nil }
+                }
+                if commands.records.isEmpty && !commands.hookWorks {
+                    HookSetupHelp(isListening: commands.isListening, onRetry: commands.serverError == nil ? nil : { commands.start() })
+                } else if commands.records.isEmpty {
+                    // The hook has reported before: one quiet row. The info button opens
+                    // the setup below it (and closes it again).
+                    CompactNote(symbol: "terminal", text: "No commands since launch") {
+                        IconButton(
+                            symbol: showsSetup ? "info.circle.fill" : "info.circle",
+                            help: showsSetup ? "Hide hook setup" : "Show hook setup",
+                            tint: showsSetup ? NotchStyle.primaryText : NotchStyle.secondaryText
+                        ) {
+                            showsSetup.toggle()
+                        }
+                    }
+                    if showsSetup {
+                        HookSetupHelp(isListening: commands.isListening, showsStatus: false)
+                            .onAppear { DispatchQueue.main.async { revealEnd() } }
+                    }
+                } else {
+                    TimelineView(.periodic(from: .now, by: 30)) { context in
+                        LimitedList(items: commands.records) { record in
+                            CommandRow(record: record, now: context.date) { commands.rerun(record) }
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: panelOpen) { open in
+            if !open { showsSetup = false }
+        }
+    }
+}
+
+private struct CommandRow: View {
+    let record: CommandRecord
+    let now: Date
+    let onRerun: () -> Void
+    @State private var isHovered = false
+    @State private var copied = false
+
+    private var event: CommandEvent { record.event }
+    private var failed: Bool { !event.succeeded && !event.wasInterrupted }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RowIcon(symbol: symbolName, color: symbolColor)
+                .accessibilityLabel(statusDescription)
+
+            RowText {
+                Text(FlashAlertFactory.displayCommand(record.display, maxLength: 160))
+                    .font(PanelFont.code)
+                    .foregroundColor(NotchStyle.primaryText)
+                    .truncationMode(.middle)
+                    .help(record.display)
+            } detail: {
+                if event.wasInterrupted { Text("interrupted") }
+                if let cwd = event.cwd, !cwd.isEmpty {
+                    Text(Formatting.shortenPath(cwd)).font(PanelFont.detailCode).truncationMode(.middle)
+                }
+                if let term = event.termProgram, !term.isEmpty {
+                    Text(term.replacingOccurrences(of: ".app", with: ""))
+                }
+            }
+
+            Spacer(minLength: 4)
+
+            if isHovered {
+                IconButton(symbol: "arrow.clockwise", help: "Re-run in a new terminal window", action: onRerun)
+                IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy command", tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
+                    Clipboard.copy(event.command)
+                    copied = true
+                }
+            }
+
+            VStack(alignment: .trailing, spacing: 0) {
+                // A failure shows its exit code beside the red glyph, so it does not
+                // rely on color alone.
+                Text(failed ? "exit \(String(event.exitCode))" : Formatting.formatDuration(event.durationSeconds))
+                    .font(PanelFont.number)
+                    .foregroundColor(failed ? NotchStyle.failure : NotchStyle.primaryText)
+                Text(isHovered ? CommandRow.absolute(event.finishedAt) : timeLine)
+                    .font(PanelFont.detail)
+                    .foregroundColor(NotchStyle.secondaryText)
+            }
+            .lineLimit(1)
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { copied = false }
+        }
+    }
+
+    private var timeLine: String {
+        let relative = Formatting.formatRelativeTime(event.finishedAt, now: now)
+        return failed ? "\(Formatting.formatDuration(event.durationSeconds)) · \(relative)" : relative
+    }
+
+    private var symbolName: String {
+        if event.wasInterrupted { return "stop.circle.fill" }
+        return event.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill"
+    }
+
+    private var symbolColor: Color {
+        if event.wasInterrupted { return NotchStyle.secondaryText }
+        return event.succeeded ? NotchStyle.success : NotchStyle.failure
+    }
+
+    private var statusDescription: String {
+        if event.wasInterrupted { return "Interrupted" }
+        return event.succeeded ? "Succeeded" : "Failed with exit code \(event.exitCode)"
+    }
+
+    /// "01:10:42", "Yesterday 23:02:10" or "12 Dec, 01:10".
+    static func absolute(_ date: Date) -> String {
+        let calendar = Calendar.current
+        let time = date.formatted(date: .omitted, time: .standard)
+        if calendar.isDateInToday(date) { return time }
+        if calendar.isDateInYesterday(date) { return "Yesterday \(time)" }
+        return date.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+    }
+}
+
+/// Empty state: how to turn on the zsh hook, in a few lines. Also shown under the
+/// info button once the hook works, then without the status line (the row above
+/// already says there are no commands).
+private struct HookSetupHelp: View {
+    let isListening: Bool
+    var showsStatus = true
+    var onRetry: (() -> Void)?
+    @State private var copied = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if showsStatus {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(isListening ? NotchStyle.success : NotchStyle.failure)
+                        .frame(width: 6, height: 6)
+                    Text(isListening ? "No commands yet" : "Not listening for shell events")
+                        .font(PanelFont.title)
+                        .foregroundColor(NotchStyle.primaryText)
+                    Spacer(minLength: 4)
+                    if let onRetry {
+                        Button("Retry", action: onRetry).buttonStyle(QuietButtonStyle())
+                    }
+                }
+            }
+            Text("Long commands (10s+) and failures (2s+) show up here. Add this line to ~/.zshrc:")
+                .font(PanelFont.detail)
+                .foregroundColor(NotchStyle.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 6) {
+                Text(HookSetup.zshrcLine)
+                    .font(PanelFont.detailCode)
+                    .foregroundColor(NotchStyle.secondaryText)
+                    .textSelection(.enabled)
+                    .lineLimit(3)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy line", tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
+                    Clipboard.copy(HookSetup.zshrcLine)
+                    copied = true
+                }
+            }
+            Text("Start a command with a space to keep it private. Events stay on this Mac.")
+                .font(PanelFont.detail)
+                .foregroundColor(NotchStyle.secondaryText)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .reportsRowFrame()
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { copied = false }
+        }
+    }
+}

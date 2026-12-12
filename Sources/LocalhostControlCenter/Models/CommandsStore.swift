@@ -2,16 +2,39 @@ import Combine
 import Foundation
 import LCCCore
 
-/// "Long command finished" events received from the zsh hook over the event socket.
+/// One finished command. `display` is the redacted text shown on screen; the
+/// original stays in memory only (never written to disk) for Re-run and Copy.
+struct CommandRecord: Identifiable, Hashable {
+    let event: CommandEvent
+    let display: String
+
+    var id: UUID { event.id }
+
+    init(event: CommandEvent) {
+        self.event = event
+        self.display = Redactor.redact(event.command)
+    }
+}
+
+/// Command events and shell environment reports received from the zsh hook
+/// over the event socket.
 @MainActor
 final class CommandsStore: ObservableObject {
     static let maxEvents = 25
 
     /// Newest first.
-    @Published private(set) var events: [CommandEvent] = []
+    @Published private(set) var records: [CommandRecord] = []
     @Published private(set) var isListening = false
-    /// Why the event socket could not be opened, shown in the Commands tab.
+    /// Why the event socket could not be opened, shown in the Commands section.
     @Published private(set) var serverError: String?
+    /// The newest shell's AWS_PROFILE and KUBECONFIG.
+    @Published private(set) var latestEnv: ShellEnvEvent?
+    @Published var actionMessage: String?
+
+    /// True once any command has ever arrived: the hook is set up, so the setup
+    /// text stays hidden (it moves behind the info button).
+    @Published private(set) var hookWorks = UserDefaults.standard.bool(forKey: CommandsStore.hookWorksKey)
+    nonisolated static let hookWorksKey = "hookHasReported"
 
     /// Called for every received event (the app forwards it to AlertCenter).
     var onEvent: ((CommandEvent) -> Void)?
@@ -27,11 +50,16 @@ final class CommandsStore: ObservableObject {
     /// leave the app running and are reported in `serverError`.
     func start() {
         guard server == nil else { return }
-        let server = EventSocketServer(socketPath: socketPath, handlerQueue: .main) { [weak self] event in
-            MainActor.assumeIsolated {
-                self?.receive(event)
+        let server = EventSocketServer(
+            socketPath: socketPath,
+            handlerQueue: .main,
+            envHandler: { [weak self] env in
+                MainActor.assumeIsolated { self?.receive(env) }
+            },
+            handler: { [weak self] event in
+                MainActor.assumeIsolated { self?.receive(event) }
             }
-        }
+        )
         do {
             try server.start()
             self.server = server
@@ -50,15 +78,31 @@ final class CommandsStore: ObservableObject {
     }
 
     func clear() {
-        events.removeAll()
+        records.removeAll()
+    }
+
+    func rerun(_ record: CommandRecord) {
+        do {
+            try TerminalLauncher.run(record.event.command, in: record.event.cwd)
+        } catch {
+            actionMessage = "Could not re-run: \(error.localizedDescription)"
+        }
     }
 
     private func receive(_ event: CommandEvent) {
-        events.insert(event, at: 0)
-        if events.count > CommandsStore.maxEvents {
-            events.removeLast(events.count - CommandsStore.maxEvents)
+        if !hookWorks {
+            hookWorks = true
+            UserDefaults.standard.set(true, forKey: CommandsStore.hookWorksKey)
+        }
+        records.insert(CommandRecord(event: event), at: 0)
+        if records.count > CommandsStore.maxEvents {
+            records.removeLast(records.count - CommandsStore.maxEvents)
         }
         onEvent?(event)
+    }
+
+    private func receive(_ env: ShellEnvEvent) {
+        if env != latestEnv { latestEnv = env }
     }
 
     nonisolated static func describe(_ error: Error) -> String {

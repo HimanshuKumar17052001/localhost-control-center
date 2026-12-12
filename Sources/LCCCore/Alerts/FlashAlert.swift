@@ -1,13 +1,17 @@
 import Foundation
 
 /// Tabs of the expanded notch panel.
+/// Sections of the expanded panel, in display order. The header chips jump to them.
 public enum PanelTab: String, CaseIterable, Hashable, Sendable {
+    /// kubectl context and AWS session.
+    case context
     case ports
     case containers
     case commands
 
     public var title: String {
         switch self {
+        case .context: return "Context"
         case .ports: return "Ports"
         case .containers: return "Containers"
         case .commands: return "Commands"
@@ -29,31 +33,46 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     public enum Kind: String, Hashable, Sendable {
         case container
         case command
+        case tunnel
+        case aws
     }
 
     public let id: UUID
     public var kind: Kind
     public var severity: FlashSeverity
-    /// One line for the notch, e.g. "npm test · 2m 14s" or "api exited (137)".
+    /// The main line, e.g. "npm test" or "api exited (137)".
     public var title: String
-    /// Extra context for tooltips and the expanded panel.
+    /// Short value at the end of the main line: "2m 14s", or "exit 1" for a failure.
+    public var trailing: String?
+    /// Second line, e.g. the working directory.
+    public var subtitle: String?
+    /// Extra context for tooltips.
     public var detail: String?
     /// Tab opened when the flash is clicked.
     public var targetTab: PanelTab
     public var createdAt: Date
+    /// Containers this alert is about. Clicking the flash acknowledges them, which
+    /// silences their repeats until they recover.
+    public var containerIDs: [String]
 
     public init(
         kind: Kind,
         severity: FlashSeverity,
         title: String,
+        trailing: String? = nil,
+        subtitle: String? = nil,
         detail: String? = nil,
         targetTab: PanelTab,
-        createdAt: Date = Date()
+        createdAt: Date = Date(),
+        containerIDs: [String] = []
     ) {
         self.id = UUID()
+        self.containerIDs = containerIDs
         self.kind = kind
         self.severity = severity
         self.title = title
+        self.trailing = trailing
+        self.subtitle = subtitle
         self.detail = detail
         self.targetTab = targetTab
         self.createdAt = createdAt
@@ -62,10 +81,14 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     /// SF Symbol shown next to the message.
     public var symbolName: String {
         switch (kind, severity) {
-        case (.command, .error): return "xmark.circle.fill"
+        // A failure differs by shape (octagon vs circle), not only by color.
+        case (.command, .error): return "xmark.octagon.fill"
         case (.command, _): return "checkmark.circle.fill"
         case (.container, .error): return "exclamationmark.triangle.fill"
         case (.container, _): return "shippingbox.fill"
+        case (.tunnel, _): return "point.3.connected.trianglepath.dotted"
+        case (.aws, .error): return "key.slash"
+        case (.aws, _): return "key.fill"
         }
     }
 
@@ -74,6 +97,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         switch kind {
         case .command: return "terminal"
         case .container: return "shippingbox"
+        case .tunnel: return "point.3.connected.trianglepath.dotted"
+        case .aws: return "key"
         }
     }
 
@@ -96,20 +121,21 @@ public enum FlashAlertFactory {
     /// They are still listed in the Commands tab.
     public static func alert(for event: CommandEvent, home: String = NSHomeDirectory()) -> FlashAlert? {
         guard !event.wasInterrupted else { return nil }
-        let command = displayCommand(event.command, maxLength: maxCommandLength)
+        let command = displayCommand(Redactor.redact(event.command), maxLength: maxCommandLength)
         let duration = Formatting.formatDuration(event.durationSeconds)
-        let title = event.succeeded
-            ? "\(command) · \(duration)"
-            : "exit \(event.exitCode) · \(command)"
+        let cwd = event.cwd.flatMap { $0.isEmpty ? nil : Formatting.shortenPath($0, home: home) }
 
         var detailParts = [event.succeeded ? "Finished in \(duration)" : "Failed after \(duration)"]
-        if let cwd = event.cwd, !cwd.isEmpty {
-            detailParts.append(Formatting.shortenPath(cwd, home: home))
-        }
+        if let cwd { detailParts.append(cwd) }
+        // Toast: the command, then "11s" or "exit 1" at the end of the line, and
+        // the directory (with the duration for failures) on the second line.
+        let subtitleParts = [cwd, event.succeeded ? nil : duration].compactMap { $0 }
         return FlashAlert(
             kind: .command,
             severity: event.succeeded ? .success : .error,
-            title: title,
+            title: command,
+            trailing: event.succeeded ? duration : "exit \(event.exitCode)",
+            subtitle: subtitleParts.isEmpty ? nil : subtitleParts.joined(separator: " · "),
             detail: detailParts.joined(separator: " · "),
             targetTab: .commands,
             createdAt: event.finishedAt
@@ -128,7 +154,8 @@ public enum FlashAlertFactory {
                     title: alert.message,
                     detail: nil,
                     targetTab: .containers,
-                    createdAt: now
+                    createdAt: now,
+                    containerIDs: [alert.containerID]
                 )
             }
         }
@@ -154,8 +181,35 @@ public enum FlashAlertFactory {
             title: title,
             detail: containerAlerts.map(\.message).joined(separator: ", "),
             targetTab: .containers,
-            createdAt: now
+            createdAt: now,
+            containerIDs: containerAlerts.map(\.containerID)
         )]
+    }
+
+    /// "port-forward svc/api :8080 stopped".
+    public static func alert(forStoppedTunnel tunnel: Tunnel, now: Date = Date()) -> FlashAlert {
+        FlashAlert(
+            kind: .tunnel,
+            severity: .error,
+            title: "\(tunnel.kindLabel) \(tunnel.target) \(tunnel.portsLabel) stopped",
+            detail: Redactor.redact(tunnel.commandLine),
+            targetTab: .ports,
+            createdAt: now
+        )
+    }
+
+    /// "AWS dev expires in 5m" / "AWS dev session expired".
+    public static func alert(forAWS status: AWSSessionStatus, now: Date = Date()) -> FlashAlert {
+        let expired = status.isExpired(now: now)
+        let left = status.remainingLabel(now: now) ?? ""
+        return FlashAlert(
+            kind: .aws,
+            severity: expired ? .error : .info,
+            title: expired ? "AWS \(status.profile) session expired" : "AWS \(status.profile): \(left)",
+            detail: status.loginCommand.map { "Renew with: \($0)" },
+            targetTab: .context,
+            createdAt: now
+        )
     }
 
     /// First non-empty line of a command, trimmed, never longer than `maxLength`

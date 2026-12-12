@@ -1,43 +1,102 @@
+import AppKit
 import Combine
 import Foundation
 import LCCCore
 
-/// Listening TCP ports, refreshed with lsof in the background.
+/// A tunnel that was listening and is gone. Kept until restarted or dismissed.
+struct StoppedTunnel: Identifiable, Hashable {
+    var tunnel: Tunnel
+    var cwd: String?
+    var stoppedAt: Date
+
+    var id: String { tunnel.id }
+}
+
+/// Listening TCP ports, refreshed with lsof in the background, plus the tunnels
+/// among them, user labels and the last holder of each port.
 @MainActor
 final class PortsStore: ObservableObject {
     static let expandedInterval: TimeInterval = 3
-    static let collapsedInterval: TimeInterval = 10
+    static let collapsedInterval: TimeInterval = 15
+    static let batteryInterval: TimeInterval = 30
     /// Wait after SIGTERM before deciding the process ignored it.
     static let forceKillDelay: TimeInterval = 2
+    /// A Ctrl-C'd tunnel command this recent explains a tunnel that went away.
+    static let interruptMatchWindow: TimeInterval = 60
 
     @Published private(set) var ports: [ListeningPort] = []
+    /// `kubectl port-forward` and `ssh -L` processes that are listening now.
+    @Published private(set) var tunnels: [Tunnel] = []
+    @Published private(set) var stoppedTunnels: [StoppedTunnel] = []
+    @Published private(set) var book = PortBook()
     @Published private(set) var lastError: String?
     @Published private(set) var hasLoaded = false
+    /// The last count a scan returned, kept across launches and failed scans, so
+    /// the collapsed notch always has a real number to show.
+    @Published private(set) var lastKnownCount: Int? = UserDefaults.standard.object(forKey: PortsStore.lastCountKey) as? Int
+    nonisolated static let lastCountKey = "lastPortCount"
     /// Port ids with a kill in flight.
     @Published private(set) var killingIDs: Set<String> = []
     /// Pids that still listen after SIGTERM; the UI offers Force Kill for them.
     @Published private(set) var stubbornPIDs: Set<Int32> = []
-    /// Result of the last kill, shown as a banner in the Ports tab.
+    /// Result of the last kill, shown as a banner in the Ports section.
     @Published var actionMessage: String?
 
-    /// Poll faster while the panel is open.
+    /// Ports that do not belong to a tunnel (tunnels have their own rows).
+    var plainPorts: [ListeningPort] {
+        let tunnelPIDs = Set(tunnels.map(\.pid))
+        return ports.filter { !tunnelPIDs.contains($0.pid) }
+    }
+
+    var recentlyFreed: [(port: UInt16, holder: PortHolder)] {
+        book.recentlyFreed(listening: Set(ports.map(\.port)))
+    }
+
+    /// Called when a tunnel stops without the user pressing Ctrl-C on it.
+    var onTunnelStopped: ((Tunnel) -> Void)?
+
+    /// Poll faster while the panel is open. The first poll after opening or closing
+    /// waits until the panel has finished moving: its result lands on the main
+    /// thread and re-renders the list, which would cost the motion a frame.
     var isExpanded = false {
         didSet {
-            if isExpanded != oldValue { restartPolling() }
+            if isExpanded != oldValue { restartPolling(after: PortsStore.motionGrace) }
         }
     }
 
+    /// Longer than the notch's open and close motion (about 0.4s, then a small settle).
+    static let motionGrace: TimeInterval = 0.6
+
     private let scanner = PortScanner(timeout: 3)
+    private let bookPath: String
     private var pollTask: Task<Void, Never>?
     private var isScanning = false
+    private var cwds: [Int32: String] = [:]
+    private var recentInterrupts: [(command: String, at: Date)] = []
+    private var workspaceObservers: [NSObjectProtocol] = []
+    private var lastSave = Date()
+
+    init(bookPath: String = AppPaths.portBookPath) {
+        self.bookPath = bookPath
+        book = PortBook.load(from: bookPath)
+    }
 
     func start() {
         restartPolling()
+        // Apps starting or quitting often open or close ports; look sooner.
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
+            workspaceObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refreshSoon() }
+            })
+        }
     }
 
     func stop() {
         pollTask?.cancel()
         pollTask = nil
+        workspaceObservers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
+        workspaceObservers = []
     }
 
     func refresh() async {
@@ -46,14 +105,60 @@ final class PortsStore: ObservableObject {
         defer { isScanning = false }
         do {
             let result = try await scanner.scanAsync()
-            ports = result
-            lastError = nil
-            stubbornPIDs.formIntersection(result.map(\.pid))
+            apply(result)
+            // Unchanged values are not written: every write re-renders the list.
+            if lastError != nil { lastError = nil }
         } catch {
             lastError = error.localizedDescription
         }
-        hasLoaded = true
+        if !hasLoaded { hasLoaded = true }
     }
+
+    // MARK: - Labels
+
+    func label(for port: UInt16) -> String? {
+        book.label(for: port)
+    }
+
+    func setLabel(_ text: String, for port: UInt16) {
+        guard book.setLabel(text, for: port) else { return }
+        saveBook()
+    }
+
+    // MARK: - Tunnels
+
+    /// The hook reported a command stopped with Ctrl-C. If it was a tunnel, its
+    /// disappearance is on purpose and raises nothing.
+    func noteInterrupted(command: String) {
+        let key = PortsStore.normalize(command)
+        recentInterrupts.append((key, Date()))
+        // The tunnel may already have been marked stopped by an earlier scan.
+        stoppedTunnels.removeAll { PortsStore.normalize($0.tunnel.commandLine) == key }
+    }
+
+    func restart(_ stopped: StoppedTunnel) {
+        do {
+            try TerminalLauncher.run(stopped.tunnel.commandLine, in: stopped.cwd)
+            stoppedTunnels.removeAll { $0.id == stopped.id }
+            refreshSoon(after: 3)
+        } catch {
+            actionMessage = "Could not restart: \(error.localizedDescription)"
+        }
+    }
+
+    func dismiss(_ stopped: StoppedTunnel) {
+        stoppedTunnels.removeAll { $0.id == stopped.id }
+    }
+
+    /// Stops a running tunnel with SIGTERM. It is not listed as stopped afterwards.
+    func stopTunnel(_ tunnel: Tunnel) {
+        recentInterrupts.append((PortsStore.normalize(tunnel.commandLine), Date()))
+        if let port = ports.first(where: { $0.pid == tunnel.pid }) {
+            kill(port, force: false)
+        }
+    }
+
+    // MARK: - Kill
 
     /// Sends SIGTERM (or SIGKILL when `force`), refreshes after ~0.5s and, if the
     /// process still listens after 2s, marks it so the row offers Force Kill.
@@ -90,15 +195,91 @@ final class PortsStore: ObservableObject {
         }
     }
 
-    private func restartPolling() {
+    // MARK: - Private
+
+    private func apply(_ result: [ListeningPort]) {
+        let now = Date()
+        if result != ports { ports = result }
+        if lastKnownCount != result.count {
+            lastKnownCount = result.count
+            UserDefaults.standard.set(result.count, forKey: PortsStore.lastCountKey)
+        }
+        let stubborn = stubbornPIDs.intersection(result.map(\.pid))
+        if stubborn != stubbornPIDs { stubbornPIDs = stubborn }
+
+        // Working directories: read once per new pid, forget exited ones.
+        let pids = Set(result.map(\.pid))
+        cwds = cwds.filter { pids.contains($0.key) }
+        for pid in pids where cwds[pid] == nil {
+            if let cwd = ProcessInfoReader.cwd(of: pid) { cwds[pid] = cwd }
+        }
+
+        // New holders are saved at once; "last seen" times every few minutes.
+        if book.record(result, cwds: cwds, now: now) || now.timeIntervalSince(lastSave) > 300 { saveBook() }
+        updateTunnels(TunnelDetector.tunnels(in: result), now: now)
+    }
+
+    private func updateTunnels(_ current: [Tunnel], now: Date) {
+        recentInterrupts.removeAll { now.timeIntervalSince($0.at) > PortsStore.interruptMatchWindow }
+        let currentIDs = Set(current.map(\.id))
+        if hasLoaded {
+            for tunnel in tunnels where !currentIDs.contains(tunnel.id) {
+                let key = PortsStore.normalize(tunnel.commandLine)
+                if recentInterrupts.contains(where: { $0.command == key }) { continue }
+                guard !stoppedTunnels.contains(where: { $0.id == tunnel.id }) else { continue }
+                stoppedTunnels.insert(StoppedTunnel(tunnel: tunnel, cwd: cwds[tunnel.pid] ?? book.holders[tunnel.ports.first ?? 0]?.cwd, stoppedAt: now), at: 0)
+                onTunnelStopped?(tunnel)
+            }
+        }
+        // A restarted tunnel is running again.
+        if stoppedTunnels.contains(where: { currentIDs.contains($0.id) }) {
+            stoppedTunnels.removeAll { currentIDs.contains($0.id) }
+        }
+        if current != tunnels { tunnels = current }
+    }
+
+    private func saveBook() {
+        lastSave = Date()
+        do {
+            try book.save(to: bookPath)
+        } catch {
+            actionMessage = "Could not save port names: \(error.localizedDescription)"
+        }
+    }
+
+    private func refreshSoon(after seconds: TimeInterval = 1) {
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            await self?.refresh()
+        }
+    }
+
+    private func restartPolling(after delay: TimeInterval = 0) {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
+            if delay > 0 {
+                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            }
             while !Task.isCancelled {
                 guard let self else { return }
                 await self.refresh()
-                let interval = self.isExpanded ? PortsStore.expandedInterval : PortsStore.collapsedInterval
+                let interval = Power.interval(
+                    expanded: self.isExpanded,
+                    open: PortsStore.expandedInterval,
+                    closed: PortsStore.collapsedInterval,
+                    battery: PortsStore.batteryInterval
+                )
                 try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
             }
         }
+    }
+
+    /// Command line with the executable reduced to its name, so the typed
+    /// `kubectl port-forward ...` matches ps's `/opt/homebrew/bin/kubectl port-forward ...`.
+    static func normalize(_ command: String) -> String {
+        var words = command.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+        guard let first = words.first else { return "" }
+        words[0] = (first as NSString).lastPathComponent
+        return words.joined(separator: " ")
     }
 }

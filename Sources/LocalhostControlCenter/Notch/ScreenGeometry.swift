@@ -22,7 +22,9 @@ enum ScreenGeometry {
 
     @MainActor
     static func menuBarHeight(of screen: NSScreen) -> CGFloat {
-        max(screen.frame.maxY - screen.visibleFrame.maxY, 0)
+        // visibleFrame excludes the menu bar unless it hides itself; the status bar
+        // thickness covers that case so the panel never slides under the bar.
+        max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness, 0)
     }
 
     /// Used when no screen is reported at all (e.g. no window server connection).

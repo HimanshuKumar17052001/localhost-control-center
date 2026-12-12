@@ -16,6 +16,19 @@ final class HoverMonitor {
     var isExpanded: () -> Bool = { false }
     var onExpand: () -> Void = {}
     var onCollapse: () -> Void = {}
+    /// Every pointer move while the panel is open, in screen coordinates.
+    var onMoveWhileExpanded: (CGPoint) -> Void = { _ in }
+    /// False while a toast shows: hovering it pauses its timer instead of opening
+    /// the panel, and a click opens the panel.
+    var expandsOnHover: () -> Bool = { true }
+    /// The pointer entered (true) or left (false) the visible outline while collapsed.
+    var onInsideChange: (Bool) -> Void = { _ in }
+    /// Every pointer move, with whether it is over the visible outline (any state).
+    var onPointer: (Bool) -> Void = { _ in }
+    /// Our own window: a click in it outside the visible outline (the shadow) closes the panel too.
+    weak var window: NSWindow?
+
+    private var wasInside = false
 
     private var monitors = MonitorTokens()
     private var expandTask: Task<Void, Never>?
@@ -38,6 +51,12 @@ final class HoverMonitor {
         monitors.add(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             self?.clickedElsewhere()
         })
+        // Clicks that reach our window but land outside the outline (its shadow).
+        monitors.add(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            guard let self, event.window === self.window, self.isExpanded(), !self.isInside() else { return event }
+            self.onCollapse()
+            return nil
+        })
     }
 
     func stop() {
@@ -50,6 +69,7 @@ final class HoverMonitor {
     func stateDidChange(expanded: Bool) {
         cancelTimers()
         visitedSinceExpand = expanded && isInside()
+        wasInside = !expanded && isInside()
     }
 
     // MARK: - Private
@@ -66,9 +86,11 @@ final class HoverMonitor {
 
     private func mouseMoved() {
         let inside = isInside()
+        onPointer(inside)
         if isExpanded() {
             expandTask?.cancel()
             expandTask = nil
+            onMoveWhileExpanded(NSEvent.mouseLocation)
             if inside {
                 visitedSinceExpand = true
                 collapseTask?.cancel()
@@ -83,7 +105,14 @@ final class HoverMonitor {
         } else {
             collapseTask?.cancel()
             collapseTask = nil
-            if inside {
+            if inside != wasInside {
+                wasInside = inside
+                onInsideChange(inside)
+            }
+            if inside && !expandsOnHover() {
+                expandTask?.cancel()
+                expandTask = nil
+            } else if inside {
                 if expandTask == nil {
                     expandTask = delayed(HoverMonitor.expandDelay) { [weak self] in
                         guard let self else { return }

@@ -1,0 +1,284 @@
+import AppKit
+import LCCCore
+import SwiftUI
+
+/// Jump links, then every section stacked in one scroll view, so the panel is
+/// never mostly empty. The visible part ends at a row edge and a footer says how
+/// many rows are below. The panel reports its height so the window fits it.
+struct PanelView: View {
+    @ObservedObject var state: NotchState
+    @ObservedObject var alerts: AlertCenter
+    @ObservedObject var ports: PortsStore
+    @ObservedObject var containers: ContainersStore
+    @ObservedObject var commands: CommandsStore
+    @ObservedObject var kube: KubeStore
+    @ObservedObject var aws: AWSStore
+    /// Called with the height the content needs below the neck.
+    var onHeightChange: (CGFloat) -> Void
+
+    @State private var headerHeight: CGFloat = 0
+    @State private var contentHeight: CGFloat = 0
+    @State private var rows: [RowMetric] = []
+
+    private static let endID = "panel.end"
+    private static let footerHeight: CGFloat = 24
+    private static let bottomPadding: CGFloat = 6
+
+    private var showsContext: Bool { kube.current != nil || aws.status != nil }
+
+    private var isScrollable: Bool { contentHeight > NotchLayout.maxViewportHeight + 0.5 }
+
+    /// All of the content, or up to the last row edge that fits.
+    private var viewportHeight: CGFloat {
+        guard isScrollable else { return contentHeight }
+        let edges = rows.map(\.contentMaxY).filter { $0 <= NotchLayout.maxViewportHeight }
+        return (edges.max() ?? NotchLayout.maxViewportHeight) + 1
+    }
+
+    /// A row is cut by the top edge (scrolled), so the top fades.
+    private var atTop: Bool { !rows.contains { $0.viewportMinY < -1 && $0.viewportMaxY > 1 } }
+
+    /// A row is cut by the bottom edge, so the bottom fades. At rest the visible part
+    /// ends on a row edge, nothing is cut, and the footer counts what is below.
+    private var moreBelow: Bool { rows.contains { $0.viewportMinY < viewportHeight - 1 && $0.viewportMaxY > viewportHeight + 1 } }
+
+    private var hiddenBelow: Int {
+        rows.filter { $0.viewportMinY >= viewportHeight - 1 }.count
+    }
+
+    private var totalHeight: CGFloat {
+        ceil(headerHeight + viewportHeight + (isScrollable ? PanelView.footerHeight : 0) + PanelView.bottomPadding)
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            VStack(spacing: 0) {
+                header
+                    .background(GeometryReader { Color.clear.preference(key: HeaderHeightKey.self, value: $0.size.height) })
+
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if showsContext {
+                            ContextSection(kube: kube, aws: aws).id(PanelTab.context)
+                        }
+                        PortsSection(ports: ports, containers: containers).id(PanelTab.ports)
+                        ContainersSection(containers: containers).id(PanelTab.containers)
+                        CommandsSection(commands: commands, panelOpen: state.isExpanded, revealEnd: {
+                            withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.endID, anchor: .bottom) }
+                        })
+                        .id(PanelTab.commands)
+                        Color.clear.frame(height: 0).id(PanelView.endID)
+                    }
+                    .padding(.horizontal, 8)
+                    .coordinateSpace(name: PanelSpace.content)
+                    .background(GeometryReader { Color.clear.preference(key: ContentHeightKey.self, value: $0.size.height) })
+                }
+                .coordinateSpace(name: PanelSpace.viewport)
+                .scrollIndicators(isScrollable ? .visible : .hidden)
+                .frame(height: viewportHeight)
+                // Rows cut by a scrolled edge fade out instead of ending mid-row.
+                .mask(EdgeFade(top: isScrollable && !atTop, bottom: isScrollable && moreBelow))
+                .onPreferenceChange(RowMetricsKey.self) { rows = $0 }
+
+                if isScrollable {
+                    footer(proxy)
+                }
+            }
+            .padding(.bottom, PanelView.bottomPadding)
+            .onChange(of: state.scrollRequest) { request in
+                guard let request else { return }
+                withAnimation(.easeOut(duration: 0.22)) { proxy.scrollTo(request.tab, anchor: .top) }
+            }
+        }
+        .onPreferenceChange(HeaderHeightKey.self) { headerHeight = $0 }
+        .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+        .onChange(of: totalHeight) { onHeightChange($0) }
+        .onAppear { onHeightChange(totalHeight) }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                let tabs = PanelTab.allCases.filter { $0 != .context || showsContext }
+                ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+                    if index > 0 {
+                        Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, 7)
+                    }
+                    JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab)) {
+                        state.jump(to: tab)
+                    }
+                }
+            }
+            .frame(height: 22)
+
+            if let alert = alerts.current {
+                Button {
+                    state.jump(to: alert.targetTab)
+                    alerts.dismissCurrent(acknowledge: true)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: alert.symbolName)
+                            .foregroundColor(NotchStyle.color(for: alert.severity))
+                        Text(alert.title)
+                            .foregroundColor(NotchStyle.primaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Spacer(minLength: 4)
+                        Text("Dismiss").foregroundColor(NotchStyle.secondaryText)
+                    }
+                    .font(PanelFont.detail)
+                    .padding(.horizontal, 8)
+                    .frame(height: 24)
+                    .background(
+                        RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
+                            .fill(NotchStyle.color(for: alert.severity).opacity(0.16))
+                    )
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(alert.detail ?? alert.title)
+                .padding(.horizontal, 8)
+            }
+        }
+        .padding(.top, 2)
+        .padding(.bottom, 2)
+    }
+
+    private func footer(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.25)) {
+                if hiddenBelow > 0 {
+                    proxy.scrollTo(PanelView.endID, anchor: .bottom)
+                } else {
+                    proxy.scrollTo(showsContext ? PanelTab.context : PanelTab.ports, anchor: .top)
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: hiddenBelow > 0 ? "chevron.down" : "chevron.up")
+                    .font(.system(size: 9, weight: .bold))
+                Text(hiddenBelow > 0 ? "\(hiddenBelow) more below" : "Back to top")
+            }
+            .font(PanelFont.label)
+            .foregroundColor(NotchStyle.secondaryText)
+            .frame(maxWidth: .infinity)
+            .frame(height: PanelView.footerHeight)
+            .overlay(alignment: .top) {
+                Rectangle().fill(NotchStyle.hairline).frame(height: 1).padding(.horizontal, 12)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The same numbers as the section headers and the collapsed notch.
+    private func count(for tab: PanelTab) -> String? {
+        switch tab {
+        case .context: return nil
+        case .ports: return (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)
+        case .containers: return containers.countsLabel
+        case .commands: return String(commands.records.count)
+        }
+    }
+
+    private func dot(for tab: PanelTab) -> Color? {
+        switch tab {
+        case .context:
+            if kube.isProduction { return NotchStyle.failure }
+            return aws.isExpiringSoon ? NotchStyle.warning : nil
+        case .ports:
+            return ports.stoppedTunnels.isEmpty ? nil : NotchStyle.warning
+        case .containers:
+            return containers.needsAttention ? NotchStyle.failure : nil
+        case .commands:
+            return nil
+        }
+    }
+}
+
+/// A link that scrolls to its section: no selected state, underlined on hover.
+private struct JumpLink: View {
+    let title: String
+    let count: String?
+    let dot: Color?
+    let action: () -> Void
+    @State private var isHovered = false
+
+    /// Every link: the title, then its count in one style (the section headers use the same).
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(PanelFont.label)
+                    .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
+                    .underline(isHovered)
+                if let count {
+                    Text(count)
+                        .font(PanelFont.labelNumber)
+                        .foregroundColor(NotchStyle.secondaryText)
+                }
+                if let dot { Circle().fill(dot).frame(width: 5, height: 5) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            isHovered = hovering
+            if hovering { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+        }
+        .help("Jump to \(title)")
+    }
+}
+
+/// The first `limit` rows and a "Show all N" row.
+struct LimitedList<Item: Identifiable, Row: View>: View {
+    let items: [Item]
+    var limit = 5
+    @ViewBuilder var row: (Item) -> Row
+    @State private var showsAll = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(showsAll ? items : Array(items.prefix(limit))) { item in
+                row(item)
+            }
+            if items.count > limit {
+                Button(showsAll ? "Show less" : "Show all \(items.count)") {
+                    withAnimation(.easeOut(duration: 0.18)) { showsAll.toggle() }
+                }
+                .buttonStyle(QuietButtonStyle())
+                .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                .reportsRowFrame()
+            }
+        }
+    }
+}
+
+/// Opaque in the middle, fading over 16pt at an edge that has more content beyond it.
+private struct EdgeFade: View {
+    let top: Bool
+    let bottom: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            LinearGradient(colors: [.black.opacity(top ? 0 : 1), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 16)
+            Color.black
+            LinearGradient(colors: [.black, .black.opacity(bottom ? 0 : 1)], startPoint: .top, endPoint: .bottom)
+                .frame(height: 16)
+        }
+    }
+}
+
+private struct HeaderHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct ContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}

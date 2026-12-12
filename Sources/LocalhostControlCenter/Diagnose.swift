@@ -21,6 +21,8 @@ enum Diagnose {
         reportScreens()
         reportPorts()
         reportDocker()
+        reportKube()
+        reportAWS()
         reportEvents()
         reportSettings()
         print("")
@@ -58,9 +60,19 @@ enum Diagnose {
             item("menu bar height", number(ScreenGeometry.menuBarHeight(of: screen)), indent: 6)
             item("hasNotch", geometry.hasNotch ? "yes" : "no (fake notch pill)", indent: 6)
             item("notchRect", describe(geometry.notchRect), indent: 6)
-            item("collapsed frame", describe(geometry.collapsedFrame(sideWidth: NotchLayout.collapsedWing)), indent: 6)
-            item("flash frame", describe(geometry.flashFrame(sideWidth: NotchLayout.flashWing, extraHeight: NotchLayout.flashLineHeight)), indent: 6)
-            item("expanded frame", describe(geometry.expandedFrame(size: NotchLayout.expandedSize)), indent: 6)
+            let g = SilhouetteTargets.Geometry(
+                notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight,
+                menuBarHeight: geometry.menuBarHeight, wing: NotchLayout.wing, flare: NotchLayout.flare
+            )
+            let window = geometry.expandedFrame(size: NotchLayout.windowSize)
+            let panel = SilhouetteTargets.expanded(g, width: NotchLayout.panelWidth, contentHeight: 300).hitRects(windowFrame: window)
+            item("notch window (fixed)", describe(window), indent: 6)
+            item("collapsed strip", "\(describe(SilhouetteTargets.collapsed(g).hitRects(windowFrame: window).first ?? .zero)) (wings \(number(NotchLayout.wing))pt per side)", indent: 6)
+            if let body = panel.last {
+                item("panel body (300pt content)", describe(body), indent: 6)
+                item("panel center - notch center", number(body.midX - geometry.notchRect.midX), indent: 6)
+                item("panel body starts below menu bar by", number(g.bodyTop - geometry.menuBarHeight), indent: 6)
+            }
         }
     }
 
@@ -129,6 +141,40 @@ enum Diagnose {
                 print("    \(container.displayName)  \(container.state.rawValue)  \"\(container.status)\"  \(ports)")
             }
         }
+    }
+
+    private static func reportKube() {
+        section("kubectl")
+        let paths = KubeConfig.paths(kubeconfigEnv: ProcessInfo.processInfo.environment["KUBECONFIG"])
+        item("kubeconfig", paths.map { Formatting.shortenPath($0) }.joined(separator: ":"))
+        guard let config = KubeConfig.load(paths: paths) else {
+            item("result", "no kubeconfig found")
+            return
+        }
+        item("current context", config.currentContext.map { "\($0.name) · \($0.effectiveNamespace)" } ?? "none")
+        item("contexts", String(config.contexts.count))
+        let production = UserDefaults.standard.stringArray(forKey: KubeStore.productionKey) ?? []
+        item("marked as production", production.isEmpty ? "none" : production.joined(separator: ", "))
+        item("kubectl", KubeStore.kubectlPath() ?? "not found")
+    }
+
+    /// Profile names and expiry times only; no keys or tokens are printed.
+    private static func reportAWS() {
+        section("AWS")
+        let aws = (NSHomeDirectory() as NSString).appendingPathComponent(".aws")
+        let read: (String) -> String? = { name in
+            FileManager.default.contents(atPath: (aws as NSString).appendingPathComponent(name)).map { String(decoding: $0, as: UTF8.self) }
+        }
+        let config = read("config").map(AWSConfigParser.parseConfig) ?? [:]
+        let credentials = read("credentials").map(AWSConfigParser.parseCredentials) ?? [:]
+        guard !config.isEmpty || !credentials.isEmpty else {
+            item("result", "no ~/.aws/config or ~/.aws/credentials")
+            return
+        }
+        let environment = ProcessInfo.processInfo.environment
+        let profile = environment["AWS_PROFILE"] ?? environment["AWS_DEFAULT_PROFILE"] ?? "default"
+        item("profiles", Set(config.keys).union(credentials.keys).sorted().joined(separator: ", "))
+        item("active profile (this shell)", profile)
     }
 
     private static func reportEvents() {

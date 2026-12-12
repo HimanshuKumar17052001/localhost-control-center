@@ -1,0 +1,132 @@
+import Combine
+import Foundation
+import LCCCore
+
+/// The kubectl context and namespace in use, read from the kubeconfig files
+/// (KUBECONFIG of the newest shell, else ~/.kube/config). Files are re-read only
+/// when their modification time changes.
+@MainActor
+final class KubeStore: ObservableObject {
+    static let checkInterval: TimeInterval = 5
+    static let batteryCheckInterval: TimeInterval = 15
+    nonisolated static let productionKey = "productionKubeContexts"
+
+    @Published private(set) var config: KubeConfig?
+    @Published private(set) var productionContexts: Set<String>
+    @Published private(set) var isSwitching = false
+    @Published var actionMessage: String?
+
+    /// KUBECONFIG reported by the shell hook. Nil means the default path.
+    var kubeconfigEnv: String? {
+        didSet {
+            if kubeconfigEnv != oldValue {
+                stamps = [:]
+                reloadIfChanged()
+            }
+        }
+    }
+
+    var current: KubeContext? { config?.currentContext }
+
+    var isProduction: Bool {
+        KubeProduction.isProduction(current?.name, marked: productionContexts)
+    }
+
+    var paths: [String] { KubeConfig.paths(kubeconfigEnv: kubeconfigEnv) }
+
+    private let defaults: UserDefaults
+    private var stamps: [String: Date] = [:]
+    private var task: Task<Void, Never>?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        productionContexts = Set(defaults.stringArray(forKey: KubeStore.productionKey) ?? [])
+    }
+
+    func start() {
+        task?.cancel()
+        task = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.reloadIfChanged()
+                let interval = Power.isOnBattery ? KubeStore.batteryCheckInterval : KubeStore.checkInterval
+                try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
+            }
+        }
+    }
+
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    func isProduction(_ name: String) -> Bool {
+        productionContexts.contains(name)
+    }
+
+    func setProduction(_ name: String, _ on: Bool) {
+        if on { productionContexts.insert(name) } else { productionContexts.remove(name) }
+        defaults.set(productionContexts.sorted(), forKey: KubeStore.productionKey)
+    }
+
+    /// Runs `kubectl config use-context`, so kubectl's own rules decide which file changes.
+    func switchTo(_ name: String) {
+        guard let kubectl = KubeStore.kubectlPath() else {
+            actionMessage = "kubectl was not found in /opt/homebrew/bin, /usr/local/bin or ~/.rd/bin."
+            return
+        }
+        guard !isSwitching else { return }
+        isSwitching = true
+        actionMessage = nil
+        var environment = ProcessInfo.processInfo.environment
+        environment["KUBECONFIG"] = paths.joined(separator: ":")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: kubectl)
+        process.arguments = ["config", "use-context", name]
+        process.environment = environment
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        let errors = Pipe()
+        process.standardError = errors
+        process.terminationHandler = { [weak self] finished in
+            let message = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let status = finished.terminationStatus
+            Task { @MainActor in
+                guard let self else { return }
+                self.isSwitching = false
+                if status != 0 {
+                    self.actionMessage = message.isEmpty ? "kubectl exited with status \(status)" : message
+                }
+                self.stamps = [:]
+                self.reloadIfChanged()
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            isSwitching = false
+            actionMessage = "Could not run kubectl: \(error.localizedDescription)"
+        }
+    }
+
+    private func reloadIfChanged() {
+        let paths = self.paths
+        var next: [String: Date] = [:]
+        for path in paths {
+            if let date = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date {
+                next[path] = date
+            }
+        }
+        guard next != stamps || (config == nil && !next.isEmpty) else { return }
+        stamps = next
+        let loaded = KubeConfig.load(paths: paths)
+        if loaded != config { config = loaded }
+    }
+
+    nonisolated static func kubectlPath() -> String? {
+        let home = NSHomeDirectory()
+        let candidates = ["/opt/homebrew/bin/kubectl", "/usr/local/bin/kubectl", "\(home)/.rd/bin/kubectl", "/usr/bin/kubectl", "\(home)/.local/bin/kubectl"]
+        return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
+    }
+}
