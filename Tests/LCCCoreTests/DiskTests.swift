@@ -67,6 +67,9 @@ final class DiskWatchTests: XCTestCase {
         XCTAssertEqual(DiskSpace(total: 100, available: 99).percentLabel, "99%")
         XCTAssertEqual(DiskSpace(total: 1000, available: 99).percentLabel, "9%", "9.9% reads 9%, never 10% while under 10%")
         XCTAssertEqual(DiskSpace.formatBytes(18_400_000_000), "18.4 GB")
+        XCTAssertEqual(DiskSpace.formatBytes(51_070_000_000), "51.1 GB", "one decimal, not 51.07")
+        XCTAssertEqual(DiskSpace.formatBytes(494_384_795_648), "494 GB")
+        XCTAssertEqual(DiskSpace.formatBytes(2_000_000_000_000), "2.0 TB")
         XCTAssertEqual(DiskSpace.formatBytes(940_000_000), "940 MB")
         XCTAssertEqual(DiskSpace(total: 0, available: 0).freeFraction, 1)
     }

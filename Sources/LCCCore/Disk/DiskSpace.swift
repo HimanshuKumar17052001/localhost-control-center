@@ -24,12 +24,13 @@ public struct DiskSpace: Equatable, Sendable {
     /// "12 GB" in Finder's decimal units.
     public var availableLabel: String { DiskSpace.formatBytes(available) }
 
-    /// Finder's units: decimal, "18.4 GB", "940 MB".
+    /// Finder's decimal units with at most one decimal: "18.4 GB", "940 MB", "120 GB".
     public static func formatBytes(_ bytes: Int64) -> String {
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowedUnits = [.useMB, .useGB, .useTB]
-        return formatter.string(fromByteCount: max(bytes, 0))
+        let value = Double(max(bytes, 0))
+        if value >= 1e12 { return String(format: "%.1f TB", value / 1e12) }
+        if value >= 1e11 { return String(format: "%.0f GB", value / 1e9) }
+        if value >= 1e9 { return String(format: "%.1f GB", value / 1e9) }
+        return String(format: "%.0f MB", value / 1e6)
     }
 
     /// Reads the volume that holds `path` (the home folder). Nil when macOS does not
