@@ -3,12 +3,30 @@ import Combine
 import LCCCore
 
 /// Queue of toasts. Shows one at a time and optionally plays a sound. A toast
-/// stays 4 seconds (8 for failures); the time stops while the pointer is on it.
+/// stays 4 seconds (8 for failures, 10 for a failure with a button); the time stops
+/// while the pointer is on it.
 @MainActor
 final class AlertCenter: ObservableObject {
+    /// What the current toast's button is doing.
+    enum ActionPhase: Equatable {
+        case idle
+        /// Pressed: the button shows progress and the toast waits for the result.
+        case working
+        /// The result replaces the toast's text in place, at the same size.
+        case done(FlashAlert)
+    }
+
     nonisolated static let playSoundsKey = "playSounds"
     static let successDuration: TimeInterval = 4
     static let failureDuration: TimeInterval = 8
+    /// A button needs time to reach.
+    static let actionFailureDuration: TimeInterval = 10
+    /// The line that replaces a toast after its button was pressed.
+    static let resultDuration: TimeInterval = 4
+    /// Time left when the pointer leaves a toast, at least: enough to read the rest,
+    /// and for a toast with a button, enough to come back to it.
+    static let minimumResume: TimeInterval = 0.5
+    static let minimumResumeWithAction: TimeInterval = 2
     /// Pause between two toasts so the change is visible.
     static let gapBetweenAlerts: TimeInterval = 0.45
     /// Older queued alerts are dropped beyond this many.
@@ -18,6 +36,7 @@ final class AlertCenter: ObservableObject {
     /// The last toast shown, kept while it animates away.
     @Published private(set) var lastShown: FlashAlert?
     @Published private(set) var isPaused = false
+    @Published private(set) var actionPhase: ActionPhase = .idle
     @Published var playSounds: Bool {
         didSet { defaults.set(playSounds, forKey: AlertCenter.playSoundsKey) }
     }
@@ -45,7 +64,8 @@ final class AlertCenter: ObservableObject {
     }
 
     static func duration(for alert: FlashAlert) -> TimeInterval {
-        alert.severity == .error ? failureDuration : successDuration
+        guard alert.severity == .error else { return successDuration }
+        return alert.action == nil ? failureDuration : actionFailureDuration
     }
 
     func post(_ alert: FlashAlert) {
@@ -65,18 +85,53 @@ final class AlertCenter: ObservableObject {
 
     /// The pointer is on the toast: stop its clock.
     func pause() {
-        guard current != nil, !isPaused else { return }
+        guard let alert = current, !isPaused else { return }
         isPaused = true
-        remaining = max(remaining - Date().timeIntervalSince(shownAt), 0.5)
+        if actionPhase != .working {
+            let floor = alert.action != nil && actionPhase == .idle ? AlertCenter.minimumResumeWithAction : AlertCenter.minimumResume
+            remaining = max(remaining - Date().timeIntervalSince(shownAt), floor)
+        }
         timer?.cancel()
         timer = nil
     }
 
-    /// The pointer left the toast: run out the time that was left.
+    /// The pointer left the toast: run out the time that was left. A toast whose
+    /// button is still working waits for the result instead.
     func resume() {
         guard current != nil, isPaused else { return }
         isPaused = false
+        guard actionPhase != .working else { return }
         startClock(remaining)
+    }
+
+    /// The current toast's button was pressed: hold the toast until `finishAction`.
+    /// False when the toast is gone or its button already ran.
+    func beginAction(on alert: FlashAlert) -> Bool {
+        guard current?.id == alert.id, actionPhase == .idle else { return false }
+        actionPhase = .working
+        timer?.cancel()
+        timer = nil
+        return true
+    }
+
+    /// Shows what the button did in place of the toast for 4 seconds. If the toast was
+    /// dismissed meanwhile (the panel was opened), the result is queued as a toast.
+    func finishAction(on alert: FlashAlert, result: FlashAlert) {
+        guard current?.id == alert.id, actionPhase == .working else {
+            post(result)
+            return
+        }
+        actionPhase = .done(result)
+        if playSounds {
+            NSSound(named: NSSound.Name(result.soundName))?.play()
+        }
+        AlertCenter.announce([result.title, result.subtitle].compactMap { $0 }.joined(separator: ". "))
+        if isPaused {
+            remaining = AlertCenter.resultDuration
+            shownAt = Date()
+        } else {
+            startClock(AlertCenter.resultDuration)
+        }
     }
 
     /// Hides the current toast and moves on to the next one. `acknowledge` (the user
@@ -102,11 +157,17 @@ final class AlertCenter: ObservableObject {
         guard current == nil, !queue.isEmpty else { return }
         let alert = queue.removeFirst()
         lastShown = alert
+        actionPhase = .idle
         current = alert
         isPaused = false
         if playSounds {
             NSSound(named: NSSound.Name(alert.soundName))?.play()
         }
+        // VoiceOver reads the toast as it appears ("Failed. Port 3000 is in use. ..."),
+        // with the same text the toast shows.
+        let text = alert.toastText(toastDetails)
+        let lead = alert.severity == .error ? "Failed" : "Done"
+        AlertCenter.announce(([lead, text.title, text.subtitle] as [String?]).compactMap { $0 }.joined(separator: ". "))
         startClock(AlertCenter.duration(for: alert))
     }
 
@@ -129,6 +190,14 @@ final class AlertCenter: ObservableObject {
             guard !Task.isCancelled else { return }
             self?.showNext()
         }
+    }
+
+    private static func announce(_ text: String) {
+        guard let app = NSApp else { return }
+        NSAccessibility.post(
+            element: app, notification: .announcementRequested,
+            userInfo: [.announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue]
+        )
     }
 
     /// A plain `Task.sleep` lets the system fire up to 10% late (0.4s on a 4s toast);

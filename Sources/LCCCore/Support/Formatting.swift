@@ -14,6 +14,21 @@ public enum Formatting {
         return "\(total / 3600)h " + pad((total % 3600) / 60) + "m"
     }
 
+    /// How long something has been running, in its largest whole unit: "40 s", "5 min",
+    /// "3 hours", "1 day", "2 days".
+    public static func formatAge(_ seconds: TimeInterval) -> String {
+        guard seconds.isFinite, seconds > 0 else { return "0 s" }
+        let total = Int(seconds)
+        if total < 60 { return "\(total) s" }
+        if total < 3600 { return "\(total / 60) min" }
+        if total < 86_400 {
+            let hours = total / 3600
+            return hours == 1 ? "1 hour" : "\(hours) hours"
+        }
+        let days = total / 86_400
+        return days == 1 ? "1 day" : "\(days) days"
+    }
+
     /// Binary units: "45.3 MiB", "512 MiB", "1.5 GiB".
     public static func formatBytes(_ bytes: UInt64) -> String {
         let mib = 1024.0 * 1024.0

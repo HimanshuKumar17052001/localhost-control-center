@@ -18,6 +18,11 @@ struct PortsSection: View {
             default: return false
             }
         }
+
+        var isAirPlay: Bool {
+            if case .systemService(let label, _) = action { return label == "AirPlay Receiver" }
+            return false
+        }
     }
 
     var body: some View {
@@ -72,9 +77,15 @@ struct PortsSection: View {
                         symbol: "gearshape",
                         title: "System · \(system.count) \(system.count == 1 ? "port" : "ports")",
                         detail: systemSummary(system),
-                        help: "macOS services. launchd starts them again if they are killed."
+                        help: "macOS services. launchd starts them again if they are killed.",
+                        reveal: ports.revealSystemGroup
                     ) {
-                        ForEach(system) { entry in row(entry) }
+                        // AirPlay Receiver's ports are one row with the way to free them.
+                        let airPlay = Array(Set(system.filter(\.isAirPlay).map(\.port.port))).sorted()
+                        if !airPlay.isEmpty {
+                            AirPlayRow(ports: airPlay) { SystemSettings.openAirPlayReceiver() }
+                        }
+                        ForEach(system.filter { !$0.isAirPlay }) { entry in row(entry) }
                     }
                 }
                 let freed = ports.recentlyFreed
@@ -128,6 +139,8 @@ private struct Group_<Children: View>: View {
     let detail: String
     let help: String
     var badge: String? = nil
+    /// A change opens the group (a toast that points into it was clicked).
+    var reveal: Int = 0
     @ViewBuilder var children: Children
     @State private var isOpen = false
     @State private var isHovered = false
@@ -163,6 +176,41 @@ private struct Group_<Children: View>: View {
                 children
             }
         }
+        .onChange(of: reveal) { _ in isOpen = true }
+    }
+}
+
+/// AirPlay Receiver's ports (5000, 7000) in one row: macOS holds them, not your app,
+/// and System Settings is where they are freed.
+private struct AirPlayRow: View {
+    let ports: [UInt16]
+    let onOpenSettings: () -> Void
+    @State private var isHovered = false
+
+    private var portsText: String {
+        let numbers = ports.map { String($0) }
+        let list = numbers.count > 1 ? "\(numbers.dropLast().joined(separator: ", ")) and \(numbers.last ?? "")" : numbers.first ?? ""
+        return "\(numbers.count > 1 ? "Ports" : "Port") \(list), used by macOS, not your app"
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RowIcon(symbol: "airplayvideo")
+            RowText {
+                Text("AirPlay Receiver").font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
+            } detail: {
+                Text(portsText).truncationMode(.tail)
+            }
+            .padding(.leading, 8)
+            Spacer(minLength: 4)
+            RowAction(
+                symbol: "gearshape", label: "Open Settings", tint: NotchStyle.info,
+                help: "Turn off AirPlay Receiver in System Settings > General > AirDrop & Handoff to free the port",
+                rowHovered: isHovered, action: onOpenSettings
+            )
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
     }
 }
 

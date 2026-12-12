@@ -27,9 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         commands.onEvent = { [weak self] event in
             // A Ctrl-C'd tunnel went away on purpose.
             if event.wasInterrupted { self?.ports.noteInterrupted(command: event.command) }
-            // Commands stopped with Ctrl-C are listed but do not flash.
-            guard let alert = FlashAlertFactory.alert(for: event) else { return }
-            self?.alertCenter.post(alert)
+            self?.commandFinished(event)
         }
         ports.onTunnelStopped = { [weak self] tunnel in
             self?.alertCenter.post(FlashAlertFactory.alert(forStoppedTunnel: tunnel))
@@ -69,8 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws)
         } toast: {
             ToastHost(alerts: self.alertCenter) { [unowned self] alert in
+                // The AirPlay card opens the panel with the System group open.
+                if alert.action?.kind == .openAirPlaySettings { self.ports.revealSystemGroup += 1 }
                 self.state.expand(tab: alert.targetTab)
                 self.alertCenter.dismissCurrent(acknowledge: true)
+            } onAction: { [unowned self] alert, action in
+                self.perform(action, from: alert)
             }
         } panel: { onHeight in
             PanelView(
@@ -104,6 +106,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         center.addObserver(forName: Notification.Name("dev.localhostcontrolcenter.app.closePanel"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.state.collapse() }
+        }
+    }
+
+    // MARK: - Commands and port clashes
+
+    /// A failure whose port is held by another process becomes a "Port 3000 is in use"
+    /// toast with a Stop button instead of the plain failure toast. A quick failure,
+    /// which the hook sends only because it may be a port clash, stays quiet (and
+    /// unlisted) when it is not one.
+    private func commandFinished(_ event: CommandEvent) {
+        // Commands stopped with Ctrl-C are listed but do not flash.
+        guard !event.succeeded, !event.wasInterrupted else {
+            if !event.quick, let alert = FlashAlertFactory.alert(for: event) { alertCenter.post(alert) }
+            return
+        }
+        let containers = self.containers.containers
+        Task { [weak self] in
+            guard let self else { return }
+            if let clash = await self.ports.findClash(for: event, containers: containers) {
+                if event.quick { self.commands.record(event) }
+                self.alertCenter.post(FlashAlertFactory.alert(forPortClash: clash, event: event))
+            } else if !event.quick, let alert = FlashAlertFactory.alert(for: event) {
+                self.alertCenter.post(alert)
+            }
+        }
+    }
+
+    /// A toast's button. The toast shows progress, then the result in place.
+    private func perform(_ action: FlashAction, from alert: FlashAlert) {
+        guard alertCenter.beginAction(on: alert) else { return }
+        let finish = { [weak self] (succeeded: Bool, message: String?) in
+            self?.alertCenter.finishAction(
+                on: alert, result: FlashAlertFactory.alert(forActionResult: action, succeeded: succeeded, message: message)
+            )
+        }
+        switch action.kind {
+        case .stopProcess(let pid, let startedAt, let port, _):
+            Task { [weak self] in
+                guard let self else { return }
+                switch await self.ports.stopHolder(pid: pid, startedAt: startedAt, port: port) {
+                case .stopped(let other):
+                    finish(true, other.map { "\($0) also holds port \(port)." })
+                case .stillRunning:
+                    finish(false, nil)
+                case .changed:
+                    finish(false, "It no longer holds port \(port).")
+                case .failed(let reason):
+                    finish(false, reason)
+                }
+            }
+        case .stopContainer(let id, _, _):
+            containers.stopContainer(id: id) { reason in finish(reason == nil, reason) }
+        case .openAirPlaySettings:
+            let opened = SystemSettings.openAirPlayReceiver()
+            finish(opened, opened ? nil : "System Settings did not open.")
         }
     }
 

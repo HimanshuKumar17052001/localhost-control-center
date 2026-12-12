@@ -17,6 +17,11 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     public var termProgram: String?
     public var shellPID: Int?
     public var finishedAt: Date
+    /// The hook sent this failure although it ran shorter than the failure threshold,
+    /// because it may be a port clash (it names a port or starts a dev server). The app
+    /// shows it only if that port is really held; otherwise it stays quiet, like any
+    /// quick failure.
+    public var quick: Bool
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -27,6 +32,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         case termProgram = "term_program"
         case shellPID = "shell_pid"
         case finishedAt = "finished_at"
+        case quick
     }
 
     public init(
@@ -37,7 +43,8 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         cwd: String? = nil,
         termProgram: String? = nil,
         shellPID: Int? = nil,
-        finishedAt: Date = Date()
+        finishedAt: Date = Date(),
+        quick: Bool = false
     ) {
         self.id = UUID()
         self.type = type
@@ -48,6 +55,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         self.termProgram = termProgram
         self.shellPID = shellPID
         self.finishedAt = finishedAt
+        self.quick = quick
     }
 
     public init(from decoder: Decoder) throws {
@@ -65,6 +73,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         } else {
             finishedAt = Date()
         }
+        quick = (try? container.decodeIfPresent(Bool.self, forKey: .quick)) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -77,6 +86,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         try container.encodeIfPresent(termProgram, forKey: .termProgram)
         try container.encodeIfPresent(shellPID, forKey: .shellPID)
         try container.encode(finishedAt.timeIntervalSince1970, forKey: .finishedAt)
+        if quick { try container.encode(true, forKey: .quick) }
     }
 
     public var succeeded: Bool { exitCode == 0 }

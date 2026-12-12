@@ -50,6 +50,61 @@ public struct FlashBrief: Hashable, Sendable {
     }
 }
 
+/// The button a toast offers. Its label names the target ("Stop next-server").
+public struct FlashAction: Hashable, Sendable {
+    public enum Kind: Hashable, Sendable {
+        /// SIGTERM, after checking that `pid` (started at `startedAt`) still holds `port`.
+        case stopProcess(pid: Int32, startedAt: Date?, port: UInt16, name: String)
+        /// `docker stop` on the container that publishes the port.
+        case stopContainer(id: String, name: String, port: UInt16)
+        /// System Settings > General > AirDrop & Handoff, where AirPlay Receiver is turned off.
+        case openAirPlaySettings
+    }
+
+    public var kind: Kind
+    public var label: String
+    public var symbol: String
+    /// For VoiceOver: "Stop next-server, process 4121".
+    public var accessibilityLabel: String
+
+    public init(kind: Kind, label: String, symbol: String, accessibilityLabel: String? = nil) {
+        self.kind = kind
+        self.label = label
+        self.symbol = symbol
+        self.accessibilityLabel = accessibilityLabel ?? label
+    }
+
+    /// True for actions that end something (shown in the failure color).
+    public var isStop: Bool {
+        switch kind {
+        case .stopProcess, .stopContainer: return true
+        case .openAirPlaySettings: return false
+        }
+    }
+}
+
+/// A failed command and the listener that holds the port it wanted.
+public struct PortClash: Hashable, Sendable {
+    public var hint: PortHint
+    public var holder: ListeningPort
+    /// The holder's folder, shown only when toast details are shown.
+    public var holderCwd: String?
+    public var holderStartedAt: Date?
+    /// False when another user owns the holder: no Stop button then.
+    public var holderIsMine: Bool
+    /// What the Ports tab would offer for the holder (Kill, Stop container, a system service).
+    public var holderAction: PortAction
+
+    public init(hint: PortHint, holder: ListeningPort, holderCwd: String?, holderStartedAt: Date?, holderIsMine: Bool, holderAction: PortAction) {
+        self.hint = hint
+        self.holder = holder
+        self.holderCwd = holderCwd
+        self.holderStartedAt = holderStartedAt
+        self.holderIsMine = holderIsMine
+        self.holderAction = holderAction
+    }
+}
+
 /// The text a toast draws for one `ToastDetails` choice.
 public struct ToastText: Hashable, Sendable {
     public var title: String
@@ -66,6 +121,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case command
         case tunnel
         case aws
+        /// A command failed because something else holds its port.
+        case port
     }
 
     public let id: UUID
@@ -88,6 +145,9 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     /// The toast's text when details are hidden; nil when the alert has nothing to hide
     /// (container names, ports and sizes are not hidden).
     public var brief: FlashBrief?
+    /// One button on the toast, for the one obvious fix. It has its own click; the rest
+    /// of the toast still opens the panel.
+    public var action: FlashAction?
 
     public init(
         kind: Kind,
@@ -99,7 +159,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         targetTab: PanelTab,
         createdAt: Date = Date(),
         containerIDs: [String] = [],
-        brief: FlashBrief? = nil
+        brief: FlashBrief? = nil,
+        action: FlashAction? = nil
     ) {
         self.id = UUID()
         self.containerIDs = containerIDs
@@ -112,6 +173,7 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         self.targetTab = targetTab
         self.createdAt = createdAt
         self.brief = brief
+        self.action = action
     }
 
     /// What the toast draws: the brief text when details are hidden, everything otherwise.
@@ -134,6 +196,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case (.tunnel, _): return "point.3.connected.trianglepath.dotted"
         case (.aws, .error): return "key.slash"
         case (.aws, _): return "key.fill"
+        case (.port, .error): return "xmark.octagon.fill"
+        case (.port, _): return "checkmark.circle.fill"
         }
     }
 
@@ -144,6 +208,7 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case .container: return "shippingbox"
         case .tunnel: return "point.3.connected.trianglepath.dotted"
         case .aws: return "key"
+        case .port: return "network"
         }
     }
 
@@ -264,6 +329,86 @@ public enum FlashAlertFactory {
             return (title, code.map(String.init), reason)
         case .unhealthy:
             return (alert.message, nil, nil)
+        }
+    }
+
+    /// The toast for a command that failed on a busy port: who holds it and the one fix.
+    /// "Port 3000 is in use" / "next-server, running 2 days" / Stop next-server. A port
+    /// from a framework default says "may be". AirPlay Receiver gets Open System
+    /// Settings, never Stop. The folder appears only when toast details are shown.
+    public static func alert(forPortClash clash: PortClash, event: CommandEvent, now: Date = Date(), home: String = NSHomeDirectory()) -> FlashAlert {
+        let port = clash.hint.port
+        let name = Formatting.truncateMiddle(clash.holder.displayName, maxLength: 24)
+        let age = clash.holderStartedAt.map { ", running \(Formatting.formatAge(now.timeIntervalSince($0)))" } ?? ""
+        let folder = clash.holderCwd.flatMap { $0.isEmpty ? nil : " in \(Formatting.shortenPath($0, home: home))" } ?? ""
+        let trailing = "exit \(event.exitCode)"
+
+        func make(_ title: String, _ subtitle: String, brief: String? = nil, action: FlashAction? = nil) -> FlashAlert {
+            FlashAlert(
+                kind: .port, severity: .error, title: title, trailing: trailing, subtitle: subtitle,
+                detail: "\(title). \(subtitle)", targetTab: .ports, createdAt: event.finishedAt,
+                brief: brief.map { FlashBrief(title: title, subtitle: $0) }, action: action
+            )
+        }
+
+        switch clash.holderAction {
+        case .systemService(let label, _) where label == "AirPlay Receiver":
+            return make(
+                "Port \(port) is AirPlay Receiver", "Not your app. Turn it off in System Settings.",
+                action: FlashAction(kind: .openAirPlaySettings, label: "Open System Settings", symbol: "gearshape")
+            )
+        case .systemService:
+            return make("Port \(port) is used by macOS", "\(name), not your app")
+        case .stopContainer(let id, let containerName):
+            let stop = FlashAction(
+                kind: .stopContainer(id: id, name: containerName, port: port),
+                label: "Stop \(Formatting.truncateMiddle(containerName, maxLength: 18))", symbol: "stop.fill",
+                accessibilityLabel: "Stop container \(containerName)"
+            )
+            return make("Port \(port) is in use", "Docker container \(containerName)", action: stop)
+        case .managedByContainerRuntime, .protected:
+            return make("Port \(port) is in use", "\(name), part of the system or the container runtime")
+        case .kill:
+            let title = clash.hint.isNamed ? "Port \(port) is in use" : "Port \(port) may be why this failed"
+            let lead = clash.hint.isNamed ? name : "Held by \(name)"
+            guard clash.holderIsMine else {
+                return make(title, "\(lead)\(folder)\(age). Another user owns it.", brief: "\(lead)\(age). Another user owns it.")
+            }
+            let stop = FlashAction(
+                kind: .stopProcess(pid: clash.holder.pid, startedAt: clash.holderStartedAt, port: port, name: clash.holder.displayName),
+                label: "Stop \(Formatting.truncateMiddle(clash.holder.displayName, maxLength: 18))", symbol: "stop.fill",
+                accessibilityLabel: "Stop \(clash.holder.displayName), process \(clash.holder.pid)"
+            )
+            return make(title, "\(lead)\(folder)\(age)", brief: folder.isEmpty ? nil : "\(lead)\(age)", action: stop)
+        }
+    }
+
+    /// What a toast's button did, shown in place of the toast for a few seconds.
+    public static func alert(forActionResult action: FlashAction, succeeded: Bool, message: String? = nil, now: Date = Date()) -> FlashAlert {
+        switch action.kind {
+        case .stopProcess(_, _, let port, let name), .stopContainer(_, let name, let port):
+            let shown = Formatting.truncateMiddle(name, maxLength: 24)
+            if succeeded {
+                return FlashAlert(
+                    kind: .port, severity: .success, title: "Stopped \(shown)",
+                    subtitle: message ?? "Port \(port) is free. Run your command again.", targetTab: .ports, createdAt: now
+                )
+            }
+            return FlashAlert(
+                kind: .port, severity: .error, title: "Could not stop \(shown)",
+                subtitle: message ?? "It did not exit. Open the panel and use Force kill.", targetTab: .ports, createdAt: now
+            )
+        case .openAirPlaySettings:
+            if !succeeded {
+                return FlashAlert(
+                    kind: .port, severity: .error, title: "Could not open System Settings",
+                    subtitle: message ?? "Open it and turn off AirPlay Receiver under AirDrop & Handoff.", targetTab: .ports, createdAt: now
+                )
+            }
+            return FlashAlert(
+                kind: .port, severity: .info, title: "Opened System Settings",
+                subtitle: "Turn off AirPlay Receiver under AirDrop & Handoff.", targetTab: .ports, createdAt: now
+            )
         }
     }
 

@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// What the Ports tab offers for one listening port.
-public enum PortAction: Equatable, Sendable {
+public enum PortAction: Hashable, Sendable {
     /// An ordinary process: offer Kill, then Force Kill if it ignores SIGTERM.
     case kill
     /// The row is the container runtime's forwarder for a port a container publishes.

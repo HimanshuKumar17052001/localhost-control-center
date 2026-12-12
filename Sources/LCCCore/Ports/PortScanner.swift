@@ -34,11 +34,27 @@ public struct PortScanner: Sendable {
 
     /// Blocking scan. Call from a background thread.
     public func scan() throws -> [ListeningPort] {
+        try scan(arguments: PortScanner.lsofArguments)
+    }
+
+    /// Blocking scan of a few ports only (about 35 ms instead of a full scan).
+    public func scan(ports: [UInt16]) throws -> [ListeningPort] {
+        guard !ports.isEmpty else { return [] }
+        return try scan(arguments: PortScanner.lsofArguments(ports: ports))
+    }
+
+    /// `-iTCP:3000,5173` selects only those ports.
+    public static func lsofArguments(ports: [UInt16]) -> [String] {
+        let list = Array(Set(ports)).sorted().map(String.init).joined(separator: ",")
+        return ["-nP", "-iTCP:\(list)", "-sTCP:LISTEN", "+c", "0", "-FpcLn"]
+    }
+
+    private func scan(arguments: [String]) throws -> [ListeningPort] {
         let result: ProcessRunner.Output
         do {
             result = try ProcessRunner.run(
                 executable: PortScanner.lsofPath,
-                arguments: PortScanner.lsofArguments,
+                arguments: arguments,
                 timeout: timeout
             )
         } catch ProcessRunner.Failure.timedOut {

@@ -41,6 +41,8 @@ final class PortsStore: ObservableObject {
     @Published private(set) var stubbornPIDs: Set<Int32> = []
     /// Result of the last kill, shown as a banner in the Ports section.
     @Published var actionMessage: String?
+    /// Bumped to open the System group (the AirPlay toast was clicked).
+    @Published var revealSystemGroup = 0
 
     /// Ports that do not belong to a tunnel (tunnels have their own rows).
     var plainPorts: [ListeningPort] {
@@ -204,6 +206,78 @@ final class PortsStore: ObservableObject {
         case .failure(let error):
             actionMessage = "\(label): \(error.localizedDescription)"
         }
+    }
+
+    // MARK: - Port taken
+
+    /// How long a Stop from a toast waits for the process to release its port.
+    static let stopWait: TimeInterval = 3
+
+    /// The listener that holds a port the failed command wanted, or nil. Reads the
+    /// command's package.json or Vite config when it needs them and scans only the
+    /// hinted ports (about 35 ms), all off the main actor.
+    func findClash(for event: CommandEvent, containers: [DockerContainer]) async -> PortClash? {
+        let scanner = self.scanner
+        return await Task.detached(priority: .userInitiated) { () -> PortClash? in
+            let folder = event.cwd.flatMap { $0.isEmpty ? nil : $0 }
+            let hints = PortHints.hints(for: event.command) { name in
+                guard let folder else { return nil }
+                return PortsStore.readSmallFile((folder as NSString).appendingPathComponent(name))
+            }
+            guard !hints.isEmpty, let listeners = try? scanner.scan(ports: hints.map(\.port)), !listeners.isEmpty else { return nil }
+            let started = event.finishedAt.addingTimeInterval(-event.durationSeconds)
+            return PortClashFinder.clash(hints: hints, listeners: listeners, containers: containers, commandStartedAt: started)
+        }.value
+    }
+
+    enum StopOutcome: Equatable {
+        /// The process let go of the port. `stillHeldBy` names another listener on it.
+        case stopped(stillHeldBy: String?)
+        /// It still listens after `stopWait`; the panel row now offers Force kill.
+        case stillRunning
+        /// Another process holds the port now, or the pid was reused: nothing was sent.
+        case changed
+        case failed(String)
+    }
+
+    /// Stop from a toast: SIGTERM only if `pid` still holds `port` and started at
+    /// `startedAt`, then up to 3 seconds for the port to be released.
+    func stopHolder(pid: Int32, startedAt: Date?, port: UInt16) async -> StopOutcome {
+        let scanner = self.scanner
+        let scan: @Sendable () async -> [ListeningPort]? = {
+            await Task.detached(priority: .userInitiated) { try? scanner.scan(ports: [port]) }.value
+        }
+        guard let before = await scan() else { return .failed("Could not list the ports.") }
+        guard PortClashFinder.stillHolds(pid: pid, port: port, startedAt: startedAt, listeners: before) else {
+            await refresh()
+            return .changed
+        }
+        switch ProcessControl.terminate(pid: pid) {
+        case .success, .failure(.alreadyGone):
+            break
+        case .failure(let error):
+            return .failed(error.localizedDescription)
+        }
+        let deadline = Date().addingTimeInterval(PortsStore.stopWait)
+        while Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard let now = await scan() else { continue }
+            if !now.contains(where: { $0.pid == pid }) {
+                await refresh()
+                return .stopped(stillHeldBy: now.first?.displayName)
+            }
+        }
+        stubbornPIDs.insert(pid)
+        await refresh()
+        return .stillRunning
+    }
+
+    /// A text file of at most 256 KB (package.json, vite.config.ts), or nil.
+    nonisolated static func readSmallFile(_ path: String) -> String? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
+              let size = attributes[.size] as? NSNumber, size.intValue <= 256 * 1024,
+              let data = FileManager.default.contents(atPath: path) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 
     // MARK: - Private

@@ -85,5 +85,20 @@ final class CommandEventDecoderTests: XCTestCase {
         XCTAssertEqual(decoded.shellPID, 77)
         XCTAssertEqual(decoded.finishedAt, original.finishedAt)
         XCTAssertNotEqual(decoded.id, original.id, "ids are local and not transmitted")
+        XCTAssertFalse(decoded.quick)
+    }
+
+    /// `quick` marks a short failure the hook sent only because it may be a port clash.
+    /// Older hooks never send it; it is written only when true.
+    func testQuickFlag() throws {
+        let line = #"{"type":"command_finished","command":"npm run dev","exit_code":1,"duration":0.4,"finished_at":1750000000,"quick":true}"#
+        XCTAssertEqual(CommandEventDecoder.decode(line: line)?.quick, true)
+        XCTAssertEqual(CommandEventDecoder.decode(line: line.replacingOccurrences(of: #","quick":true"#, with: ""))?.quick, false)
+        XCTAssertEqual(CommandEventDecoder.decode(line: line.replacingOccurrences(of: "true", with: "\"yes\""))?.quick, false)
+
+        let quick = CommandEvent(command: "flask run", exitCode: 1, durationSeconds: 0.3, quick: true)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(quick)) as? [String: Any])
+        XCTAssertEqual(object["quick"] as? Bool, true)
+        XCTAssertEqual(CommandEventDecoder.decode(data: try JSONEncoder().encode(quick))?.quick, true)
     }
 }

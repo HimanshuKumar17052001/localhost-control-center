@@ -209,6 +209,128 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertEqual(FlashAlertFactory.alerts(for: []), [])
     }
 
+    // MARK: - Port taken
+
+    private let clashEvent = CommandEvent(
+        command: "npm run dev -- --port 3000", exitCode: 1, durationSeconds: 0.8, cwd: "/Users/me/shop",
+        finishedAt: Date(timeIntervalSince1970: 1_750_000_000), quick: true
+    )
+
+    private func clash(
+        port: UInt16 = 3000,
+        source: PortHint.Source = .named,
+        holder: ListeningPort? = nil,
+        cwd: String? = "/Users/me/web",
+        runningFor seconds: TimeInterval? = 2 * 86_400 + 600,
+        mine: Bool = true,
+        action: PortAction = .kill
+    ) -> PortClash {
+        PortClash(
+            hint: PortHint(port: port, source: source),
+            holder: holder ?? ListeningPort(pid: 4121, processName: "node", port: port, addresses: ["*"], commandLine: "next-server"),
+            holderCwd: cwd,
+            holderStartedAt: seconds.map { clashEvent.finishedAt.addingTimeInterval(-$0) },
+            holderIsMine: mine,
+            holderAction: action
+        )
+    }
+
+    func testPortTakenNamesTheHolderAndOffersStop() throws {
+        let alert = FlashAlertFactory.alert(forPortClash: clash(), event: clashEvent, now: clashEvent.finishedAt, home: "/Users/me")
+        XCTAssertEqual(alert.kind, .port)
+        XCTAssertEqual(alert.severity, .error)
+        XCTAssertEqual(alert.targetTab, .ports)
+        XCTAssertEqual(alert.trailing, "exit 1")
+        XCTAssertEqual(alert.symbolName, "xmark.octagon.fill")
+
+        let shown = alert.toastText(.show)
+        XCTAssertEqual(shown.title, "Port 3000 is in use")
+        XCTAssertEqual(shown.subtitle, "next-server in ~/web, running 2 days")
+        // Hidden: the folder goes, the process name and its age stay.
+        let hidden = alert.toastText(.hide)
+        XCTAssertEqual(hidden.title, "Port 3000 is in use")
+        XCTAssertEqual(hidden.subtitle, "next-server, running 2 days")
+        XCTAssertNil(hidden.detail)
+        XCTAssertFalse(hidden.title.contains("npm") || hidden.title.contains("shop"))
+
+        let action = try XCTUnwrap(alert.action)
+        XCTAssertEqual(action.label, "Stop next-server")
+        XCTAssertEqual(action.accessibilityLabel, "Stop next-server, process 4121")
+        XCTAssertTrue(action.isStop)
+        XCTAssertEqual(action.kind, .stopProcess(pid: 4121, startedAt: clash().holderStartedAt, port: 3000, name: "next-server"))
+    }
+
+    func testPortTakenByAFrameworkDefaultSaysMayBe() throws {
+        let holder = ListeningPort(pid: 900, processName: "node", port: 5000, addresses: ["*"], commandLine: "node api.js")
+        let alert = FlashAlertFactory.alert(
+            forPortClash: clash(port: 5000, source: .frameworkDefault("Flask"), holder: holder, cwd: nil, runningFor: 3 * 3600 + 10),
+            event: clashEvent, now: clashEvent.finishedAt
+        )
+        XCTAssertEqual(alert.toastText(.hide).title, "Port 5000 may be why this failed")
+        XCTAssertEqual(alert.toastText(.hide).subtitle, "Held by node, running 3 hours")
+        XCTAssertEqual(alert.toastText(.show).subtitle, "Held by node, running 3 hours")
+        XCTAssertEqual(alert.action?.label, "Stop node")
+    }
+
+    func testPortTakenByAnotherUserHasNoButton() {
+        let alert = FlashAlertFactory.alert(forPortClash: clash(cwd: nil, mine: false), event: clashEvent, now: clashEvent.finishedAt)
+        XCTAssertEqual(alert.toastText(.show).subtitle, "next-server, running 2 days. Another user owns it.")
+        XCTAssertNil(alert.action)
+    }
+
+    func testAirPlayReceiverIsExplainedWithoutStop() throws {
+        let controlCenter = ListeningPort(pid: 647, processName: "ControlCenter", port: 5000, addresses: ["*"])
+        let alert = FlashAlertFactory.alert(
+            forPortClash: clash(port: 5000, source: .frameworkDefault("Flask"), holder: controlCenter,
+                                action: PortContainerMatcher.systemServiceAction(processName: "ControlCenter", port: 5000)),
+            event: clashEvent, now: clashEvent.finishedAt
+        )
+        XCTAssertEqual(alert.toastText(.hide).title, "Port 5000 is AirPlay Receiver")
+        XCTAssertEqual(alert.toastText(.hide).subtitle, "Not your app. Turn it off in System Settings.")
+        let action = try XCTUnwrap(alert.action)
+        XCTAssertEqual(action.kind, .openAirPlaySettings)
+        XCTAssertEqual(action.label, "Open System Settings")
+        XCTAssertFalse(action.isStop)
+    }
+
+    func testPortTakenByAContainerOrTheSystem() throws {
+        let forwarder = ListeningPort(pid: 700, processName: "com.docker.backend", port: 5432, addresses: ["*"])
+        let container = FlashAlertFactory.alert(
+            forPortClash: clash(port: 5432, holder: forwarder, action: .stopContainer(id: "abc", name: "db")),
+            event: clashEvent, now: clashEvent.finishedAt
+        )
+        XCTAssertEqual(container.toastText(.hide).title, "Port 5432 is in use")
+        XCTAssertEqual(container.toastText(.hide).subtitle, "Docker container db")
+        XCTAssertEqual(container.action?.kind, .stopContainer(id: "abc", name: "db", port: 5432))
+        XCTAssertEqual(container.action?.label, "Stop db")
+
+        let system = FlashAlertFactory.alert(
+            forPortClash: clash(port: 7000, holder: ListeningPort(pid: 300, processName: "rapportd", port: 7000, addresses: ["*"]),
+                                action: .systemService(label: "System", hint: "")),
+            event: clashEvent, now: clashEvent.finishedAt
+        )
+        XCTAssertEqual(system.toastText(.hide).title, "Port 7000 is used by macOS")
+        XCTAssertNil(system.action)
+    }
+
+    func testButtonResults() {
+        let stop = FlashAction(kind: .stopProcess(pid: 4121, startedAt: nil, port: 3000, name: "next-server"), label: "Stop next-server", symbol: "stop.fill")
+        let stopped = FlashAlertFactory.alert(forActionResult: stop, succeeded: true)
+        XCTAssertEqual(stopped.title, "Stopped next-server")
+        XCTAssertEqual(stopped.subtitle, "Port 3000 is free. Run your command again.")
+        XCTAssertEqual(stopped.severity, .success)
+        XCTAssertNil(stopped.action)
+
+        let failed = FlashAlertFactory.alert(forActionResult: stop, succeeded: false)
+        XCTAssertEqual(failed.title, "Could not stop next-server")
+        XCTAssertEqual(failed.subtitle, "It did not exit. Open the panel and use Force kill.")
+        XCTAssertEqual(failed.severity, .error)
+
+        let settings = FlashAction(kind: .openAirPlaySettings, label: "Open System Settings", symbol: "gearshape")
+        XCTAssertEqual(FlashAlertFactory.alert(forActionResult: settings, succeeded: true).title, "Opened System Settings")
+        XCTAssertEqual(FlashAlertFactory.alert(forActionResult: settings, succeeded: false).title, "Could not open System Settings")
+    }
+
     func testPanelTabTitles() {
         XCTAssertEqual(PanelTab.allCases.map(\.title), ["Context", "Ports", "Containers", "Commands"])
     }
@@ -232,6 +354,18 @@ final class FormattingRowTests: XCTestCase {
         XCTAssertEqual(Formatting.formatMemory(used: 47_500_000, limit: nil), "45.3 MiB")
         XCTAssertEqual(Formatting.formatMemory(used: 47_500_000, limit: 0), "45.3 MiB")
         XCTAssertEqual(Formatting.formatMemory(used: 47_500_000, limit: 1536 * mib), "45.3 MiB / 1.5 GiB")
+    }
+
+    func testFormatAge() {
+        XCTAssertEqual(Formatting.formatAge(0), "0 s")
+        XCTAssertEqual(Formatting.formatAge(-5), "0 s")
+        XCTAssertEqual(Formatting.formatAge(.nan), "0 s")
+        XCTAssertEqual(Formatting.formatAge(40.7), "40 s")
+        XCTAssertEqual(Formatting.formatAge(5 * 60 + 59), "5 min")
+        XCTAssertEqual(Formatting.formatAge(3600), "1 hour")
+        XCTAssertEqual(Formatting.formatAge(3 * 3600 + 1800), "3 hours")
+        XCTAssertEqual(Formatting.formatAge(86_400), "1 day")
+        XCTAssertEqual(Formatting.formatAge(2 * 86_400 + 600), "2 days")
     }
 
     func testFormatRelativeTime() {

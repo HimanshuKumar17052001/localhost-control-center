@@ -124,7 +124,37 @@ public struct PortBook: Codable, Equatable, Sendable {
     }
 }
 
+/// Who started a process and when (proc_pidinfo PROC_PIDTBSDINFO, no subprocess).
+public struct ProcessBSDInfo: Hashable, Sendable {
+    public var ppid: Int32
+    public var uid: uid_t
+    public var startedAt: Date
+    /// False when the process has no controlling terminal (its terminal closed, or it
+    /// was started by launchd or a detached agent).
+    public var hasTerminal: Bool
+
+    public init(ppid: Int32, uid: uid_t, startedAt: Date, hasTerminal: Bool) {
+        self.ppid = ppid
+        self.uid = uid
+        self.startedAt = startedAt
+        self.hasTerminal = hasTerminal
+    }
+}
+
 public enum ProcessInfoReader {
+    /// Parent, owner, start time and terminal of a process. Nil when it is gone or
+    /// belongs to another user.
+    public static func bsdInfo(of pid: Int32) -> ProcessBSDInfo? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
+        // e_tdev is the controlling terminal's device, NODEV (all bits set) when there is none.
+        let hasTerminal = info.e_tdev != UInt32.max && info.e_tdev != 0
+        return ProcessBSDInfo(ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: started, hasTerminal: hasTerminal)
+    }
+
     /// Current working directory of a process via proc_pidinfo (no subprocess).
     /// Nil when the process is gone or belongs to another user.
     public static func cwd(of pid: Int32) -> String? {

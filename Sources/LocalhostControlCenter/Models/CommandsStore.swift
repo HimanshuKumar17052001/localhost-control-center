@@ -89,15 +89,22 @@ final class CommandsStore: ObservableObject {
         }
     }
 
+    /// Lists a command. A quick failure (sent only because it may be a port clash) is
+    /// listed by the app once the clash is confirmed, like any reported command.
+    func record(_ event: CommandEvent) {
+        guard !records.contains(where: { $0.id == event.id }) else { return }
+        records.insert(CommandRecord(event: event), at: 0)
+        if records.count > CommandsStore.maxEvents {
+            records.removeLast(records.count - CommandsStore.maxEvents)
+        }
+    }
+
     private func receive(_ event: CommandEvent) {
         if !hookWorks {
             hookWorks = true
             UserDefaults.standard.set(true, forKey: CommandsStore.hookWorksKey)
         }
-        records.insert(CommandRecord(event: event), at: 0)
-        if records.count > CommandsStore.maxEvents {
-            records.removeLast(records.count - CommandsStore.maxEvents)
-        }
+        if !event.quick { record(event) }
         onEvent?(event)
     }
 

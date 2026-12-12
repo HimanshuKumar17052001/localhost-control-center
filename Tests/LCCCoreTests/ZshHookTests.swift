@@ -293,6 +293,65 @@ final class ZshHookTests: XCTestCase {
         XCTAssertEqual(result.stdout, "env:\ncmd:1\nenv:dev\nenv:\ndone\n", result.stderr)
     }
 
+    /// A port clash usually fails in under a second, below the 2 s failure threshold.
+    /// Such a quick failure is sent (marked quick) only when the command names a port
+    /// or starts a dev server; a typo or a quick `make` failure still never is.
+    func testQuickFailuresAreSentOnlyWhenTheyMayBeAPortClash() throws {
+        let systemSockets = ["/var/run/mDNSResponder", "/var/run/syslog", "/private/var/run/mDNSResponder"]
+        guard let anySocket = systemSockets.first(where: DockerSocketLocator.isUnixSocket) else {
+            throw XCTSkip("No system Unix socket found to satisfy the hook's -S check")
+        }
+        let script = #"""
+        source "$1"
+        _lcc_send() { [[ $1 == *shell_env* ]] && return; print -r -- "sent:${${1#*command\":\"}%%\"*}:${${1#*exit_code\":}%%,*}:${${(M)1%,\"quick\":true\}}:+quick}" }
+        for c in "npm run dev -- --port 3000" "PORT=4000 node server.js" "flask run" "docker run -p 8080:80 nginx" \
+                 "python3 -m http.server 4917" "kubectl port-forward svc/api 8080:80" "yarn dev" "curl localhost:3000" \
+                 "make lint" "gti status" "npm install" "ls -la"; do
+          _lcc_preexec "$c"; (exit 1); _lcc_precmd
+        done
+        _lcc_preexec "npm run dev -- --port 3000"; (exit 130); _lcc_precmd
+        _lcc_preexec "npm run dev -- --port 3000"; true; _lcc_precmd
+        LCC_MIN_FAIL_SECONDS=0
+        _lcc_preexec "make lint"; (exit 2); _lcc_precmd
+        print -r -- done
+        """#
+        let result = try TestSupport.runZsh(
+            script,
+            arguments: [hook],
+            environment: ["LCC_FORCE": "1", "LCC_MIN_SECONDS": "10", "LCC_MIN_FAIL_SECONDS": "5", "LCC_SOCKET": anySocket]
+        )
+        XCTAssertEqual(result.stdout, """
+        sent:npm run dev -- --port 3000:1:quick
+        sent:PORT=4000 node server.js:1:quick
+        sent:flask run:1:quick
+        sent:docker run -p 8080:80 nginx:1:quick
+        sent:python3 -m http.server 4917:1:quick
+        sent:kubectl port-forward svc/api 8080:80:1:quick
+        sent:yarn dev:1:quick
+        sent:curl localhost:3000:1:quick
+        sent:make lint:2:
+        done
+
+        """, result.stderr)
+    }
+
+    func testEventJSONMarksQuickFailures() throws {
+        let quick = try TestSupport.runZsh(
+            #"source "$1"; _lcc_event_json "flask run" 1 0.250 1; print -r -- "$REPLY""#,
+            arguments: [hook],
+            environment: ["LCC_FORCE": "1"]
+        )
+        XCTAssertEqual(try XCTUnwrap(CommandEventDecoder.decode(line: quick.stdout), quick.stdout + quick.stderr).quick, true)
+
+        let normal = try TestSupport.runZsh(
+            #"source "$1"; _lcc_event_json "flask run" 1 3.000; print -r -- "$REPLY""#,
+            arguments: [hook],
+            environment: ["LCC_FORCE": "1"]
+        )
+        XCTAssertFalse(normal.stdout.contains("quick"), normal.stdout)
+        XCTAssertEqual(CommandEventDecoder.decode(line: normal.stdout)?.quick, false)
+    }
+
     func testEnvJSONDecodes() throws {
         let result = try TestSupport.runZsh(
             #"source "$1"; AWS_PROFILE='a"b' KUBECONFIG=/k1:/k2 _lcc_env_json; print -r -- "$REPLY""#,

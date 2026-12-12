@@ -7,7 +7,10 @@
 # Settings (environment or shell variables, may be changed at any time):
 #   LCC_MIN_SECONDS  only report commands that ran at least this long (default 10)
 #   LCC_MIN_FAIL_SECONDS  report failed commands (non-zero exit) that ran at least
-#                    this long (default 2, so quick typos do not flash)
+#                    this long (default 2, so quick typos do not flash). A quicker
+#                    failure is sent too, marked quick, when the command names a port
+#                    or starts a dev server: the app then says which process holds
+#                    that port, and stays quiet if none does.
 #   LCC_SOCKET       path of the app's event socket
 #   LCC_IGNORE       array of command names that are never reported (interactive tools)
 #
@@ -52,16 +55,34 @@ _lcc_json_escape() {
   REPLY=$s
 }
 
-# Builds the event line. Args: command, exit code, duration. Result in $REPLY.
+# Builds the event line. Args: command, exit code, duration, and 1 for a quick failure
+# sent only because it may be a port clash. Result in $REPLY.
 _lcc_event_json() {
   emulate -L zsh
-  local cmd cwd term=null
+  local cmd cwd term=null extra=""
   _lcc_json_escape "$1"; cmd=$REPLY
   _lcc_json_escape "$PWD"; cwd=$REPLY
   if [[ -n ${TERM_PROGRAM:-} ]]; then
     _lcc_json_escape "$TERM_PROGRAM"; term="\"$REPLY\""
   fi
-  REPLY="{\"type\":\"command_finished\",\"command\":\"$cmd\",\"exit_code\":$2,\"duration\":$3,\"cwd\":\"$cwd\",\"term_program\":$term,\"shell_pid\":$$,\"finished_at\":$EPOCHREALTIME}"
+  (( ${4:-0} )) && extra=",\"quick\":true"
+  REPLY="{\"type\":\"command_finished\",\"command\":\"$cmd\",\"exit_code\":$2,\"duration\":$3,\"cwd\":\"$cwd\",\"term_program\":$term,\"shell_pid\":$$,\"finished_at\":$EPOCHREALTIME$extra}"
+}
+
+# True if a quick failure may be a port clash: the command names a port (--port 3000,
+# PORT=3000, -p 8080:80, localhost:8000) or starts a known dev server. The app then
+# checks whether that port is really held and stays quiet otherwise, so a mistyped
+# command still never flashes.
+_lcc_may_hold_port() {
+  emulate -L zsh
+  setopt extendedglob
+  local cmd=$1
+  [[ $cmd == (#i)*(--port|--bind|--listen|port=)* ]] && return 0
+  [[ $cmd == *[[:space:]](-p|-P|-b|-l|--publish)(|[[:space:]]##)[0-9]* ]] && return 0
+  [[ $cmd == *[[:alnum:]]:[0-9](#c2,5)* ]] && return 0
+  [[ $cmd == *(vite|next|nuxt|astro|flask|rails|uvicorn|gunicorn|hugo|jekyll|webpack|http-server|live-server|runserver|http.server|ng\ serve|gatsby|expo|storybook|json-server|artisan\ serve|docker\ run|compose\ up|port-forward)* ]] && return 0
+  [[ $cmd == *(npm|yarn|pnpm|bun)[[:space:]]##(run[[:space:]]##|)(dev|start|serve|preview)* ]] && return 0
+  return 1
 }
 
 # Builds the shell_env line. Result in $REPLY.
@@ -153,10 +174,15 @@ _lcc_precmd() {
     [[ $fail_min == <->(|.<->) ]] || fail_min=2
     (( fail_min < min )) && min=$fail_min
   fi
-  (( duration >= min )) || return $ec
+  local quick=0
+  if (( duration < min )); then
+    # Too short to report, unless it is a failure that may be a port clash.
+    (( ec != 0 && ec != 130 )) && _lcc_may_hold_port "$cmd" || return $ec
+    quick=1
+  fi
   _lcc_is_ignored "$cmd" && return $ec
 
-  _lcc_event_json "$cmd" "$ec" "$duration"
+  _lcc_event_json "$cmd" "$ec" "$duration" "$quick"
   _lcc_send "$REPLY" "$sock"
 
   return $ec

@@ -240,10 +240,14 @@ final class ContainersStore: ObservableObject {
         perform("start", on: container) { client, id in try await client.start(id: id) }
     }
 
-    /// Stops the container with this id (used by the Ports tab).
-    func stopContainer(id: String) {
-        guard let container = containers.first(where: { $0.id == id }) else { return }
-        stop(container)
+    /// Stops the container with this id (used by the Ports tab and the port toast).
+    /// `done` gets nil once it stopped, or what went wrong.
+    func stopContainer(id: String, done: ((String?) -> Void)? = nil) {
+        guard let container = containers.first(where: { $0.id == id }) else {
+            done?("Docker no longer lists it.")
+            return
+        }
+        perform("stop", on: container, done: done) { client, id in try await client.stop(id: id) }
     }
 
     // MARK: - Private
@@ -346,26 +350,38 @@ final class ContainersStore: ObservableObject {
     private func perform(
         _ verb: String,
         on container: DockerContainer,
+        done: ((String?) -> Void)? = nil,
         _ action: @escaping @Sendable (DockerClient, String) async throws -> Void
     ) {
         let id = container.id
         let name = container.displayName
-        guard let client, !busyIDs.contains(id) else { return }
+        guard let client else {
+            done?("Docker is not connected.")
+            return
+        }
+        guard !busyIDs.contains(id) else {
+            done?("It is already being changed.")
+            return
+        }
         suppress(id)
         busyIDs.insert(id)
         actionMessage = nil
         Task { [weak self] in
             var failure: String?
+            var reason: String?
             do {
                 try await action(client, id)
             } catch {
-                failure = "Could not \(verb) \(name): \(ContainersStore.describe(error))"
+                reason = ContainersStore.describe(error)
+                failure = "Could not \(verb) \(name): \(reason ?? "")"
             }
             guard let self else { return }
             self.suppress(id)
             self.busyIDs.remove(id)
-            self.actionMessage = failure
+            // A toast shows its own result; the panel banner is for the panel's buttons.
+            if done == nil { self.actionMessage = failure }
             await self.poll()
+            done?(reason)
         }
     }
 
