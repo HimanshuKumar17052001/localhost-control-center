@@ -234,7 +234,7 @@ final class ZshHookTests: XCTestCase {
         (exit 2)
         _lcc_precmd
         print -r -- "rc=$?"
-        for i in {1..50}; do [[ -s $LCC_TEST_OUT ]] && break; sleep 0.1; done
+        for i in {1..50}; do [[ -s $LCC_TEST_OUT && $(wc -l < $LCC_TEST_OUT) -ge 2 ]] && break; sleep 0.1; done
         """#
         let result = try TestSupport.runZsh(
             script,
@@ -245,9 +245,11 @@ final class ZshHookTests: XCTestCase {
 
         let sent = try String(contentsOfFile: outFile, encoding: .utf8)
         let lines = sent.split(separator: "\n", omittingEmptySubsequences: true)
-        XCTAssertEqual(lines.count, 1, sent)
+        // The first prompt also reports the shell's AWS profile and kubeconfig.
+        XCTAssertEqual(lines.count, 2, sent)
         XCTAssertTrue(sent.hasSuffix("\n"), "each event is newline terminated")
-        let event = try XCTUnwrap(CommandEventDecoder.decode(line: String(lines[0])), sent)
+        XCTAssertEqual(lines.compactMap { ShellEnvEvent.decode(line: String($0)) }.count, 1, sent)
+        let event = try XCTUnwrap(lines.lazy.compactMap { CommandEventDecoder.decode(line: String($0)) }.first, sent)
         XCTAssertEqual(event.command, command)
         XCTAssertEqual(event.exitCode, 2)
     }
@@ -262,5 +264,44 @@ final class ZshHookTests: XCTestCase {
         XCTAssertEqual(event.command, "abcd\re")
         XCTAssertNil(event.termProgram)
         XCTAssertTrue(result.stdout.contains(#""term_program":null"#))
+    }
+
+    /// Failures are reported after LCC_MIN_FAIL_SECONDS, successes and Ctrl-C only after
+    /// LCC_MIN_SECONDS. shell_env is sent on the first prompt and when AWS_PROFILE or
+    /// KUBECONFIG change, not on every prompt.
+    func testFailuresUseTheShortThresholdAndEnvIsSentOnChange() throws {
+        let systemSockets = ["/var/run/mDNSResponder", "/var/run/syslog", "/private/var/run/mDNSResponder"]
+        guard let anySocket = systemSockets.first(where: DockerSocketLocator.isUnixSocket) else {
+            throw XCTSkip("No system Unix socket found to satisfy the hook's -S check")
+        }
+        let script = #"""
+        source "$1"
+        _lcc_send() { [[ $1 == *shell_env* ]] && print -r -- "env:${${1#*aws_profile\":\"}%%\"*}" || print -r -- "cmd:${${1#*exit_code\":}%%,*}" }
+        unset AWS_PROFILE AWS_DEFAULT_PROFILE KUBECONFIG
+        _lcc_preexec "make lint"; (exit 1); _lcc_precmd
+        _lcc_preexec "make ok"; true; _lcc_precmd
+        _lcc_precmd
+        AWS_PROFILE=dev _lcc_precmd
+        _lcc_preexec "kubectl port-forward svc/a 80"; (exit 130); _lcc_precmd
+        print -r -- done
+        """#
+        let result = try TestSupport.runZsh(
+            script,
+            arguments: [hook],
+            environment: ["LCC_FORCE": "1", "LCC_MIN_SECONDS": "10", "LCC_MIN_FAIL_SECONDS": "0", "LCC_SOCKET": anySocket]
+        )
+        XCTAssertEqual(result.stdout, "env:\ncmd:1\nenv:dev\nenv:\ndone\n", result.stderr)
+    }
+
+    func testEnvJSONDecodes() throws {
+        let result = try TestSupport.runZsh(
+            #"source "$1"; AWS_PROFILE='a"b' KUBECONFIG=/k1:/k2 _lcc_env_json; print -r -- "$REPLY""#,
+            arguments: [hook],
+            environment: ["LCC_FORCE": "1"]
+        )
+        let event = try XCTUnwrap(ShellEnvEvent.decode(line: result.stdout), result.stdout + result.stderr)
+        XCTAssertEqual(event.awsProfile, "a\"b")
+        XCTAssertEqual(event.kubeconfig, "/k1:/k2")
+        XCTAssertNotNil(event.shellPID)
     }
 }

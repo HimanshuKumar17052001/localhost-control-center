@@ -1,10 +1,13 @@
-# Localhost Control Center: tell the app when a long-running command finishes.
+# Localhost Control Center: tell the app when a long-running or failed command
+# finishes, and which AWS profile and kubeconfig this shell uses.
 #
 # Add to ~/.zshrc:
 #   [[ -r "$HOME/Library/Application Support/LocalhostControlCenter/lcc.zsh" ]] && source "$HOME/Library/Application Support/LocalhostControlCenter/lcc.zsh"
 #
 # Settings (environment or shell variables, may be changed at any time):
 #   LCC_MIN_SECONDS  only report commands that ran at least this long (default 10)
+#   LCC_MIN_FAIL_SECONDS  report failed commands (non-zero exit) that ran at least
+#                    this long (default 2, so quick typos do not flash)
 #   LCC_SOCKET       path of the app's event socket
 #   LCC_IGNORE       array of command names that are never reported (interactive tools)
 #
@@ -12,7 +15,9 @@
 # convention, handy for command lines with secrets) and jobs suspended with Ctrl-Z.
 #
 # Each report is one JSON line written to the socket from a disowned background
-# subshell, so the prompt never waits for the app. Safe to source repeatedly.
+# subshell, so the prompt never waits for the app. Nothing leaves this machine:
+# the socket is a local Unix socket readable by the current user only.
+# Safe to source repeatedly.
 
 # Interactive shells only. LCC_FORCE=1 skips this check (used by the test suite).
 [[ -o interactive || -n ${LCC_FORCE:-} ]] || return 0
@@ -21,6 +26,7 @@ zmodload zsh/datetime 2>/dev/null || return 0
 zmodload zsh/net/socket 2>/dev/null || return 0
 
 : ${LCC_MIN_SECONDS:=10}
+: ${LCC_MIN_FAIL_SECONDS:=2}
 : ${LCC_SOCKET:="$HOME/Library/Application Support/LocalhostControlCenter/events.sock"}
 if (( ! ${+LCC_IGNORE} )); then
   typeset -ga LCC_IGNORE
@@ -29,6 +35,9 @@ fi
 
 typeset -g _lcc_cmd=${_lcc_cmd-}
 typeset -g _lcc_start=${_lcc_start-}
+# "AWS_PROFILE|KUBECONFIG" last sent from this shell; unset until the first prompt.
+typeset -g _lcc_env_sent=${_lcc_env_sent-}
+typeset -g _lcc_env_known=${_lcc_env_known-0}
 
 # Escapes $1 for use inside a JSON string. Result in $REPLY (no subshell).
 _lcc_json_escape() {
@@ -53,6 +62,35 @@ _lcc_event_json() {
     _lcc_json_escape "$TERM_PROGRAM"; term="\"$REPLY\""
   fi
   REPLY="{\"type\":\"command_finished\",\"command\":\"$cmd\",\"exit_code\":$2,\"duration\":$3,\"cwd\":\"$cwd\",\"term_program\":$term,\"shell_pid\":$$,\"finished_at\":$EPOCHREALTIME}"
+}
+
+# Builds the shell_env line. Result in $REPLY.
+_lcc_env_json() {
+  emulate -L zsh
+  local profile kubeconfig
+  _lcc_json_escape "${AWS_PROFILE:-${AWS_DEFAULT_PROFILE:-}}"; profile=$REPLY
+  _lcc_json_escape "${KUBECONFIG:-}"; kubeconfig=$REPLY
+  REPLY="{\"type\":\"shell_env\",\"aws_profile\":\"$profile\",\"kubeconfig\":\"$kubeconfig\",\"shell_pid\":$$}"
+}
+
+# Writes $1 to the socket $2 from a disowned background subshell.
+_lcc_send() {
+  local line=$1 sock=$2
+  (
+    zsocket "$sock" || exit 0
+    print -r -u $REPLY -- "$line"
+  ) >/dev/null 2>&1 &!
+}
+
+# Sends shell_env when AWS_PROFILE or KUBECONFIG changed since the last send.
+_lcc_report_env() {
+  emulate -L zsh
+  local sock=$1
+  local current="${AWS_PROFILE:-${AWS_DEFAULT_PROFILE:-}}|${KUBECONFIG:-}"
+  (( _lcc_env_known )) && [[ $current == $_lcc_env_sent ]] && return 0
+  _lcc_env_json
+  _lcc_send "$REPLY" "$sock"
+  typeset -g _lcc_env_sent=$current _lcc_env_known=1
 }
 
 # True if the command's first word is in LCC_IGNORE. Skips VAR=value prefixes,
@@ -96,6 +134,11 @@ _lcc_precmd() {
   local cmd=$_lcc_cmd start=$_lcc_start
   _lcc_cmd=""
   _lcc_start=""
+
+  local sock=${LCC_SOCKET:-}
+  [[ -n $sock && -S $sock ]] || return $ec
+  _lcc_report_env "$sock"
+
   [[ -n $cmd && -n $start ]] || return $ec
   # 146 = 128 + SIGTSTP: suspended with Ctrl-Z, the job has not finished.
   (( ec == 146 )) && return $ec
@@ -103,18 +146,18 @@ _lcc_precmd() {
   local -F3 duration=$(( EPOCHREALTIME - start ))
   local min=${LCC_MIN_SECONDS:-10}
   [[ $min == <->(|.<->) ]] || min=10
+  # A failure is a strong signal: report it after a much shorter run. Ctrl-C
+  # (130) is not a failure and keeps the long threshold.
+  if (( ec != 0 && ec != 130 )); then
+    local fail_min=${LCC_MIN_FAIL_SECONDS:-2}
+    [[ $fail_min == <->(|.<->) ]] || fail_min=2
+    (( fail_min < min )) && min=$fail_min
+  fi
   (( duration >= min )) || return $ec
   _lcc_is_ignored "$cmd" && return $ec
 
-  local sock=${LCC_SOCKET:-}
-  [[ -n $sock && -S $sock ]] || return $ec
-
   _lcc_event_json "$cmd" "$ec" "$duration"
-  local line=$REPLY
-  (
-    zsocket "$sock" || exit 0
-    print -r -u $REPLY -- "$line"
-  ) >/dev/null 2>&1 &!
+  _lcc_send "$REPLY" "$sock"
 
   return $ec
 }

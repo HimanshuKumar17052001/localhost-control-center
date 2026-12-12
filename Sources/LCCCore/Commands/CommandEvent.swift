@@ -116,3 +116,42 @@ public enum CommandEventDecoder {
         return event
     }
 }
+
+/// Sent by the hook when a shell's AWS_PROFILE or KUBECONFIG changes (and on its
+/// first prompt), so the app knows which profile and kubeconfig the newest shell uses.
+/// `{"type":"shell_env","aws_profile":"dev","kubeconfig":"/Users/me/.kube/config","shell_pid":4242}`
+public struct ShellEnvEvent: Codable, Hashable, Sendable {
+    public static let type = "shell_env"
+
+    public var type: String
+    /// Empty or missing when the variable is not set.
+    public var awsProfile: String?
+    public var kubeconfig: String?
+    public var shellPID: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case awsProfile = "aws_profile"
+        case kubeconfig
+        case shellPID = "shell_pid"
+    }
+
+    public init(awsProfile: String?, kubeconfig: String?, shellPID: Int? = nil) {
+        self.type = ShellEnvEvent.type
+        self.awsProfile = awsProfile
+        self.kubeconfig = kubeconfig
+        self.shellPID = shellPID
+    }
+
+    public static func decode(line: String) -> ShellEnvEvent? {
+        guard line.utf8.count <= 8 * 1024 else { return nil }
+        let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.contains("\"\(type)\""),
+              var event = try? JSONDecoder().decode(ShellEnvEvent.self, from: Data(trimmed.utf8)),
+              event.type == type else { return nil }
+        if event.awsProfile?.isEmpty == true { event.awsProfile = nil }
+        if event.kubeconfig?.isEmpty == true { event.kubeconfig = nil }
+        if let profile = event.awsProfile, profile.count > 128 { event.awsProfile = String(profile.prefix(128)) }
+        return event
+    }
+}

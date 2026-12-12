@@ -44,6 +44,7 @@ public final class EventSocketServer: @unchecked Sendable {
     public let maxBytesPerConnection: Int
 
     private let handler: (CommandEvent) -> Void
+    private let envHandler: ((ShellEnvEvent) -> Void)?
     private let handlerQueue: DispatchQueue
     private let acceptQueue = DispatchQueue(label: "dev.localhostcontrolcenter.events.accept", qos: .utility)
     private let connectionQueue = DispatchQueue(label: "dev.localhostcontrolcenter.events.connection", qos: .utility, attributes: .concurrent)
@@ -61,11 +62,13 @@ public final class EventSocketServer: @unchecked Sendable {
         socketPath: String = AppPaths.eventSocketPath,
         maxBytesPerConnection: Int = 256 * 1024,
         handlerQueue: DispatchQueue = .main,
+        envHandler: ((ShellEnvEvent) -> Void)? = nil,
         handler: @escaping (CommandEvent) -> Void
     ) {
         self.socketPath = socketPath
         self.maxBytesPerConnection = maxBytesPerConnection
         self.handlerQueue = handlerQueue
+        self.envHandler = envHandler
         self.handler = handler
     }
 
@@ -244,7 +247,12 @@ public final class EventSocketServer: @unchecked Sendable {
     }
 
     private func deliver(_ line: Data) {
-        guard let event = CommandEventDecoder.decode(line: String(decoding: line, as: UTF8.self)) else { return }
+        let text = String(decoding: line, as: UTF8.self)
+        if let envHandler, let env = ShellEnvEvent.decode(line: text) {
+            handlerQueue.async { envHandler(env) }
+            return
+        }
+        guard let event = CommandEventDecoder.decode(line: text) else { return }
         let handler = self.handler
         handlerQueue.async {
             handler(event)
