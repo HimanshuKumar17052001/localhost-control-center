@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write          # create the release and upload its files
+  id-token: write          # sign the build provenance attestation
+  attestations: write
+  artifact-metadata: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches Info.plist
+        run: |
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)"
+          if [[ "v$version" != "$GITHUB_REF_NAME" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Resources/Info.plist"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+
+      - name: Test
+        run: swift test
+
+      - name: Package
+        run: ./scripts/package-release.sh
+
+      - name: Attest build provenance
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            build/release/LocalhostControlCenter-${{ env.VERSION }}.dmg
+            build/release/LocalhostControlCenter-${{ env.VERSION }}.zip
+
+      - name: Write release notes
+        run: |
+          notes=build/release/notes.md
+          awk -v v="$VERSION" '
+            index($0, "## [" v "]") == 1 { on = 1; next }
+            on && (/^## \[/ || /^\[[^]]+\]: /) { exit }
+            on { print }
+          ' CHANGELOG.md > "$notes"
+          cat >> "$notes" <<'EOF'
+          ## Install
+
+          ```sh
+          brew install --cask HimanshuKumar17052001/tap/localhost-control-center
+          ```
+
+          Or download the DMG below, open it and drag the app to Applications. The app is signed ad hoc and not notarized, so macOS asks before the first launch: see [Opening an app that is not notarized](https://github.com/@REPO@/blob/@TAG@/README.md#opening-an-app-that-is-not-notarized).
+
+          To check that a download was built by this workflow from this tag:
+
+          ```sh
+          gh attestation verify LocalhostControlCenter-@VERSION@.dmg --repo @REPO@
+          ```
+          EOF
+          sed -i '' -e "s|@VERSION@|$VERSION|g" -e "s|@REPO@|$GITHUB_REPOSITORY|g" -e "s|@TAG@|$GITHUB_REF_NAME|g" "$notes"
+          cat "$notes"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          files=(
+            "build/release/LocalhostControlCenter-$VERSION.dmg"
+            "build/release/LocalhostControlCenter-$VERSION.zip"
+            build/release/SHA256SUMS
+          )
+          if gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+            gh release edit "$GITHUB_REF_NAME" --notes-file build/release/notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
+              --title "Localhost Control Center $VERSION" \
+              --notes-file build/release/notes.md \
+              --verify-tag
+          fi
