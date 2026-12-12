@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds build/LocalhostControlCenter.app from the SwiftPM release build and
-# ad-hoc signs it.
+# signs it: with the local development identity when scripts/dev-signing.sh has
+# created one (macOS then keeps the app's permissions across rebuilds), ad hoc otherwise.
 #
 #   ./scripts/build-app.sh            build the bundle
 #   ./scripts/build-app.sh --install  also copy it to ~/Applications and launch it
@@ -44,8 +45,16 @@ if [[ -f Resources/AppIcon.icns ]]; then
 fi
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
 
-echo "==> Signing (ad hoc)"
-codesign --force --deep --sign - "$APP_DIR"
+DEV_KEYCHAIN="$HOME/Library/Developer/LocalhostControlCenter/dev-signing.keychain-db"
+DEV_IDENTITY="Localhost Control Center Development"
+if [[ -f "$DEV_KEYCHAIN" ]]; then
+  echo "==> Signing ($DEV_IDENTITY)"
+  security unlock-keychain -p "" "$DEV_KEYCHAIN"
+  codesign --force --deep --keychain "$DEV_KEYCHAIN" --sign "$DEV_IDENTITY" "$APP_DIR"
+else
+  echo "==> Signing (ad hoc; run scripts/dev-signing.sh to keep permissions across rebuilds)"
+  codesign --force --deep --sign - "$APP_DIR"
+fi
 
 echo "Built $(pwd)/$APP_DIR"
 
