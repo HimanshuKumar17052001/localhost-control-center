@@ -6,7 +6,11 @@ import SwiftUI
 /// never mostly empty. The visible part ends at a row edge and a footer says how
 /// many rows are below. The panel reports its height so the window fits it.
 struct PanelView: View {
-    @ObservedObject var state: NotchState
+    /// Not observed: opening and closing the panel must not re-render its content
+    /// (that would commit a new layer tree in the middle of the motion). Scroll
+    /// requests arrive through `onReceive`; only the Commands section follows
+    /// `isExpanded`, for its info button.
+    let state: NotchState
     @ObservedObject var alerts: AlertCenter
     @ObservedObject var ports: PortsStore
     @ObservedObject var containers: ContainersStore
@@ -63,7 +67,7 @@ struct PanelView: View {
                         }
                         PortsSection(ports: ports, containers: containers).id(PanelTab.ports)
                         ContainersSection(containers: containers).id(PanelTab.containers)
-                        CommandsSection(commands: commands, panelOpen: state.isExpanded, revealEnd: {
+                        CommandsSection(commands: commands, state: state, revealEnd: {
                             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.endID, anchor: .bottom) }
                         })
                         .id(PanelTab.commands)
@@ -85,7 +89,7 @@ struct PanelView: View {
                 }
             }
             .padding(.bottom, PanelView.bottomPadding)
-            .onChange(of: state.scrollRequest) { request in
+            .onReceive(state.$scrollRequest.removeDuplicates().dropFirst()) { request in
                 guard let request else { return }
                 withAnimation(.easeOut(duration: 0.22)) { proxy.scrollTo(request.tab, anchor: .top) }
             }

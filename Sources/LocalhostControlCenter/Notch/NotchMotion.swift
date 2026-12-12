@@ -1,128 +1,146 @@
 import AppKit
-import Combine
 import LCCCore
 import QuartzCore
 
-/// Drives the notch outline frame by frame. The collapsed strip, the toast and the
-/// open panel are three targets of one `SilhouetteAnimator`; every display frame
-/// steps the springs and publishes the frame the views draw, and `onFrame` lets
-/// AppKit (the material mask) follow the same frame.
+/// Moves the notch between its targets. Each change samples the springs' whole
+/// motion ahead of time (at the display's frame rate) and hands it to NotchSurface,
+/// which plays it on the render server: nothing on the main thread runs per frame,
+/// so a poll or a SwiftUI update cannot drop a frame of the motion.
+///
+/// Reduce Motion (the system setting, or `defaults write dev.localhostcontrolcenter.app
+/// reduceMotion -bool YES` to try it) replaces the springs with a 150ms cross-fade.
 @MainActor
-final class NotchMotion: ObservableObject {
-    @Published private(set) var frame: SilhouetteFrame
-    /// Called with every new frame, after `frame` is set.
-    var onFrame: ((SilhouetteFrame) -> Void)?
-
+final class NotchMotion {
     private var animator: SilhouetteAnimator
-    private var link: AnyObject?
-    private var timer: Timer?
-    private weak var host: NSView?
+    private let surface: NotchSurface
+    private var playing: SilhouetteTrajectory?
+    private let probe: MotionProbe
+    var reduceMotion: () -> Bool = { false }
 
-    init(resting params: SilhouetteParams) {
+    init(resting params: SilhouetteParams, surface: NotchSurface) {
         animator = SilhouetteAnimator(resting: params)
-        frame = animator.frame
+        self.surface = surface
+        probe = MotionProbe(view: surface.view)
+        surface.show(animator.frame)
     }
 
-    /// The view whose screen paces the display link (macOS 14+).
-    func attach(to view: NSView) {
-        host = view
+    /// A display's frame interval: the fastest it refreshes (60 or 120 frames a second).
+    private var frameInterval: Double {
+        1 / Double(max(surface.view.window?.screen?.maximumFramesPerSecond ?? 60, 60))
     }
 
-    func transition(to params: SilhouetteParams, content: Double, toast: Double, wings: Double, growing: Bool) {
-        animator.transition(to: params, contentOpacity: content, toastOpacity: toast, wingsOpacity: wings, growing: growing, now: CACurrentMediaTime())
-        startTicking()
+    func transition(to params: SilhouetteParams, content: Double, toast: Double, wings: Double, growing: Bool, kind: String) {
+        let now = CACurrentMediaTime()
+        let trajectory: SilhouetteTrajectory
+        if reduceMotion() {
+            let from = onScreen(at: now)
+            animator.reset(to: params, contentOpacity: content, toastOpacity: toast, wingsOpacity: wings)
+            trajectory = .crossfade(from: from, to: animator.frame, start: now, interval: frameInterval)
+        } else {
+            // Nobody stepped the springs while the last motion played: catch up to the
+            // frame on screen, so an interruption continues from where the shape is.
+            animator.catchUp(to: now)
+            animator.transition(to: params, contentOpacity: content, toastOpacity: toast, wingsOpacity: wings, growing: growing, now: now)
+            trajectory = animator.trajectory(from: now, interval: frameInterval)
+        }
+        playing = trajectory
+        surface.play(trajectory)
+        probe.record(trajectory, kind: kind)
     }
 
+    /// Shows a target at once (first show, a display change).
     func jump(to params: SilhouetteParams, content: Double, toast: Double, wings: Double) {
-        stopTicking()
         animator.reset(to: params, contentOpacity: content, toastOpacity: toast, wingsOpacity: wings)
-        publish(animator.frame)
+        playing = nil
+        surface.show(animator.frame)
     }
 
-    var isAnimating: Bool { animator.isAnimating }
+    /// The frame on screen at `now`: from the last motion, playing or finished. The
+    /// animator's own frame lags behind a spring motion (nobody steps it while the
+    /// render server plays it), so it is only used before any motion.
+    private func onScreen(at now: Double) -> SilhouetteFrame {
+        playing?.frame(at: now) ?? animator.frame
+    }
+}
 
-    // MARK: - Ticking
+/// Opt-in frame log for measuring motion: `defaults write dev.localhostcontrolcenter.app
+/// motionLog -bool YES`. While a motion plays, a display link records each display
+/// frame (`timestamp`, `targetTimestamp`, and when the callback ran); when the motion
+/// ends one JSON line is appended to `motion.log` in Application Support. Nothing runs
+/// when the setting is off. The motion itself does not depend on this link: a late
+/// callback here means the main thread was busy, not that a frame of the motion was
+/// dropped.
+@MainActor
+final class MotionProbe: NSObject {
+    private struct Record {
+        var kind: String
+        var start: Double
+        var end: Double
+        var interval: Double
+        var frames: Int
+        var ticks: [(timestamp: Double, target: Double, callback: Double)] = []
+    }
 
-    private func startTicking() {
-        guard link == nil, timer == nil else { return }
-        if #available(macOS 14.0, *), let host {
-            let displayLink = host.displayLink(target: self, selector: #selector(tick(_:)))
+    private weak var view: NSView?
+    private var link: AnyObject?
+    private var current: Record?
+
+    init(view: NSView) {
+        self.view = view
+    }
+
+    func record(_ trajectory: SilhouetteTrajectory, kind: String) {
+        guard UserDefaults.standard.bool(forKey: "motionLog") else { return }
+        if let current { write(current, interrupted: true) }
+        current = Record(kind: kind, start: trajectory.start, end: trajectory.end, interval: trajectory.interval, frames: trajectory.frames.count)
+        startLink()
+    }
+
+    private func startLink() {
+        guard link == nil else { return }
+        if #available(macOS 14.0, *), let view {
+            let displayLink = view.displayLink(target: self, selector: #selector(tick(_:)))
+            displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
             displayLink.add(to: .main, forMode: .common)
             link = displayLink
-        } else {
-            let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.advance(to: CACurrentMediaTime()) }
-            }
-            RunLoop.main.add(timer, forMode: .common)
-            self.timer = timer
         }
-        advance(to: CACurrentMediaTime())
     }
 
-    private func stopTicking() {
+    private func stopLink() {
         if #available(macOS 14.0, *), let displayLink = link as? CADisplayLink {
             displayLink.invalidate()
         }
         link = nil
-        timer?.invalidate()
-        timer = nil
     }
 
     @available(macOS 14.0, *)
     @objc private func tick(_ displayLink: CADisplayLink) {
-        // Draw the state for the moment this frame reaches the screen.
-        advance(to: displayLink.targetTimestamp)
-    }
-
-    private func advance(to time: CFTimeInterval) {
-        publish(animator.step(to: time))
-        if !animator.isAnimating { stopTicking() }
-    }
-
-    private func publish(_ next: SilhouetteFrame) {
-        guard next != frame else { return }
-        frame = next
-        onFrame?(next)
-    }
-}
-
-/// Dark HUD material cut to the notch outline. The mask is redrawn for every
-/// frame of the motion, so the material follows the outline exactly.
-final class SilhouetteMaterialView: NSVisualEffectView {
-    private var drawn: SilhouetteParams?
-
-    init() {
-        super.init(frame: .zero)
-        material = .hudWindow
-        blendingMode = .behindWindow
-        state = .active
-        appearance = NSAppearance(named: .darkAqua)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
-
-    func update(_ params: SilhouetteParams) {
-        guard params != drawn else { return }
-        drawn = params
-        let size = bounds.size
-        guard size.width > 0, size.height > 0 else { return }
-        // Only the body below the menu bar shows material; the strip is drawn black above it.
-        let path = params.path(windowWidth: size.width)
-        maskImage = NSImage(size: size, flipped: true) { _ in
-            guard let context = NSGraphicsContext.current?.cgContext else { return false }
-            context.addPath(path)
-            context.setFillColor(NSColor.black.cgColor)
-            context.fillPath()
-            return true
+        let callback = CACurrentMediaTime()
+        guard var record = current else { stopLink(); return }
+        record.ticks.append((displayLink.timestamp, displayLink.targetTimestamp, callback))
+        current = record
+        // Two frames past the end, so the last frame of the motion is in the log.
+        if displayLink.timestamp > record.end + 2 * record.interval {
+            write(record, interrupted: false)
+            current = nil
+            stopLink()
         }
     }
 
-    override func setFrameSize(_ newSize: NSSize) {
-        super.setFrameSize(newSize)
-        if let drawn {
-            self.drawn = nil
-            update(drawn)
+    private func write(_ record: Record, interrupted: Bool) {
+        let ticks = record.ticks.map { String(format: "[%.6f,%.6f,%.6f]", $0.timestamp, $0.target, $0.callback) }.joined(separator: ",")
+        let line = String(
+            format: "{\"kind\":\"%@\",\"start\":%.6f,\"end\":%.6f,\"interval\":%.6f,\"frames\":%d,\"interrupted\":%@,\"ticks\":[%@]}\n",
+            record.kind, record.start, record.end, record.interval, record.frames, interrupted ? "true" : "false", ticks
+        )
+        let path = (AppPaths.appSupportDirectory as NSString).appendingPathComponent("motion.log")
+        guard let data = line.data(using: .utf8) else { return }
+        if let handle = FileHandle(forWritingAtPath: path) {
+            handle.seekToEndOfFile()
+            handle.write(data)
+            try? handle.close()
+        } else {
+            FileManager.default.createFile(atPath: path, contents: data, attributes: [.posixPermissions: 0o600])
         }
     }
 }

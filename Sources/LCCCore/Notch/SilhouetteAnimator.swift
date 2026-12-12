@@ -45,18 +45,123 @@ public struct SpringValue: Equatable, Sendable {
 }
 
 /// What the notch shows besides its outline: the panel content, the toast and the
-/// wing counters, each with its own opacity.
+/// wing counters, each with its own opacity. `bodyOpacity` fades the outline below
+/// the menu bar (material, tint, shadow, hairline); only Reduce Motion uses it, the
+/// springs keep it at 1. The strip inside the menu bar is always opaque.
 public struct SilhouetteFrame: Equatable, Sendable {
     public var params: SilhouetteParams
     public var contentOpacity: Double
     public var toastOpacity: Double
     public var wingsOpacity: Double
+    public var bodyOpacity: Double
 
-    public init(params: SilhouetteParams, contentOpacity: Double = 0, toastOpacity: Double = 0, wingsOpacity: Double = 1) {
+    public init(
+        params: SilhouetteParams, contentOpacity: Double = 0, toastOpacity: Double = 0,
+        wingsOpacity: Double = 1, bodyOpacity: Double = 1
+    ) {
         self.params = params
         self.contentOpacity = contentOpacity
         self.toastOpacity = toastOpacity
         self.wingsOpacity = wingsOpacity
+        self.bodyOpacity = bodyOpacity
+    }
+}
+
+extension SilhouetteFrame {
+    /// Within a quarter point and half a percent of opacity: no visible difference.
+    func isClose(to other: SilhouetteFrame) -> Bool {
+        let a = params, b = other.params
+        let geometry = [
+            (a.neckWidth, b.neckWidth), (a.bodyWidth, b.bodyWidth), (a.height, b.height),
+            (a.fillet, b.fillet), (a.shoulder, b.shoulder), (a.bottom, b.bottom)
+        ]
+        let opacities = [
+            (contentOpacity, other.contentOpacity), (toastOpacity, other.toastOpacity),
+            (wingsOpacity, other.wingsOpacity), (bodyOpacity, other.bodyOpacity)
+        ]
+        return geometry.allSatisfy { abs($0 - $1) <= 0.25 } && opacities.allSatisfy { abs($0 - $1) <= 0.005 }
+    }
+}
+
+/// A motion sampled ahead of time: `frames[i]` is the frame at `start + i * interval`,
+/// the last one is the resting frame. Core Animation plays it on the render server,
+/// so the main thread does no work while the notch moves.
+public struct SilhouetteTrajectory: Equatable, Sendable {
+    public var start: Double
+    public var interval: Double
+    public var frames: [SilhouetteFrame]
+
+    public init(start: Double, interval: Double, frames: [SilhouetteFrame]) {
+        self.start = start
+        self.interval = interval
+        self.frames = frames
+    }
+
+    /// Show each frame as it is, without blending into the next (the Reduce Motion
+    /// cross-fade switches shapes from one frame to the next).
+    public var isDiscrete = false
+
+    public var duration: Double { Double(max(frames.count - 1, 0)) * interval }
+    public var end: Double { start + duration }
+
+    /// The frame on screen at `time`: the first frame before the start, the last one
+    /// after the end (the shape rests there), nil for an empty trajectory.
+    public func frame(at time: Double) -> SilhouetteFrame? {
+        guard !frames.isEmpty else { return nil }
+        guard interval > 0, time > start else { return frames[0] }
+        let index = Int((time - start) / interval)
+        return frames[min(index, frames.count - 1)]
+    }
+
+    /// Reduce Motion: nothing moves. What disappears fades out on the old shape, then
+    /// the new shape is shown and what appears fades in; each half takes
+    /// `duration / 2`, and a half with nothing to fade is skipped.
+    public static func crossfade(
+        from: SilhouetteFrame, to: SilhouetteFrame, start: Double, interval: Double, duration: Double = 0.15
+    ) -> SilhouetteTrajectory {
+        let fromBody = from.params.hasBody, toBody = to.params.hasBody
+        // The body survives the switch only when both shapes have one.
+        let keptBody: Double = fromBody && toBody ? 1 : 0
+        // What is left of the old shape once everything that goes away has faded.
+        var middle = from
+        middle.contentOpacity = min(from.contentOpacity, to.contentOpacity)
+        middle.toastOpacity = min(from.toastOpacity, to.toastOpacity)
+        middle.wingsOpacity = min(from.wingsOpacity, to.wingsOpacity)
+        if fromBody { middle.bodyOpacity = keptBody }
+        // The new shape as first shown: its body hidden unless it was kept.
+        var shown = middle
+        shown.params = to.params
+        shown.bodyOpacity = toBody ? keptBody : 1
+        var end = to
+        end.bodyOpacity = 1
+        let fadesOut = middle != from, fadesIn = shown != end
+
+        // Intervals: the fade-out, one for the switch, then the fade-in.
+        let total = max(Int((duration / interval).rounded()), 2)
+        let outSteps = fadesOut ? (fadesIn ? (total - 1) / 2 : total - 1) : 0
+        let inSteps = fadesIn ? total - 1 - outSteps : 0
+
+        func blend(_ a: SilhouetteFrame, _ b: SilhouetteFrame, _ p: Double) -> SilhouetteFrame {
+            SilhouetteFrame(
+                params: a.params,
+                contentOpacity: a.contentOpacity + (b.contentOpacity - a.contentOpacity) * p,
+                toastOpacity: a.toastOpacity + (b.toastOpacity - a.toastOpacity) * p,
+                wingsOpacity: a.wingsOpacity + (b.wingsOpacity - a.wingsOpacity) * p,
+                bodyOpacity: a.bodyOpacity + (b.bodyOpacity - a.bodyOpacity) * p
+            )
+        }
+        var frames = [from]
+        if outSteps > 0 {
+            for i in 1...outSteps { frames.append(blend(from, middle, Double(i) / Double(outSteps))) }
+        }
+        frames.append(shown)
+        if inSteps > 0 {
+            for i in 1...inSteps { frames.append(blend(shown, end, Double(i) / Double(inSteps))) }
+        }
+        frames[frames.count - 1] = end
+        var trajectory = SilhouetteTrajectory(start: start, interval: interval, frames: frames)
+        trajectory.isDiscrete = true
+        return trajectory
     }
 }
 
@@ -248,6 +353,51 @@ public struct SilhouetteAnimator: Sendable {
         time = max(time, now)
         rebuildFrame()
         return frame
+    }
+
+    /// Integrates up to `now` with no stall handling: for a motion that Core Animation
+    /// played while nobody stepped this animator, so it reaches the frame on screen.
+    /// A gap longer than any motion means it has ended: the springs rest at their
+    /// targets.
+    public mutating func catchUp(to now: Double) {
+        guard now > time else { return }
+        if now - time > 3 {
+            for (field, entry) in pending { springs[field]?.target = entry.target }
+            pending.removeAll()
+            for field in Field.allCases {
+                guard var spring = springs[field] else { continue }
+                spring.value = spring.target
+                spring.velocity = 0
+                springs[field] = spring
+            }
+            time = now
+            rebuildFrame()
+            return
+        }
+        while time < now {
+            step(to: min(time + Self.maxStep / 2, now))
+        }
+    }
+
+    /// The motion from `now` until it settles, sampled every `interval` seconds on a
+    /// copy (this animator is unchanged): the first frame is the frame at `now`, the
+    /// last the resting one. `limit` caps a motion that never settles.
+    public func trajectory(from now: Double, interval: Double, limit: Double = 3) -> SilhouetteTrajectory {
+        var copy = self
+        var rest = self
+        rest.catchUp(to: now + 3600)
+        let resting = rest.frame
+        var frames = [copy.step(to: now)]
+        var i = 0
+        // The springs take a while to settle to a hundredth of a point; once every part
+        // is within a quarter point (half a pixel at 2x) of where it rests, the last
+        // frame is the resting one.
+        while copy.isAnimating, Double(i) * interval < limit, !copy.frame.isClose(to: resting) {
+            i += 1
+            frames.append(copy.step(to: now + Double(i) * interval))
+        }
+        if frames.last != resting { frames.append(resting) }
+        return SilhouetteTrajectory(start: now, interval: interval, frames: frames)
     }
 
     // MARK: - Private

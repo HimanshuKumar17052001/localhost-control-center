@@ -21,11 +21,16 @@ final class NotchWindowController {
             case .expanded: return 2
             }
         }
+
+        var isToast: Bool {
+            if case .toast = self { return true }
+            return false
+        }
     }
 
     let motion: NotchMotion
     private let window: NotchPanel
-    private let material = SilhouetteMaterialView()
+    private let surface: NotchSurface
     private let state: NotchState
     private let alertCenter: AlertCenter
     private let hover = HoverMonitor()
@@ -38,36 +43,42 @@ final class NotchWindowController {
     private var keyMonitor: Any?
     private var cancellables = Set<AnyCancellable>()
 
-    init<Content: View>(
+    /// The three parts are separate SwiftUI views, each laid out once at its final
+    /// size; the motion only clips and fades them.
+    init<Wings: View, Toast: View, Panel: View>(
         state: NotchState,
         alertCenter: AlertCenter,
-        content: (NotchMotion, @escaping (CGFloat) -> Void) -> Content
+        @ViewBuilder wings: () -> Wings,
+        @ViewBuilder toast: () -> Toast,
+        panel: (@escaping (CGFloat) -> Void) -> Panel
     ) {
         self.state = state
         self.alertCenter = alertCenter
         geometry = ScreenGeometry.current()
         let g = NotchWindowController.targetGeometry(geometry)
-        targetParams = SilhouetteTargets.collapsed(g)
-        motion = NotchMotion(resting: targetParams)
-        window = NotchPanel(contentRect: geometry.expandedFrame(size: NotchLayout.windowSize))
-
-        let container = NSView(frame: NSRect(origin: .zero, size: NotchLayout.windowSize))
-        material.frame = container.bounds
-        material.autoresizingMask = [.width, .height]
-        container.addSubview(material)
-        var reportHeight: (CGFloat) -> Void = { _ in }
-        let hosting = NotchHostingView(rootView: content(motion) { reportHeight($0) })
-        hosting.sizingOptions = []
-        hosting.frame = container.bounds
-        hosting.autoresizingMask = [.width, .height]
-        container.addSubview(hosting)
-        window.contentView = container
-        motion.attach(to: hosting)
-        motion.onFrame = { [weak self] frame in self?.material.update(frame.params) }
-        material.update(motion.frame.params)
-
         state.geometry = g
         state.hasNotch = geometry.hasNotch
+        targetParams = SilhouetteTargets.collapsed(g)
+        window = NotchPanel(contentRect: geometry.expandedFrame(size: NotchLayout.windowSize))
+
+        var reportHeight: (CGFloat) -> Void = { _ in }
+        func host<V: View>(_ view: V) -> NSView {
+            let hosting = NotchHostingView(rootView: view.environment(\.colorScheme, .dark))
+            hosting.sizingOptions = []
+            return hosting
+        }
+        surface = NotchSurface(
+            size: NotchLayout.windowSize,
+            wings: host(WingsRoot(state: state, content: wings())),
+            toast: host(BodyRoot(state: state, width: { $0.toastWidth }, content: toast())),
+            panel: host(BodyRoot(state: state, width: { _ in NotchLayout.panelWidth }, content: panel { reportHeight($0) }))
+        )
+        surface.setGeometry(g)
+        window.contentView = surface.view
+        motion = NotchMotion(resting: targetParams, surface: surface)
+        motion.reduceMotion = { AccessibilityDisplay.reduceMotion }
+        surface.reduceTransparency = AccessibilityDisplay.reduceTransparency
+
         reportHeight = { [weak self] height in self?.contentHeightChanged(height) }
         configureHover()
         observe()
@@ -113,6 +124,19 @@ final class NotchWindowController {
         }
     }
 
+    /// What a change of target is called in the motion log.
+    private static func kind(from old: Target, to new: Target) -> String {
+        switch (old, new) {
+        case (.expanded, .expanded): return "resize"
+        case (_, .expanded): return "open"
+        case (.expanded, _): return "close"
+        case (.toast, .toast): return "toast-next"
+        case (_, .toast): return "toast-in"
+        case (.toast, _): return "toast-out"
+        default: return "rest"
+        }
+    }
+
     private func apply(animated: Bool) {
         let next = currentTarget()
         if case .toast(let alert) = next {
@@ -127,14 +151,18 @@ final class NotchWindowController {
         } else {
             growing = nextParams.height >= targetParams.height
         }
+        let kind = NotchWindowController.kind(from: target, to: next)
         target = next
         targetParams = nextParams
         let content: Double = next == .expanded ? 1 : 0
-        let toast: Double
-        if case .toast = next { toast = 1 } else { toast = 0 }
-        let wings: Double = toast > 0 ? 0 : 1
+        let toast: Double = next.isToast ? 1 : 0
+        let wings: Double = next.isToast ? 0 : 1
+        surface.wings.acceptsHits = !next.isToast
+        surface.toast.acceptsHits = next.isToast
+        surface.panel.acceptsHits = next == .expanded
+        surface.reduceTransparency = AccessibilityDisplay.reduceTransparency
         if animated {
-            motion.transition(to: nextParams, content: content, toast: toast, wings: wings, growing: growing)
+            motion.transition(to: nextParams, content: content, toast: toast, wings: wings, growing: growing, kind: kind)
         } else {
             motion.jump(to: nextParams, content: content, toast: toast, wings: wings)
         }
@@ -171,12 +199,20 @@ final class NotchWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.screenParametersChanged() }
             .store(in: &cancellables)
+        // Reduce Transparency and Reduce Motion apply as soon as they change.
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.surface.reduceTransparency = AccessibilityDisplay.reduceTransparency }
+            .store(in: &cancellables)
     }
 
     private func screenParametersChanged() {
         geometry = ScreenGeometry.current()
-        state.geometry = NotchWindowController.targetGeometry(geometry)
+        let g = NotchWindowController.targetGeometry(geometry)
+        state.geometry = g
         state.hasNotch = geometry.hasNotch
+        surface.setGeometry(g)
         window.setFrame(geometry.expandedFrame(size: NotchLayout.windowSize), display: true)
         apply(animated: false)
         window.orderFrontRegardless()
@@ -228,5 +264,44 @@ final class NotchWindowController {
             self.state.collapse()
             return nil
         }
+    }
+}
+
+/// The accessibility display settings the notch follows. Each can also be forced on
+/// for this app alone (`defaults write dev.localhostcontrolcenter.app reduceMotion
+/// -bool YES`, same for `reduceTransparency`), to try it without changing the system.
+enum AccessibilityDisplay {
+    static var reduceMotion: Bool {
+        UserDefaults.standard.bool(forKey: "reduceMotion") || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    static var reduceTransparency: Bool {
+        UserDefaults.standard.bool(forKey: "reduceTransparency") || NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
+    }
+}
+
+/// The wing counters, laid out over the strip at the top of the window.
+struct WingsRoot<Content: View>: View {
+    @ObservedObject var state: NotchState
+    let content: Content
+
+    var body: some View {
+        content
+            .frame(width: state.stripWidth, height: state.notchHeight)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// The toast or the panel: `width` wide, at the top of its view (which starts at the
+/// body's top).
+struct BodyRoot<Content: View>: View {
+    @ObservedObject var state: NotchState
+    let width: (NotchState) -> CGFloat
+    let content: Content
+
+    var body: some View {
+        content
+            .frame(width: width(state))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }

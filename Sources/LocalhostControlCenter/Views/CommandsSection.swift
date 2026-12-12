@@ -5,9 +5,9 @@ import SwiftUI
 /// Finished commands reported by the zsh hook: long ones and failed ones.
 struct CommandsSection: View {
     @ObservedObject var commands: CommandsStore
-    /// False while the panel is closed: the hook setup opened by the info button
-    /// closes with the panel.
-    var panelOpen = true
+    /// The hook setup opened by the info button closes with the panel. Not observed,
+    /// so opening and closing do not re-render the section.
+    let state: NotchState
     /// Scrolls the panel to its end, so the hook setup opened by the info button is
     /// in view even when the panel is at its full height.
     var revealEnd: () -> Void = {}
@@ -55,8 +55,8 @@ struct CommandsSection: View {
                 }
             }
         }
-        .onChange(of: panelOpen) { open in
-            if !open { showsSetup = false }
+        .onReceive(state.$isExpanded.removeDuplicates()) { open in
+            if !open && showsSetup { showsSetup = false }
         }
     }
 }

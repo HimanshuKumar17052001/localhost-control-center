@@ -154,6 +154,130 @@ final class SilhouetteAnimatorTests: XCTestCase {
         XCTAssertGreaterThan(after.params.height, 32)
     }
 
+    // MARK: - Trajectories (played by Core Animation)
+
+    func testTrajectoryIsTheSameMotionAsSteppingFrameByFrame() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        let trajectory = animator.trajectory(from: 0, interval: 1.0 / 60)
+        var stepped = animator
+        for (i, frame) in trajectory.frames.dropLast().enumerated() {
+            XCTAssertEqual(frame, stepped.step(to: Double(i) / 60), "frame \(i)")
+        }
+        XCTAssertEqual(trajectory.frames.first?.params.height ?? 0, 32, accuracy: 0.001, "starts where the notch is")
+        XCTAssertEqual(trajectory.frames.last?.params, expanded, "ends exactly at rest")
+        XCTAssertEqual(trajectory.frames.last?.contentOpacity ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(trajectory.duration, Double(trajectory.frames.count - 1) / 60, accuracy: 1e-9)
+        // The sub-pixel tail of the springs is left out: the frame before the last is
+        // already within a quarter point of rest, and the motion is done in well under
+        // the second the springs take to settle to a hundredth of a point.
+        let beforeLast = trajectory.frames[trajectory.frames.count - 2]
+        XCTAssertEqual(beforeLast.params.height, expanded.height, accuracy: 0.25)
+        XCTAssertLessThan(trajectory.duration, 0.75)
+        XCTAssertGreaterThan(trajectory.duration, 0.4, "the bounce is kept")
+        // Sampling works on a copy.
+        XCTAssertTrue(animator.isAnimating)
+        XCTAssertEqual(animator.frame.params.height, 32, accuracy: 0.001)
+    }
+
+    func testTrajectoryAfterAnInterruptionStartsWhereTheMotionIs() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        let opening = animator.trajectory(from: 0, interval: 1.0 / 60)
+        // The pointer leaves 12 frames in: the close starts from the frame on screen.
+        // Nobody stepped the animator while Core Animation played the opening, so it
+        // catches up first.
+        animator.catchUp(to: 12.0 / 60)
+        animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 12.0 / 60)
+        let closing = animator.trajectory(from: 12.0 / 60, interval: 1.0 / 60)
+        XCTAssertEqual(closing.frames[0].params.height, opening.frames[12].params.height, accuracy: 0.01)
+        XCTAssertEqual(closing.frames[0].params.bodyWidth, opening.frames[12].params.bodyWidth, accuracy: 0.01)
+        XCTAssertEqual(closing.frames.last?.params, collapsed)
+    }
+
+    func testCatchingUpAfterTheMotionEndedRestsAtTheTarget() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        let started = Date()
+        animator.catchUp(to: 3_600)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 0.05, "an hour-long gap is not integrated")
+        XCTAssertFalse(animator.isAnimating)
+        XCTAssertEqual(animator.frame.params, expanded)
+        XCTAssertEqual(animator.frame.contentOpacity, 1, accuracy: 0.001)
+    }
+
+    func testTrajectoryFrameAtATimeRestsOnItsLastFrame() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 10)
+        let opening = animator.trajectory(from: 10, interval: 1.0 / 60)
+        XCTAssertEqual(opening.frame(at: 9)?.params, opening.frames[0].params, "before the start: the first frame")
+        XCTAssertEqual(opening.frame(at: 10 + 6.5 / 60)?.params, opening.frames[6].params)
+        XCTAssertEqual(opening.frame(at: opening.end + 30)?.params, expanded, "after the end: the shape rests on the last frame")
+        XCTAssertNil(SilhouetteTrajectory(start: 0, interval: 1.0 / 60, frames: []).frame(at: 1))
+    }
+
+    /// Reduce Motion turned on after a spring motion ended: the fade starts from the
+    /// shape on screen (the spring's last frame), not from where the animator was left
+    /// when the spring was sampled. Before this was fixed the panel opened in one frame.
+    func testReduceMotionAfterASpringMotionFadesFromTheShapeOnScreen() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        _ = animator.trajectory(from: 0, interval: 1.0 / 60)
+        animator.catchUp(to: 2)
+        animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 2)
+        let closing = animator.trajectory(from: 2, interval: 1.0 / 60)
+        // Nobody steps the animator while the close plays; 3 s later Reduce Motion opens.
+        let onScreen = closing.frame(at: 5) ?? animator.frame
+        XCTAssertEqual(onScreen.params, collapsed)
+        let fade = SilhouetteTrajectory.crossfade(from: onScreen, to: SilhouetteFrame(params: expanded, contentOpacity: 1), start: 5, interval: 1.0 / 60)
+        XCTAssertGreaterThanOrEqual(fade.frames.count, 8, "a fade, not a jump")
+        XCTAssertEqual(fade.frames.dropFirst().first?.bodyOpacity ?? 1, 0, accuracy: 0.001)
+    }
+
+    func testReduceMotionOpensInPlaceAndFadesIn() {
+        let from = SilhouetteFrame(params: collapsed)
+        let to = SilhouetteFrame(params: expanded, contentOpacity: 1)
+        let fade = SilhouetteTrajectory.crossfade(from: from, to: to, start: 0, interval: 1.0 / 60)
+        XCTAssertLessThanOrEqual(fade.duration, 0.15 + 1.0 / 60)
+        for frame in fade.frames.dropFirst() {
+            XCTAssertEqual(frame.params, expanded, "the shape does not move: it is shown at once")
+        }
+        let bodies = fade.frames.dropFirst().map(\.bodyOpacity)
+        XCTAssertEqual(bodies.first ?? 1, 0, accuracy: 0.001)
+        XCTAssertEqual(bodies.last ?? 0, 1, accuracy: 0.001)
+        XCTAssertEqual(zip(bodies, bodies.dropFirst()).filter { $1 < $0 }.count, 0, "fades in steadily")
+        XCTAssertEqual(fade.frames.last?.contentOpacity ?? 0, 1, accuracy: 0.001)
+    }
+
+    func testReduceMotionClosesByFadingOutBeforeTheShapeChanges() {
+        let from = SilhouetteFrame(params: expanded, contentOpacity: 1)
+        let to = SilhouetteFrame(params: collapsed)
+        let fade = SilhouetteTrajectory.crossfade(from: from, to: to, start: 0, interval: 1.0 / 60)
+        XCTAssertLessThanOrEqual(fade.duration, 0.15 + 1.0 / 60)
+        let switchAt = fade.frames.firstIndex { $0.params == collapsed } ?? 0
+        XCTAssertGreaterThan(switchAt, 1)
+        for frame in fade.frames[..<switchAt] {
+            XCTAssertEqual(frame.params, expanded)
+        }
+        XCTAssertEqual(fade.frames[switchAt - 1].contentOpacity, 0, accuracy: 0.001, "content is gone before the shape changes")
+        XCTAssertEqual(fade.frames[switchAt - 1].bodyOpacity, 0, accuracy: 0.001, "and so is the body")
+        for frame in fade.frames { XCTAssertEqual(frame.wingsOpacity, 1, "counters stay readable") }
+        XCTAssertEqual(fade.frames.last, SilhouetteFrame(params: collapsed))
+    }
+
+    func testReduceMotionToastFadesTheCountersBeforeTheNeckNarrows() {
+        let toast = SilhouetteTargets.toast(g, contentSize: CGSize(width: 260, height: 40))
+        let fade = SilhouetteTrajectory.crossfade(
+            from: SilhouetteFrame(params: collapsed),
+            to: SilhouetteFrame(params: toast, toastOpacity: 1, wingsOpacity: 0),
+            start: 0, interval: 1.0 / 60
+        )
+        let switchAt = fade.frames.firstIndex { $0.params == toast } ?? 0
+        XCTAssertEqual(fade.frames[switchAt - 1].wingsOpacity, 0, accuracy: 0.001)
+        XCTAssertEqual(fade.frames.last?.toastOpacity ?? 0, 1, accuracy: 0.001)
+        XCTAssertLessThanOrEqual(fade.duration, 0.15 + 1.0 / 60)
+    }
+
     func testSpringMatchesSwiftUIParameters() {
         var spring = SpringValue(value: 0, response: 0.38, damping: 0.75)
         spring.target = 1

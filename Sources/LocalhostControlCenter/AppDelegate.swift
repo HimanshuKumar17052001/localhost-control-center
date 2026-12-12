@@ -65,20 +65,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         kube.start()
         aws.start()
 
-        let controller = NotchWindowController(state: state, alertCenter: alertCenter) { [unowned self] motion, onHeight in
-            NotchRootView(state: self.state, motion: motion) {
-                CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws)
-            } toast: {
-                ToastHost(alerts: self.alertCenter) { alert in
-                    self.state.expand(tab: alert.targetTab)
-                    self.alertCenter.dismissCurrent(acknowledge: true)
-                }
-            } panel: {
-                PanelView(
-                    state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                    commands: self.commands, kube: self.kube, aws: self.aws, onHeightChange: onHeight
-                )
+        let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
+            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws)
+        } toast: {
+            ToastHost(alerts: self.alertCenter) { [unowned self] alert in
+                self.state.expand(tab: alert.targetTab)
+                self.alertCenter.dismissCurrent(acknowledge: true)
             }
+        } panel: { onHeight in
+            PanelView(
+                state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
+                commands: self.commands, kube: self.kube, aws: self.aws, onHeightChange: onHeight
+            )
         }
         notchController = controller
         // Show the notch once the first counts are in (or after 2s), so it never
