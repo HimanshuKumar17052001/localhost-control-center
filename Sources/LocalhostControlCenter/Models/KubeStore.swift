@@ -110,18 +110,35 @@ final class KubeStore: ObservableObject {
         }
     }
 
+    /// Checks the files' modification times, and reads and parses them when they
+    /// changed, off the main actor; only the result is applied here. A newer reload
+    /// supersedes one still running.
     private func reloadIfChanged() {
+        reloadGeneration += 1
+        let generation = reloadGeneration
         let paths = self.paths
+        let stamps = self.stamps
+        let hasConfig = config != nil
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { KubeStore.read(paths: paths, known: stamps, hasConfig: hasConfig) }.value
+            guard let self, generation == self.reloadGeneration, let result else { return }
+            self.stamps = result.stamps
+            if result.config != self.config { self.config = result.config }
+        }
+    }
+
+    private var reloadGeneration = 0
+
+    /// Nil when nothing changed since `known`.
+    nonisolated private static func read(paths: [String], known: [String: Date], hasConfig: Bool) -> (stamps: [String: Date], config: KubeConfig?)? {
         var next: [String: Date] = [:]
         for path in paths {
             if let date = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date {
                 next[path] = date
             }
         }
-        guard next != stamps || (config == nil && !next.isEmpty) else { return }
-        stamps = next
-        let loaded = KubeConfig.load(paths: paths)
-        if loaded != config { config = loaded }
+        guard next != known || (!hasConfig && !next.isEmpty) else { return nil }
+        return (next, KubeConfig.load(paths: paths))
     }
 
     nonisolated static func kubectlPath() -> String? {

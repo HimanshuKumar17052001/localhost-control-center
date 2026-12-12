@@ -77,26 +77,41 @@ final class AWSStore: ObservableObject {
         tickTask?.cancel()
     }
 
+    /// Reads and parses the AWS files off the main actor; only the result is applied
+    /// here. A newer reload supersedes one still running.
     func reload() {
+        reloadGeneration += 1
+        let generation = reloadGeneration
+        let home = self.home
+        let profile = self.profile
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) { AWSStore.read(home: home, profile: profile) }.value
+            guard let self, generation == self.reloadGeneration else { return }
+            if result.isConfigured != self.isConfigured { self.isConfigured = result.isConfigured }
+            if result.status != self.status { self.status = result.status }
+            self.tick()
+        }
+    }
+
+    private var reloadGeneration = 0
+
+    nonisolated private static func read(home: String, profile: String) -> (isConfigured: Bool, status: AWSSessionStatus?) {
         let aws = (home as NSString).appendingPathComponent(".aws")
         let configText = read((aws as NSString).appendingPathComponent("config"))
         let credentialsText = read((aws as NSString).appendingPathComponent("credentials"))
-        isConfigured = configText != nil || credentialsText != nil
-        guard isConfigured else {
-            status = nil
-            return
-        }
+        guard configText != nil || credentialsText != nil else { return (false, nil) }
         let config = configText.map(AWSConfigParser.parseConfig) ?? [:]
         let credentials = credentialsText.map(AWSConfigParser.parseCredentials) ?? [:]
         let tokens = jsonFiles(in: (aws as NSString).appendingPathComponent("sso/cache")).compactMap(AWSConfigParser.parseSSOToken)
         let roles = jsonFiles(in: (aws as NSString).appendingPathComponent("cli/cache")).compactMap(AWSConfigParser.parseCachedRole)
-        let next = AWSSessionResolver.status(profile: profile, config: config, credentials: credentials, ssoTokens: tokens, cachedRoles: roles)
-        if next != status { status = next }
-        tick()
+        let status = AWSSessionResolver.status(profile: profile, config: config, credentials: credentials, ssoTokens: tokens, cachedRoles: roles)
+        return (true, status)
     }
 
     private func tick() {
-        now = Date()
+        let now = Date()
+        // Only a countdown needs the views redrawn as time passes.
+        if status?.isTemporary == true, status?.expiresAt != nil { self.now = now }
         guard let status, let expiry = status.expiresAt, let left = status.secondsLeft(now: now) else { return }
         if left > 0 { seenValid.insert(expiry) }
         if left > 0 && left <= AWSStore.warningThreshold && !warned.contains(expiry) {
@@ -108,12 +123,12 @@ final class AWSStore: ObservableObject {
         }
     }
 
-    private func read(_ path: String) -> String? {
+    nonisolated private static func read(_ path: String) -> String? {
         FileManager.default.contents(atPath: path).map { String(decoding: $0, as: UTF8.self) }
     }
 
     /// Contents of the *.json files in a cache directory (newest 50).
-    private func jsonFiles(in directory: String) -> [Data] {
+    nonisolated private static func jsonFiles(in directory: String) -> [Data] {
         let url = URL(fileURLWithPath: directory)
         guard let entries = try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
         return entries

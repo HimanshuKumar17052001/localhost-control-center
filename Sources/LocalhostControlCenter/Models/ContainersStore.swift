@@ -53,17 +53,12 @@ final class ContainersStore: ObservableObject {
     /// Receives the alerts of each poll.
     var onAlerts: (([ContainerAlert]) -> Void)?
 
-    /// Opening the panel polls (with stats) once the panel has finished moving, so
-    /// the result does not land on the main thread mid-motion.
+    /// Opening the panel polls at once, with stats.
     var isExpanded = false {
         didSet {
             guard isExpanded != oldValue else { return }
             if isExpanded {
-                Task {
-                    try? await Task.sleep(nanoseconds: UInt64(PortsStore.motionGrace * 1_000_000_000))
-                    guard self.isExpanded else { return }
-                    await self.poll()
-                }
+                Task { await self.poll() }
             }
         }
     }
@@ -179,7 +174,8 @@ final class ContainersStore: ObservableObject {
 
         let locator = DockerSocketLocator()
         let override = socketOverride
-        let existing = locator.existingCandidates(override: override)
+        // The socket checks, the requests and the decoding all run off the main actor.
+        let existing = await Task.detached(priority: .utility) { locator.existingCandidates(override: override) }.value
         // A stale socket file (runtime not running) is skipped in favor of the next one.
         let cached = client
         let outcome = await DockerSocketSelection.firstAnswering(existing) { candidate in
@@ -188,7 +184,7 @@ final class ContainersStore: ObservableObject {
             return (client, try await client.listContainers(all: true))
         }
         guard let outcome else {
-            connection = .notFound(triedPaths: locator.candidates(override: override).map(\.path))
+            setConnection(.notFound(triedPaths: locator.candidates(override: override).map(\.path)))
             resetAfterDisconnect()
             return
         }
@@ -196,15 +192,21 @@ final class ContainersStore: ObservableObject {
         switch outcome.result {
         case .success(let (client, list)):
             self.client = client
-            connection = .connected(socketPath: outcome.candidate.path)
+            setConnection(.connected(socketPath: outcome.candidate.path))
             apply(list)
             if isExpanded {
                 await refreshStats(client: client, ids: list.filter { $0.state == .running }.map(\.id))
             }
         case .failure(let error):
-            connection = .error(message: ContainersStore.describe(error), socketPath: outcome.candidate.path)
+            setConnection(.error(message: ContainersStore.describe(error), socketPath: outcome.candidate.path))
             resetAfterDisconnect()
         }
+    }
+
+    /// Every write to a published value re-renders the views that show it, so a poll
+    /// that finds nothing new writes nothing.
+    private func setConnection(_ next: DockerConnection) {
+        if next != connection { connection = next }
     }
 
     func restart(_ container: DockerContainer) {
@@ -251,7 +253,8 @@ final class ContainersStore: ObservableObject {
         if pruned != alertedIDs { alertedIDs = pruned }
 
         let running = Set(list.filter { $0.state == .running }.map(\.id))
-        usage = usage.filter { running.contains($0.key) }
+        let kept = usage.filter { running.contains($0.key) }
+        if kept != usage { usage = kept }
         samples = samples.filter { running.contains($0.key) }
     }
 
@@ -286,7 +289,7 @@ final class ContainersStore: ObservableObject {
             updated[id] = next
             samples[id] = (sample, now)
         }
-        usage = updated
+        if updated != usage { usage = updated }
     }
 
     private func perform(

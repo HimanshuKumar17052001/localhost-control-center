@@ -55,17 +55,14 @@ final class PortsStore: ObservableObject {
     /// Called when a tunnel stops without the user pressing Ctrl-C on it.
     var onTunnelStopped: ((Tunnel) -> Void)?
 
-    /// Poll faster while the panel is open. The first poll after opening or closing
-    /// waits until the panel has finished moving: its result lands on the main
-    /// thread and re-renders the list, which would cost the motion a frame.
+    /// Poll faster while the panel is open. Opening scans at once, so the list is
+    /// fresh; closing only slows the schedule down (a scan would land mid-close and
+    /// redraw a list nobody sees).
     var isExpanded = false {
         didSet {
-            if isExpanded != oldValue { restartPolling(after: PortsStore.motionGrace) }
+            if isExpanded != oldValue { restartPolling(scanNow: isExpanded) }
         }
     }
-
-    /// Longer than the notch's open and close motion (about 0.4s, then a small settle).
-    static let motionGrace: TimeInterval = 0.6
 
     private let scanner = PortScanner(timeout: 3)
     private let bookPath: String
@@ -99,16 +96,30 @@ final class PortsStore: ObservableObject {
         workspaceObservers = []
     }
 
+    /// lsof, ps and the working-directory lookups run off the main actor; only the
+    /// results are applied here.
     func refresh() async {
         guard !isScanning else { return }
         isScanning = true
         defer { isScanning = false }
-        do {
-            let result = try await scanner.scanAsync()
-            apply(result)
+        let scanner = self.scanner
+        let known = Set(cwds.keys)
+        let outcome = await Task.detached(priority: .utility) { () -> Result<(ports: [ListeningPort], cwds: [Int32: String]), Error> in
+            Result {
+                let ports = try scanner.scan()
+                var found: [Int32: String] = [:]
+                for pid in Set(ports.map(\.pid)) where !known.contains(pid) {
+                    if let cwd = ProcessInfoReader.cwd(of: pid) { found[pid] = cwd }
+                }
+                return (ports, found)
+            }
+        }.value
+        switch outcome {
+        case .success(let scan):
+            apply(scan.ports, newCwds: scan.cwds)
             // Unchanged values are not written: every write re-renders the list.
             if lastError != nil { lastError = nil }
-        } catch {
+        case .failure(let error):
             lastError = error.localizedDescription
         }
         if !hasLoaded { hasLoaded = true }
@@ -197,7 +208,7 @@ final class PortsStore: ObservableObject {
 
     // MARK: - Private
 
-    private func apply(_ result: [ListeningPort]) {
+    private func apply(_ result: [ListeningPort], newCwds: [Int32: String]) {
         let now = Date()
         if result != ports { ports = result }
         if lastKnownCount != result.count {
@@ -207,12 +218,9 @@ final class PortsStore: ObservableObject {
         let stubborn = stubbornPIDs.intersection(result.map(\.pid))
         if stubborn != stubbornPIDs { stubbornPIDs = stubborn }
 
-        // Working directories: read once per new pid, forget exited ones.
+        // Working directories: read once per new pid (during the scan), forget exited ones.
         let pids = Set(result.map(\.pid))
-        cwds = cwds.filter { pids.contains($0.key) }
-        for pid in pids where cwds[pid] == nil {
-            if let cwd = ProcessInfoReader.cwd(of: pid) { cwds[pid] = cwd }
-        }
+        cwds = cwds.filter { pids.contains($0.key) }.merging(newCwds) { known, _ in known }
 
         // New holders are saved at once; "last seen" times every few minutes.
         if book.record(result, cwds: cwds, now: now) || now.timeIntervalSince(lastSave) > 300 { saveBook() }
@@ -238,12 +246,21 @@ final class PortsStore: ObservableObject {
         if current != tunnels { tunnels = current }
     }
 
+    /// Writes the port book off the main actor.
     private func saveBook() {
         lastSave = Date()
-        do {
-            try book.save(to: bookPath)
-        } catch {
-            actionMessage = "Could not save port names: \(error.localizedDescription)"
+        let book = self.book
+        let path = bookPath
+        Task { [weak self] in
+            let failure = await Task.detached(priority: .utility) { () -> String? in
+                do {
+                    try book.save(to: path)
+                    return nil
+                } catch {
+                    return error.localizedDescription
+                }
+            }.value
+            if let failure { self?.actionMessage = "Could not save port names: \(failure)" }
         }
     }
 
@@ -254,15 +271,14 @@ final class PortsStore: ObservableObject {
         }
     }
 
-    private func restartPolling(after delay: TimeInterval = 0) {
+    private func restartPolling(scanNow: Bool = true) {
         pollTask?.cancel()
         pollTask = Task { [weak self] in
-            if delay > 0 {
-                try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            }
+            var scan = scanNow
             while !Task.isCancelled {
                 guard let self else { return }
-                await self.refresh()
+                if scan { await self.refresh() }
+                scan = true
                 let interval = Power.interval(
                     expanded: self.isExpanded,
                     open: PortsStore.expandedInterval,
