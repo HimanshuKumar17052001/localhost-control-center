@@ -59,8 +59,19 @@ public enum ContainerOverview {
     /// loop, or a container that raised an error alert (crashed while the app was
     /// watching) is still down. Old exited containers that never alerted do not
     /// count, so leftovers do not keep the notch red.
-    public static func needsAttention(containers: [DockerContainer], alertedIDs: Set<String>) -> Bool {
+    ///
+    /// `troubledIDs` (restarting or unhealthy in the last few seconds) keeps the notch
+    /// red through a restart loop's short "running" phases. Acknowledged containers
+    /// never count.
+    public static func needsAttention(
+        containers: [DockerContainer],
+        alertedIDs: Set<String>,
+        troubledIDs: Set<String> = [],
+        acknowledgedIDs: Set<String> = []
+    ) -> Bool {
         containers.contains { container in
+            if acknowledgedIDs.contains(container.id) { return false }
+            if troubledIDs.contains(container.id) { return true }
             if container.state == .running && container.health == .unhealthy { return true }
             if container.state == .restarting { return true }
             return alertedIDs.contains(container.id) && (container.state == .exited || container.state == .dead)

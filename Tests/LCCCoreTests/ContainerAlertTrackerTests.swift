@@ -79,7 +79,7 @@ final class ContainerAlertTrackerTests: XCTestCase {
     }
 
     func testCrashLoopAlertsOncePerCooldown() {
-        var tracker = ContainerAlertTracker(restartCooldown: 300)
+        var tracker = ContainerAlertTracker(backoff: [300, 900, 3600])
         let restarting = container(apiID, "api", .restarting, "Restarting (1) 1 second ago")
         _ = tracker.ingest([running], now: at(0))
         XCTAssertEqual(tracker.ingest([restarting], now: at(3)), [.restarting(id: apiID, name: "api", exitCode: 1)])
@@ -115,5 +115,64 @@ final class ContainerAlertTrackerTests: XCTestCase {
         // Reconnected: the held exit is gone and the first poll is a new baseline.
         XCTAssertEqual(tracker.ingest([crashed], now: at(30)), [])
         XCTAssertEqual(tracker.ingest([crashed], now: at(33)), [])
+    }
+
+    func testRepeatsBackOffExponentially() {
+        var tracker = ContainerAlertTracker(backoff: [300, 900, 3600], recoveryPeriod: 600)
+        let restarting = container(apiID, "api", .restarting, "Restarting (1) 1 second ago")
+        _ = tracker.ingest([running], now: at(0))
+        var alertTimes: [TimeInterval] = []
+        var time: TimeInterval = 0
+        // A crash loop for two hours: running and restarting every 30 seconds.
+        while time < 7200 {
+            time += 30
+            _ = tracker.ingest([running], now: at(time))
+            time += 30
+            if !tracker.ingest([restarting], now: at(time)).isEmpty { alertTimes.append(time) }
+        }
+        XCTAssertEqual(alertTimes.first, 60)
+        let gaps = zip(alertTimes.dropFirst(), alertTimes).map { $0 - $1 }
+        XCTAssertEqual(gaps.count, 3, "alerts at about 0, +5m, +15m, +60m")
+        XCTAssertGreaterThanOrEqual(gaps[0], 300)
+        XCTAssertGreaterThanOrEqual(gaps[1], 900)
+        XCTAssertGreaterThanOrEqual(gaps[2], 3600)
+    }
+
+    func testAcknowledgeSilencesUntilRecovered() {
+        var tracker = ContainerAlertTracker(recoveryPeriod: 60)
+        let unhealthy = container(dbID, "db", .running, "Up 1 minute (unhealthy)")
+        let healthy = container(dbID, "db", .running, "Up 1 minute (healthy)")
+        _ = tracker.ingest([healthy], now: at(0))
+        XCTAssertEqual(tracker.ingest([unhealthy], now: at(3)), [.unhealthy(id: dbID, name: "db")])
+        tracker.acknowledge(id: dbID)
+        XCTAssertEqual(tracker.acknowledgedIDs, [dbID])
+        // Flapping for an hour raises nothing.
+        var time: TimeInterval = 3
+        while time < 3600 {
+            time += 20
+            _ = tracker.ingest([healthy], now: at(time))
+            time += 20
+            XCTAssertEqual(tracker.ingest([unhealthy], now: at(time)), [])
+        }
+        // Healthy for longer than the recovery period: a new problem alerts again.
+        time += 3
+        _ = tracker.ingest([healthy], now: at(time))
+        _ = tracker.ingest([healthy], now: at(time + 61))
+        XCTAssertTrue(tracker.acknowledgedIDs.isEmpty)
+        XCTAssertEqual(tracker.ingest([unhealthy], now: at(time + 64)), [.unhealthy(id: dbID, name: "db")])
+    }
+
+    func testTroubleIsHeldBetweenPolls() {
+        var tracker = ContainerAlertTracker(troubleHold: 8)
+        let restarting = container(apiID, "api", .restarting, "Restarting (1) 1 second ago")
+        _ = tracker.ingest([running], now: at(0))
+        _ = tracker.ingest([restarting], now: at(3))
+        _ = tracker.ingest([running], now: at(6))
+        XCTAssertEqual(tracker.troubledIDs(now: at(6)), [apiID], "a short running phase still counts")
+        _ = tracker.ingest([running], now: at(12))
+        XCTAssertEqual(tracker.troubledIDs(now: at(12)), [])
+
+        XCTAssertTrue(ContainerOverview.needsAttention(containers: [running], alertedIDs: [], troubledIDs: [apiID]))
+        XCTAssertFalse(ContainerOverview.needsAttention(containers: [restarting], alertedIDs: [], troubledIDs: [apiID], acknowledgedIDs: [apiID]))
     }
 }
