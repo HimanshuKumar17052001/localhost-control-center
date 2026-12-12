@@ -19,7 +19,8 @@ enum NotchStyle {
     /// where every text style below clears 4.5:1, the red included; over dark
     /// content it is close to black.
     static let materialTint = 0.76
-    static let rowCornerRadius: CGFloat = 7
+    /// The panel's bottom corners (16) minus its 8pt inset.
+    static let rowCornerRadius: CGFloat = 8
     static let success = Color(red: 0.45, green: 0.90, blue: 0.55)
     static let warning = Color(red: 1.0, green: 0.74, blue: 0.32)
     static let failure = Color(red: 1.0, green: 0.56, blue: 0.53)
@@ -129,9 +130,9 @@ struct RowText<Title: View, Detail: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 5) { title }
+            HStack(spacing: 6) { title }
                 .lineLimit(1)
-            HStack(spacing: 5) { detail }
+            HStack(spacing: 6) { detail }
                 .font(PanelFont.detail)
                 .foregroundColor(NotchStyle.secondaryText)
                 .lineLimit(1)
@@ -158,14 +159,14 @@ struct RowAction: View {
             Button(action: action) {
                 // The glyph and the pill carry the color; the label stays white, since
                 // colored text on a pill of its own color drops below 4.5:1.
-                HStack(spacing: 3) {
+                HStack(spacing: 4) {
                     Image(systemName: symbol)
-                        .font(.system(size: 10.5, weight: .bold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(tint)
                     Text(label).font(PanelFont.label)
                         .foregroundColor(NotchStyle.primaryText)
                 }
-                .padding(.horizontal, 7)
+                .padding(.horizontal, 8)
                 .frame(height: 20)
                 .background(Capsule().fill(tint.opacity(isHovered ? 0.22 : 0.14)))
                 .contentShape(Capsule())
@@ -203,7 +204,7 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundColor(tint)
                 .frame(width: 20, height: 20)
                 .contentShape(Rectangle())
@@ -236,7 +237,7 @@ struct Badge: View {
         Text(text)
             .font(PanelFont.label)
             .foregroundColor(color)
-            .padding(.horizontal, 5)
+            .padding(.horizontal, 6)
             .padding(.vertical, 1)
             .background(Capsule().strokeBorder(color.opacity(0.6), lineWidth: 1))
             .help(help ?? text)
@@ -252,7 +253,7 @@ struct Banner: View {
     var body: some View {
         HStack(alignment: .top, spacing: 6) {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 11))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundColor(color)
             Text(text)
                 .font(PanelFont.detail)
@@ -319,9 +320,10 @@ struct PanelSection<Accessory: View, Content: View>: View {
                 .fill(NotchStyle.hairline)
                 .frame(height: 1)
                 .padding(.horizontal, 8)
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
+                // Stronger than a row title by size and color, not by a heavier weight.
                 Text(title)
-                    .font(.system(size: 12, weight: .bold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchStyle.primaryText)
                 if let count {
                     Text(count)

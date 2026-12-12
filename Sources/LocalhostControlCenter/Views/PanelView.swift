@@ -91,7 +91,7 @@ struct PanelView: View {
             .padding(.bottom, PanelView.bottomPadding)
             .onReceive(state.$scrollRequest.removeDuplicates().dropFirst()) { request in
                 guard let request else { return }
-                withAnimation(.easeOut(duration: 0.22)) { proxy.scrollTo(request.tab, anchor: .top) }
+                withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(request.tab, anchor: .top) }
             }
         }
         .onPreferenceChange(HeaderHeightKey.self) { headerHeight = $0 }
@@ -108,7 +108,7 @@ struct PanelView: View {
                 let tabs = PanelTab.allCases.filter { $0 != .context || showsContext }
                 ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
                     if index > 0 {
-                        Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, 7)
+                        Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, 8)
                     }
                     JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab)) {
                         state.jump(to: tab)
@@ -162,7 +162,7 @@ struct PanelView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: hiddenBelow > 0 ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 9, weight: .bold))
+                    .font(.system(size: 9, weight: .semibold))
                 Text(hiddenBelow > 0 ? "\(hiddenBelow) more below" : "Back to top")
             }
             .font(PanelFont.label)
@@ -223,7 +223,7 @@ private struct JumpLink: View {
                         .font(PanelFont.labelNumber)
                         .foregroundColor(NotchStyle.secondaryText)
                 }
-                if let dot { Circle().fill(dot).frame(width: 5, height: 5) }
+                if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
             }
             .contentShape(Rectangle())
         }

@@ -34,7 +34,8 @@ private struct KubeRow: View {
         HStack(spacing: 8) {
             // The same red dot as the collapsed notch for a production context.
             ZStack {
-                RowIcon(symbol: "steeringwheel", color: production ? NotchStyle.failure : NotchStyle.info)
+                // Icons take their text's color; red only means production.
+                RowIcon(symbol: "steeringwheel", color: production ? NotchStyle.failure : NotchStyle.secondaryText)
                 if production {
                     Circle().fill(NotchStyle.failure).frame(width: 6, height: 6).offset(x: 6, y: -6)
                 }
@@ -47,7 +48,7 @@ private struct KubeRow: View {
                     .truncationMode(.middle)
                     .help(context.name)
                 if production {
-                    Badge(text: "PROD", color: NotchStyle.failure, help: "You marked this context as production")
+                    Badge(text: "Prod", color: NotchStyle.failure, help: "You marked this context as production")
                 }
             } detail: {
                 Text("namespace \(context.effectiveNamespace)")
@@ -94,10 +95,10 @@ private struct SwitchButton: View {
         } label: {
             HStack(spacing: 3) {
                 Text("Switch").font(PanelFont.label)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold))
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
             }
             .foregroundColor(NotchStyle.primaryText)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 8)
             .frame(height: 20)
             .background(Capsule().fill(Color.white.opacity(isHovered ? 0.18 : 0.10)))
             .contentShape(Capsule())

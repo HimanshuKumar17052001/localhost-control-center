@@ -28,7 +28,7 @@ struct ToastView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 7) {
+            HStack(spacing: 8) {
                 Image(systemName: alert.symbolName)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(NotchStyle.color(for: alert.severity))

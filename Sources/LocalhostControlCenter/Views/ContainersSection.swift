@@ -101,7 +101,7 @@ private struct ContainerRow: View {
         HStack(spacing: 8) {
             Circle()
                 .fill(NotchStyle.color(for: level))
-                .frame(width: 7, height: 7)
+                .frame(width: 8, height: 8)
                 .frame(width: 16)
                 .help(container.status)
                 .accessibilityLabel(container.status)
@@ -110,7 +110,7 @@ private struct ContainerRow: View {
                 Text(container.displayName).font(PanelFont.titleBold).foregroundColor(NotchStyle.primaryText).layoutPriority(1)
                 if isMuted {
                     Image(systemName: "bell.slash.fill")
-                        .font(.system(size: 9))
+                        .font(.system(size: 10.5, weight: .medium))
                         .foregroundColor(NotchStyle.secondaryText)
                         .help("Alerts muted until it has been healthy for 10 minutes")
                 }
@@ -132,9 +132,15 @@ private struct ContainerRow: View {
             Spacer(minLength: 4)
 
             if container.state == .running {
+                // Only measured values: CPU needs two samples, so it appears a poll
+                // after the panel opens instead of showing a dash.
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text(Formatting.formatPercent(usage?.cpuPercent)).font(PanelFont.number).foregroundColor(NotchStyle.primaryText)
-                    Text(Formatting.formatMemory(used: usage?.memoryUsed, limit: usage?.memoryLimit)).font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText)
+                    if let cpu = usage?.cpuPercent, cpu.isFinite {
+                        Text(Formatting.formatPercent(cpu)).font(PanelFont.number).foregroundColor(NotchStyle.primaryText)
+                    }
+                    if let used = usage?.memoryUsed {
+                        Text(Formatting.formatMemory(used: used, limit: usage?.memoryLimit)).font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText)
+                    }
                 }
                 .lineLimit(1)
                 .help("CPU and memory (used / limit)")

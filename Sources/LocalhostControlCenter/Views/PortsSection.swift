@@ -149,7 +149,7 @@ private struct Group_<Children: View>: View {
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(NotchStyle.secondaryText)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
                         .frame(width: 20, height: 20)
@@ -219,7 +219,7 @@ private struct PortRow: View {
             } detail: {
                 if case .stopContainer(_, let name) = action {
                     Label(name, systemImage: "shippingbox")
-                        .foregroundColor(NotchStyle.info)
+                        .foregroundColor(NotchStyle.primaryText)
                         .layoutPriority(1)
                 }
                 if case .systemService(let label, _) = action, label != "System" {
@@ -270,7 +270,7 @@ private struct PortRow: View {
             if isKilling {
                 ProgressView().controlSize(.small).frame(width: 20)
             } else if needsForce {
-                RowAction(symbol: "bolt.fill", label: "Force Kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(port.pid)", rowHovered: true) { onKill(true) }
+                RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(port.pid)", rowHovered: true) { onKill(true) }
             } else {
                 RowAction(symbol: "xmark", label: "Kill", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(port.pid)", rowHovered: isHovered) { onKill(false) }
             }
@@ -278,7 +278,7 @@ private struct PortRow: View {
             if busyContainerIDs.contains(id) {
                 ProgressView().controlSize(.small).frame(width: 20)
             } else {
-                RowAction(symbol: "stop.fill", label: "Stop Container", tint: NotchStyle.warning, help: "docker stop \(name)", rowHovered: isHovered) { onStopContainer(id) }
+                RowAction(symbol: "stop.fill", label: "Stop container", tint: NotchStyle.warning, help: "docker stop \(name)", rowHovered: isHovered) { onStopContainer(id) }
             }
         case .managedByContainerRuntime:
             RowStatusGlyph(symbol: "lock.fill", help: "Forwarded by the container runtime. Killing it would break every container.")
@@ -328,8 +328,8 @@ private struct TunnelRow: View {
                 .frame(width: 48, alignment: .leading)
             RowText {
                 Image(systemName: tunnel.kind == .kubectlPortForward ? "steeringwheel" : "lock.shield")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(NotchStyle.info)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundColor(NotchStyle.secondaryText)
                 Text(tunnel.target).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
             } detail: {
                 Text(TunnelRow.detail(tunnel))
