@@ -59,11 +59,18 @@ public struct SilhouetteParams: Equatable, Sendable {
         let neck = max(neckWidth, 0)
         let flare = max(flare, 0)
         let height = max(self.height, 0)
+        // How far the body steps out past the neck on each side, and that as a share
+        // of the flare: 1 for a body with shoulders, 0 for one as narrow as the neck.
+        let side = max((bodyWidth - neck) / 2, 0)
+        let ears = flare > 0 ? min(side / flare, 1) : 1
         guard hasBody else {
-            // Only the strip: round bottom corners at the collapsed height, square
-            // by the time the strip reaches the body's top.
+            // Only the strip, with round bottom corners. When a body with shoulders is
+            // about to grow out of it (opening), the corners square off by the time
+            // the strip reaches the body's top, where the body appears. With no body to
+            // meet (the end of a close narrows the body into the neck first) they stay
+            // round, so the notch slides back into the menu bar in its own shape.
             let span = max(bodyTop - stripHeight, 0.001)
-            let squaring = min(max((height - stripHeight) / span, 0), 1)
+            let squaring = ears * min(max((height - stripHeight) / span, 0), 1)
             let width = neck + 2 * flare
             let rect = CGRect(x: (windowWidth - width) / 2, y: 0, width: width, height: height)
             return (rect, NotchSilhouette.Metrics(
@@ -76,11 +83,27 @@ public struct SilhouetteParams: Equatable, Sendable {
         let rect = CGRect(x: (windowWidth - width) / 2, y: 0, width: width, height: height)
         // The fillet grows with the body, so it does not pop in when the body appears.
         let room = height - bodyTop
+        // Bottom corners: the body's, turning into the strip's as the body narrows into
+        // the neck. A body that is barely wider than the neck and shallower than its
+        // corners lets them start above its top (the step there is too small to see),
+        // so a close ends on round corners instead of a square bar. A step of half a
+        // point or more stays below the menu bar.
+        let corner = stripBottom + (bottom - stripBottom) * ears
+        let rise = (1 - ears) * max(corner - room, 0)
+        let menuBarBottom = bodyTop - SilhouetteTargets.bodyGap
+        let highest = flare + (menuBarBottom - flare) * SilhouetteParams.smoothstep(side / 0.5)
+        let neckDepth = max(bodyTop - rise, min(highest, bodyTop))
         return (rect, NotchSilhouette.Metrics(
-            neckWidth: neck, neckDepth: bodyTop, flare: flare,
-            fillet: min(fillet, room), shoulder: shoulder, bottom: bottom,
+            neckWidth: neck, neckDepth: neckDepth, flare: flare,
+            fillet: min(fillet, room), shoulder: shoulder, bottom: corner,
             bodyInset: (width - body) / 2
         ))
+    }
+
+    /// 0 below 0, 1 above 1, and an S-curve between: no kink where a blend starts or ends.
+    static func smoothstep<T: BinaryFloatingPoint>(_ x: T) -> T {
+        let t = min(max(x, 0), 1)
+        return t * t * (3 - 2 * t)
     }
 
     public func path(windowWidth: CGFloat) -> CGPath {
@@ -115,11 +138,13 @@ public enum SilhouetteTargets {
             self.flare = flare
         }
 
-        /// The body starts this far below the screen edge: 8pt under the menu bar,
-        /// so the fillets (8pt) sit entirely below it.
-        public var bodyTop: CGFloat { max(menuBarHeight, notchHeight) + 8 }
+        /// The body starts this far below the screen edge: `bodyGap` under the menu
+        /// bar, so the fillets (8pt) sit entirely below it.
+        public var bodyTop: CGFloat { max(menuBarHeight, notchHeight) + SilhouetteTargets.bodyGap }
     }
 
+    /// Space between the menu bar and the top of the body.
+    public static let bodyGap: CGFloat = 8
     static let fillet: CGFloat = 8
     static let shoulder: CGFloat = 14
     static let stripBottom: CGFloat = 12
@@ -128,10 +153,11 @@ public enum SilhouetteTargets {
     /// The resting strip: the notch plus a wing on each side.
     public static func collapsed(_ g: Geometry) -> SilhouetteParams {
         let neck = g.notchWidth + 2 * g.wing - 2 * g.flare
-        // The body starts as wide as the strip, so its widening shows from the
-        // first frame it appears below the menu bar.
+        // The body is as narrow as the neck: it grows out of the neck when the panel
+        // opens and goes back into it when it closes, so both ends of a motion are the
+        // notch's own shape.
         return SilhouetteParams(
-            neckWidth: neck, bodyWidth: neck + 2 * g.flare, height: g.notchHeight, bodyTop: g.bodyTop,
+            neckWidth: neck, bodyWidth: neck, height: g.notchHeight, bodyTop: g.bodyTop,
             flare: g.flare, fillet: 0, shoulder: 0, bottom: bodyBottom,
             stripBottom: stripBottom, stripHeight: g.notchHeight
         )

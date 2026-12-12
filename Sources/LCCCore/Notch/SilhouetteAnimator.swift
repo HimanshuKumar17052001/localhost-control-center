@@ -46,12 +46,10 @@ public struct SpringValue: Equatable, Sendable {
 
 /// What the notch shows besides its outline: the panel content, the toast and the
 /// wing counters, each with its own opacity. `bodyOpacity` fades the outline below
-/// the menu bar (material, tint, shadow, hairline): the springs fade it over the
-/// body's first `SilhouetteAnimator.bodyFadeDepth` points, so a body that is only a
-/// few points deep (the start of an opening, the end of a closing) never shows as a
-/// hard line under the menu bar; Reduce Motion cross-fades it. `shadowOpacity`
-/// scales the drop shadow, which fades in with the drop and out at the start of a
-/// close. The strip inside the menu bar is always opaque.
+/// the menu bar (material, tint, shadow, hairline); only Reduce Motion uses it: the
+/// springs keep the outline solid and move its shape. `shadowOpacity` scales the
+/// drop shadow, which fades in with the drop and out at the start of a close. The
+/// strip inside the menu bar is always opaque.
 public struct SilhouetteFrame: Equatable, Sendable {
     public var params: SilhouetteParams
     public var contentOpacity: Double
@@ -76,13 +74,7 @@ public struct SilhouetteFrame: Equatable, Sendable {
     /// than the body's depth allows (a shallow body casts a light shadow).
     public var shadowStrength: Double {
         let depth = Double(max(params.height - params.bodyTop, 0))
-        return shadowOpacity * SilhouetteFrame.smoothstep(depth / 40)
-    }
-
-    /// 0 below 0, 1 above 1, and an S-curve between: no kink where a fade starts or ends.
-    static func smoothstep(_ x: Double) -> Double {
-        let t = min(max(x, 0), 1)
-        return t * t * (3 - 2 * t)
+        return shadowOpacity * SilhouetteParams.smoothstep(depth / 40)
     }
 }
 
@@ -186,52 +178,63 @@ public struct SilhouetteTrajectory: Equatable, Sendable {
     }
 }
 
-/// Moves the notch between its resting shapes with staged springs.
+/// Moves the notch between its resting shapes with springs.
 ///
-/// Opening (growing) over `duration` T: the width group (neck, body width, the
-/// first `lip` points of the drop, fillets, shoulders) starts at once, the drop
-/// (height, bottom radius) at 25% of T, and the content fades in from 60% of T.
-/// Closing (shrinking) runs the same stages in reverse order: content fades out
-/// at once, the drop starts at 10% of T and the width group at 20% of T, so the
-/// content is gone first, then the height, and the width finishes last; the lip
-/// trails (85% of T) so the narrowing shows below the menu bar. Opening reaches
-/// its shape and full content in about 400ms (the drop then settles from a 3%
-/// bounce); closing is within 2% of the strip by about 400ms.
-/// Geometry springs use `response` 0.38 / damping 0.75; fades are critically
-/// damped and short (0.16s) so they finish inside their stage.
+/// Opening (growing) is staged over `duration` T: the width group (neck, body width,
+/// the first `lip` points of the drop, fillets, shoulders) starts at once, the drop
+/// (height, bottom radius) at 25% of T, and the content fades in from 60% of T. It
+/// reaches its shape and full content in about 400ms; the drop then settles from a
+/// 3% bounce. Geometry springs use `response` 0.38 / damping 0.75; fades are
+/// critically damped and short (0.16s) so they finish inside their stage.
 ///
-/// While shrinking nothing passes its target, so the strip never gets smaller
-/// than the collapsed notch and the counters are never clipped; the neck, which
-/// sits in the menu bar, never overshoots either way.
+/// Closing (shrinking) is one motion back into the notch. The content fades out at
+/// once; from 10% of T the whole shape moves on critically damped springs. The body's
+/// step past the neck shrinks in proportion to its depth, so the shape keeps its
+/// proportions on the way in and is as narrow as the neck when it reaches the menu
+/// bar; then the notch's own round-cornered shape slides back up into it. Nothing
+/// waits between the panel and the notch. Each part aims a little past its target
+/// (`shrinkLanding` of its travel) and stops on it, so the last points do not creep:
+/// the shape is back in the notch in about 350ms. The lip joins the drop, so the
+/// height retracts as one value.
+///
+/// Nothing passes its target while shrinking, so the strip never gets smaller than
+/// the collapsed notch and the counters are never clipped; the neck, which sits in
+/// the menu bar, never overshoots either way.
 public struct SilhouetteAnimator: Sendable {
     public static let duration: Double = 0.40
     public static let geometryResponse: Double = 0.38
     public static let geometryDamping: Double = 0.75
     public static let fadeResponse: Double = 0.16
-    /// How much of the drop below the strip moves with the width stage, so the
-    /// widening shows below the menu bar instead of inside it.
+    /// How much of the drop below the strip moves with the width stage when opening,
+    /// so the widening shows below the menu bar instead of inside it.
     public static let lip: CGFloat = 20
     public static let lipResponse: Double = 0.14
     public static let widthDamping: Double = 1.0
-    /// The body below the menu bar fades in over its first this many points of depth
-    /// (and out over its last ones): the band left at the end of a close (the 20pt
-    /// lip, then less) is never drawn at full contrast, so it cannot read as a hard
-    /// line under the menu bar. Twice the lip, so the lip itself is half transparent.
-    public static let bodyFadeDepth: CGFloat = 40
+    /// The height's spring while closing (critically damped).
+    public static let shrinkResponse: Double = 0.34
+    /// The sides' spring while closing: quicker than the height, so they reach the
+    /// neck a few frames before the bottom reaches the menu bar.
+    public static let shrinkWidthResponse: Double = 0.30
+    /// While closing, each part aims this fraction of its travel past its target and
+    /// stops on it: it arrives at a few points a frame instead of creeping in.
+    public static let shrinkLanding: Double = 0.03
     /// The drop shadow's fade (critically damped): out from the start of a close, so
     /// it is gone before the body is shallow; in with the drop when opening.
     public static let shadowResponse: Double = 0.24
     /// Stage starts as fractions of `duration`.
     static let growDropDelay = 0.25
     static let growContentDelay = 0.6
-    static let shrinkDropDelay = 0.1
-    static let shrinkWidthDelay = 0.2
-    static let shrinkLipDelay = 0.85
+    /// A close waits this long before the shape moves, so the content is mostly faded.
+    static let shrinkDelay = 0.1
     /// Longest stretch integrated in one step.
     static let maxStep: Double = 0.1
 
     enum Field: CaseIterable {
         case neck, body, lip, drop, fillet, shoulder, bottom, content, toast, wings, shadow
+
+        static let geometry: [Field] = [.neck, .body, .lip, .drop, .fillet, .shoulder, .bottom]
+
+        var isFade: Bool { self == .content || self == .toast || self == .wings }
     }
 
     public private(set) var frame: SilhouetteFrame
@@ -241,6 +244,18 @@ public struct SilhouetteAnimator: Sendable {
     /// Lower bound per field while shrinking (no undershoot).
     private var floors: [Field: Double] = [:]
     private var ceilings: [Field: Double] = [:]
+    /// Where each field rests when its motion ends (a landing spring aims past it).
+    private var goals: [Field: Double] = [:]
+    /// Fields that aim past their goal and stop on it: the shape, while closing.
+    private var landing: Set<Field> = []
+    /// After a close the lip is part of the drop (one height); an opening splits it
+    /// out again.
+    private var merged = false
+    /// While closing into the notch, how far the body steps out past the neck shrinks
+    /// in proportion to its depth below the menu bar: the step and the depth when the
+    /// close began. So the shape keeps its proportions on the way in, and the step is
+    /// gone exactly when the body is: a short toast closes as cleanly as the panel.
+    private var coupling: (step: Double, depth: Double)?
     private var base: SilhouetteParams
     private var time: Double = 0
 
@@ -273,6 +288,7 @@ public struct SilhouetteAnimator: Sendable {
         springs[.wings]?.target = wingsOpacity
         springs[.bottom]?.value = Double(params.bottom)
         springs[.bottom]?.target = Double(params.bottom)
+        syncGoals()
         rebuildFrame()
     }
 
@@ -290,10 +306,22 @@ public struct SilhouetteAnimator: Sendable {
         now: Double
     ) {
         settleClock(now)
+        // An opening that turns back a close still in motion continues from where the
+        // shape is, without waiting for the widening stage.
+        let reversing = growing && merged && isAnimating
+        // A close lets the content fade for a moment before the shape moves.
+        let fadingOut = (frame.contentOpacity > 0.05 && contentOpacity < frame.contentOpacity)
+            || (frame.toastOpacity > 0.05 && toastOpacity < frame.toastOpacity)
+        coupleSides(growing: growing, target: target)
         // Constants of the geometry follow the target at once.
         base = target
+        if growing { splitHeight() } else { mergeHeight() }
+        configureSprings(growing: growing)
+        landing = []
+        let height = (springs[.lip]?.value ?? 0) + (springs[.drop]?.value ?? 0)
         let extra = Double(max(target.height - target.stripHeight, 0))
-        let lip = min(extra, Double(Self.lip))
+        // Closing moves the whole height as one value: no lip waits at the end.
+        let lip = growing ? min(extra, Double(Self.lip)) : 0
         let targets: [Field: Double] = [
             .neck: Double(target.neckWidth),
             .body: Double(target.bodyWidth),
@@ -309,42 +337,38 @@ public struct SilhouetteAnimator: Sendable {
         ]
         let t = Self.duration
         for (field, value) in targets {
-            guard var spring = springs[field] else { continue }
-            let isFade = field == .content || field == .toast || field == .wings
+            guard let start = springs[field]?.value else { continue }
             let delay: Double
             if field == .shadow {
-                // In with the drop, out at once: no shadow is left around the thin
-                // body at the end of a close.
-                delay = value > spring.value ? Self.growDropDelay * t : 0
-            } else if isFade {
+                // In with the drop, out at once: no shadow is left around the body at
+                // the end of a close.
+                delay = value > start ? Self.growDropDelay * t : 0
+            } else if field.isFade {
                 // Fades out start at once; fades in wait for the shape.
-                let fadingIn = value > spring.value
-                delay = fadingIn ? Self.growContentDelay * t : 0
+                delay = value > start ? Self.growContentDelay * t : 0
+            } else if !growing {
+                // Closing: the whole shape moves as one, once the content has mostly faded.
+                delay = fadingOut ? Self.shrinkDelay * t : 0
+                landing.insert(field)
             } else if field == .drop || field == .bottom {
-                delay = (growing ? Self.growDropDelay : Self.shrinkDropDelay) * t
-            } else if field == .lip {
-                // The mirror of opening: the lip leads when the notch grows and
-                // trails when it shrinks, so the body appears before it widens and
-                // disappears after it has narrowed (no thin, wide sliver).
-                delay = growing ? 0 : Self.shrinkLipDelay * t
+                delay = reversing && height > Double(Self.lip) ? 0 : Self.growDropDelay * t
             } else {
-                delay = growing ? 0 : Self.shrinkWidthDelay * t
+                delay = 0
             }
-            if delay <= 0 {
-                spring.target = value
-                pending[field] = nil
-            } else {
-                pending[field] = (value, now + delay)
-            }
-            springs[field] = spring
-            let start = spring.value
+            goals[field] = value
             floors[field] = nil
             ceilings[field] = nil
             if field == .neck {
                 floors[field] = min(start, value)
                 ceilings[field] = max(start, value)
-            } else if !growing && !isFade && field != .shadow && value < start {
-                floors[field] = value
+            } else if !growing && !field.isFade && field != .shadow {
+                if value < start { floors[field] = value } else if value > start { ceilings[field] = value }
+            }
+            if delay <= 0 {
+                pending[field] = nil
+                activate(field)
+            } else {
+                pending[field] = (value, now + delay)
             }
         }
         time = now
@@ -362,6 +386,7 @@ public struct SilhouetteAnimator: Sendable {
         set(.content, contentOpacity)
         set(.toast, toastOpacity)
         set(.shadow, target.hasBody ? 1 : 0)
+        syncGoals()
         rebuildFrame()
     }
 
@@ -382,8 +407,9 @@ public struct SilhouetteAnimator: Sendable {
             advance(by: min(next, now) - clock)
             clock = min(next, now)
             for (field, entry) in pending where entry.at <= clock {
-                springs[field]?.target = entry.target
                 pending[field] = nil
+                goals[field] = entry.target
+                activate(field)
             }
         }
         time = max(time, now)
@@ -398,11 +424,14 @@ public struct SilhouetteAnimator: Sendable {
     public mutating func catchUp(to now: Double) {
         guard now > time else { return }
         if now - time > 3 {
-            for (field, entry) in pending { springs[field]?.target = entry.target }
             pending.removeAll()
+            landing.removeAll()
             for field in Field.allCases {
                 guard var spring = springs[field] else { continue }
-                spring.value = spring.target
+                // The goal, not the spring's target: a landing spring aims past it.
+                let goal = goals[field] ?? spring.target
+                spring.value = goal
+                spring.target = goal
                 spring.velocity = 0
                 springs[field] = spring
             }
@@ -444,6 +473,99 @@ public struct SilhouetteAnimator: Sendable {
         springs[field]?.velocity = 0
     }
 
+    private mutating func syncGoals() {
+        for field in Field.allCases { goals[field] = springs[field]?.target }
+    }
+
+    /// Points a field's spring at its goal; a landing field aims past it (and
+    /// `advance` stops it on the goal).
+    private mutating func activate(_ field: Field) {
+        guard var spring = springs[field], let goal = goals[field] else { return }
+        let travel = goal - spring.value
+        if landing.contains(field), abs(travel) > 0.01 {
+            spring.target = goal + Self.shrinkLanding * travel
+        } else {
+            landing.remove(field)
+            spring.target = goal
+        }
+        springs[field] = spring
+    }
+
+    /// Opening staging (the lip leads, the drop follows) or one spring for the whole
+    /// shape while closing.
+    private mutating func configureSprings(growing: Bool) {
+        for field in Field.geometry {
+            let response: Double, damping: Double
+            if !growing {
+                let isHeight = field == .lip || field == .drop || field == .bottom
+                (response, damping) = (isHeight ? Self.shrinkResponse : Self.shrinkWidthResponse, 1)
+            } else if field == .lip {
+                (response, damping) = (Self.lipResponse, 1)
+            } else if field == .drop || field == .bottom {
+                (response, damping) = (Self.geometryResponse, Self.geometryDamping)
+            } else {
+                (response, damping) = (Self.geometryResponse, Self.widthDamping)
+            }
+            springs[field]?.response = response
+            springs[field]?.damping = damping
+        }
+    }
+
+    /// Starts or ends the coupling of the body's step to its depth (see `coupling`).
+    /// A close into a shape with no body couples them from the frame on screen; any
+    /// other transition hands the drawn width, and its speed, back to the body spring.
+    private mutating func coupleSides(growing: Bool, target: SilhouetteParams) {
+        let now = frame.params
+        let depth = Double(now.height - now.bodyTop)
+        if let coupling {
+            let heightSpeed = (springs[.lip]?.velocity ?? 0) + (springs[.drop]?.velocity ?? 0)
+            let following = depth > 0 && depth < coupling.depth && coupling.depth > 0
+            let stepSpeed = following ? coupling.step / coupling.depth * heightSpeed : 0
+            let neckSpeed = springs[.neck]?.velocity ?? 0
+            springs[.body]?.value = Double(now.bodyWidth)
+            springs[.body]?.velocity = neckSpeed + 2 * stepSpeed
+            self.coupling = nil
+        }
+        if !growing && !target.hasBody && now.hasBody && depth > 0.5 {
+            coupling = (Double(max((now.bodyWidth - now.neckWidth) / 2, 0)), depth)
+        }
+    }
+
+    /// Closing: the lip's value, speed and aim move into the drop, so the height is
+    /// one value on one spring.
+    private mutating func mergeHeight() {
+        defer { merged = true }
+        guard !merged, var lip = springs[.lip], var drop = springs[.drop] else { return }
+        drop.value += lip.value
+        drop.velocity += lip.velocity
+        drop.target += lip.target
+        lip.value = 0
+        lip.velocity = 0
+        lip.target = 0
+        springs[.lip] = lip
+        springs[.drop] = drop
+    }
+
+    /// Opening after a close: up to `lip` points of the height are the lip again. The
+    /// height and its speed carry over; each part holds still until its stage starts.
+    private mutating func splitHeight() {
+        defer { merged = false }
+        guard merged, var lip = springs[.lip], var drop = springs[.drop] else { return }
+        let height = max(lip.value + drop.value, 0)
+        let speed = lip.velocity + drop.velocity
+        if height <= Double(Self.lip) {
+            (lip.value, lip.velocity) = (height, speed)
+            (drop.value, drop.velocity) = (0, 0)
+        } else {
+            (lip.value, lip.velocity) = (Double(Self.lip), 0)
+            (drop.value, drop.velocity) = (height - Double(Self.lip), speed)
+        }
+        lip.target = lip.value
+        drop.target = drop.value
+        springs[.lip] = lip
+        springs[.drop] = drop
+    }
+
     /// Brings the clock to `now`. A settled animator has nothing to integrate, so its
     /// clock just jumps (the first transition must not integrate from time 0).
     private mutating func settleClock(_ now: Double) {
@@ -467,6 +589,14 @@ public struct SilhouetteAnimator: Sendable {
                 spring.value = ceiling
                 spring.velocity = min(spring.velocity, 0)
             }
+            // A landing spring stops on its goal as it reaches it.
+            if landing.contains(field), pending[field] == nil, let goal = goals[field],
+               (spring.target - goal) * (spring.value - goal) >= 0 {
+                spring.value = goal
+                spring.velocity = 0
+                spring.target = goal
+                landing.remove(field)
+            }
             springs[field] = spring
         }
     }
@@ -477,16 +607,19 @@ public struct SilhouetteAnimator: Sendable {
         params.neckWidth = CGFloat(v(.neck))
         params.bodyWidth = max(CGFloat(v(.body)), params.neckWidth)
         params.height = base.stripHeight + CGFloat(max(v(.lip), 0) + max(v(.drop), 0))
+        if let coupling {
+            let depth = Double(params.height - params.bodyTop)
+            let share = coupling.depth > 0 ? min(max(depth / coupling.depth, 0), 1) : 0
+            params.bodyWidth = params.neckWidth + CGFloat(2 * coupling.step * share)
+        }
         params.fillet = CGFloat(max(v(.fillet), 0))
         params.shoulder = CGFloat(max(v(.shoulder), 0))
         params.bottom = CGFloat(max(v(.bottom), 0))
-        let depth = Double(max(params.height - params.bodyTop, 0))
         frame = SilhouetteFrame(
             params: params,
             contentOpacity: min(max(v(.content), 0), 1),
             toastOpacity: min(max(v(.toast), 0), 1),
             wingsOpacity: min(max(v(.wings), 0), 1),
-            bodyOpacity: SilhouetteFrame.smoothstep(depth / Double(Self.bodyFadeDepth)),
             shadowOpacity: min(max(v(.shadow), 0), 1)
         )
     }

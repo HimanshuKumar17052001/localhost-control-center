@@ -66,13 +66,49 @@ final class SilhouetteParamsTests: XCTestCase {
         }
     }
 
-    func testStripCornersSquareOffAsItReachesTheBody() {
+    /// Opening: a body with shoulders is about to grow out of the strip, so the strip's
+    /// corners square off by the time it reaches the body's top.
+    func testStripCornersSquareOffWhereABodyWithShouldersAppears() {
         var p = SilhouetteTargets.collapsed(g)
         XCTAssertEqual(p.layout(windowWidth: window).metrics.bottom, 12, accuracy: 0.001)
+        p.bodyWidth = 300
         p.height = (32 + 41) / 2
         XCTAssertEqual(p.layout(windowWidth: window).metrics.bottom, 6, accuracy: 0.001)
         p.height = 41
         XCTAssertEqual(p.layout(windowWidth: window).metrics.bottom, 0, accuracy: 0.001)
+    }
+
+    /// Closing: the body is already as narrow as the neck, so the strip keeps its round
+    /// corners all the way back into the notch (no square bar under the menu bar).
+    func testStripWithNoBodyToMeetKeepsRoundCorners() {
+        var p = SilhouetteTargets.collapsed(g)
+        XCTAssertEqual(p.bodyWidth, p.neckWidth, "the resting body is the neck")
+        for height in stride(from: CGFloat(32), through: 60, by: 1) {
+            p.height = height
+            let (rect, metrics) = p.layout(windowWidth: window)
+            let corner = NotchSilhouette.clamped(metrics, in: rect.size).bottom
+            XCTAssertEqual(corner, 12, accuracy: 0.001, "round corners at height \(height)")
+        }
+    }
+
+    /// A body barely wider than the neck and shallower than its corners lets the
+    /// corners start above its top; a step of half a point or more stays below the
+    /// menu bar (33pt).
+    func testShallowNarrowBodyKeepsRoundCornersAndItsStepBelowTheMenuBar() {
+        var p = SilhouetteTargets.collapsed(g)
+        p.height = 45
+        p.bodyWidth = p.neckWidth + 0.2
+        var (rect, metrics) = p.layout(windowWidth: window)
+        var clamped = NotchSilhouette.clamped(metrics, in: rect.size)
+        XCTAssertGreaterThan(clamped.bottom, 11, "round, not limited to the 4pt depth")
+        p.bodyWidth = p.neckWidth + 2
+        (rect, metrics) = p.layout(windowWidth: window)
+        clamped = NotchSilhouette.clamped(metrics, in: rect.size)
+        XCTAssertGreaterThanOrEqual(clamped.neckDepth, 33, "a visible step stays below the menu bar")
+        XCTAssertGreaterThan(clamped.bottom, 8)
+        // A body with full shoulders is drawn as before: the step at the body's top.
+        p.bodyWidth = 352
+        XCTAssertEqual(p.layout(windowWidth: window).metrics.neckDepth, 41, accuracy: 0.001)
     }
 
     func testHitRectsUseScreenCoordinates() {

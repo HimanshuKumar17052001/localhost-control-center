@@ -59,34 +59,50 @@ final class SilhouetteAnimatorTests: XCTestCase {
         }
     }
 
-    func testClosingRunsInReverseAndNeverShrinksBelowTheStrip() {
+    /// A close is one motion back into the notch: the content fades first, then the
+    /// height and the width move together on one spring and land on the same frame.
+    /// No frame stands still between the panel and the notch. (The staged close parked
+    /// a 20pt band under the menu bar for five frames, then retracted it.)
+    func testClosingIsOneMotionBackIntoTheNotch() {
         var animator = SilhouetteAnimator(resting: collapsed)
         open(&animator, at: 0)
         _ = frames(&animator, from: 0, count: 90)
         animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 1.5)
-        let closing = frames(&animator, from: 1.5, count: 60)
-        // Content fades first, the drop follows, and the width starts last.
-        XCTAssertLessThan(closing[9].contentOpacity, 0.05)
+        let closing = [animator.frame] + frames(&animator, from: 1.5, count: 60)
         XCTAssertEqual(closing[0].params.height, 521, accuracy: 0.5)
-        XCTAssertLessThan(closing[3].params.height, 515, "the drop starts within a few frames")
-        XCTAssertEqual(closing[3].params.bodyWidth, 352, accuracy: 0.5, "width waits for the drop")
-        // The width finishes last: when the drop is down to the lip the body is still
-        // narrowing, and the narrowing shows below the menu bar for at least 15 frames.
-        let lipReached = closing.firstIndex { $0.params.height <= 32 + SilhouetteAnimator.lip + 0.5 } ?? 0
-        XCTAssertGreaterThan(closing[lipReached].params.bodyWidth - closing[lipReached].params.stripWidth, 5)
-        func visibleWidth(_ f: SilhouetteFrame) -> CGFloat {
-            f.params.height - f.params.bodyTop >= 1 ? max(f.params.bodyWidth, f.params.stripWidth) : f.params.stripWidth
+        XCTAssertLessThan(closing[9].contentOpacity, 0.05, "the content fades first")
+        XCTAssertLessThan(closing[4].params.height, 515, "the shape moves within a few frames")
+        let landed = closing.firstIndex { $0.params == collapsed } ?? closing.count
+        XCTAssertLessThanOrEqual(landed, Int(0.4 * 60), "back in the notch by 400ms")
+        // From its first move until it lands the height falls in every frame: it never parks.
+        let moving = closing.firstIndex { $0.params.height < 520.5 } ?? 0
+        for i in moving..<(landed - 1) {
+            XCTAssertGreaterThan(closing[i].params.height - closing[i + 1].params.height, 0.5,
+                                 "frame \(i) stands still at height \(closing[i].params.height)")
         }
-        let narrowing = closing.filter { abs(visibleWidth($0) - 352) > 0.5 && abs(visibleWidth($0) - 283) > 0.5 }
-        XCTAssertGreaterThanOrEqual(narrowing.count, 15, "width moves for at least 15 frames")
+        // The sides move with the height and are never behind it: the body is back to
+        // the neck's width (271) a few frames before the bottom reaches the menu bar.
+        for frame in closing[..<landed] {
+            let heightLeft = (frame.params.height - 32) / (521 - 32)
+            let widthLeft = (frame.params.bodyWidth - 271) / (352 - 271)
+            XCTAssertLessThanOrEqual(widthLeft, heightLeft + 0.01)
+            XCTAssertGreaterThan(widthLeft, heightLeft - 0.12, "the sides do not run far ahead")
+        }
+        let narrow = closing.firstIndex { $0.params.bodyWidth <= 271.01 } ?? closing.count
+        let reachesMenuBar = closing.firstIndex { $0.params.height <= 41 } ?? closing.count
+        XCTAssertLessThanOrEqual(narrow, reachesMenuBar, "as narrow as the neck when the body is gone")
+        XCTAssertGreaterThanOrEqual(landed - narrow, 1)
+        XCTAssertLessThanOrEqual(landed - narrow, 6, "and the height lands soon after")
+        // The end is the notch's own shape: below the menu bar, round corners and no step.
+        for frame in closing where frame.params.height > 33.5 && frame.params.height < 41 + 16 {
+            XCTAssertGreaterThan(corner(frame), 8, "round corners at height \(frame.params.height)")
+            XCTAssertLessThan(step(frame), 1.5, "no ledge at height \(frame.params.height)")
+        }
+        for frame in closing where step(frame) >= 0.5 {
+            XCTAssertGreaterThanOrEqual(junction(frame), 33 - 0.001, "the step stays below the menu bar")
+        }
         let shortening = closing.filter { abs($0.params.height - 521) > 0.5 && abs($0.params.height - 32) > 0.5 }
         XCTAssertGreaterThanOrEqual(shortening.count, 10, "height moves for at least 10 frames")
-        // Within 2% of the way back (visible outline and content) by 420ms.
-        for frame in closing.dropFirst(Int(0.42 * 60)) {
-            XCTAssertLessThan(frame.params.height - 32, 0.02 * (521 - 32))
-            XCTAssertLessThan(visibleWidth(frame) - 283, 0.02 * (352 - 283))
-            XCTAssertLessThan(frame.contentOpacity, 0.02)
-        }
         for frame in closing {
             XCTAssertGreaterThanOrEqual(frame.params.height, 32 - 0.001)
             XCTAssertGreaterThanOrEqual(frame.params.stripWidth, 283 - 0.001)
@@ -98,6 +114,36 @@ final class SilhouetteAnimatorTests: XCTestCase {
         for frame in closing where frame.params.hasBody && frame.params.height - frame.params.bodyTop < 4 {
             XCTAssertLessThan(frame.params.bodyWidth - frame.params.stripWidth, 12, "sliver at height \(frame.params.height)")
         }
+    }
+
+    /// A toast is short: its bottom reaches the menu bar early in the close. Its step
+    /// past the neck shrinks with its depth, so it ends as cleanly as the panel: no
+    /// ledge and round corners under the menu bar.
+    func testToastClosesBackIntoTheNotchWithoutALedge() {
+        let toast = SilhouetteTargets.toast(g, contentSize: CGSize(width: 260, height: 44))
+        var animator = SilhouetteAnimator(resting: toast)
+        animator.reset(to: toast, contentOpacity: 0, toastOpacity: 1, wingsOpacity: 0)
+        animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 0)
+        let closing = animator.trajectory(from: 0, interval: 1.0 / 60).frames
+        let startStep = step(closing[0]), startDepth = depth(closing[0])
+        XCTAssertGreaterThan(startStep, 30)
+        for frame in closing where frame.params.hasBody {
+            XCTAssertLessThanOrEqual(step(frame), startStep * depth(frame) / startDepth + 0.01, "the step follows the depth")
+        }
+        for frame in closing where frame.params.height > 33.5 && frame.params.height < 41 + 3 {
+            XCTAssertGreaterThan(corner(frame), 8, "round corners at height \(frame.params.height)")
+            XCTAssertLessThan(step(frame), 2.5)
+        }
+        for frame in closing where step(frame) >= 0.5 {
+            XCTAssertGreaterThanOrEqual(junction(frame), 33 - 0.001)
+        }
+        let heights = closing.map(\.params.height)
+        let moving = heights.firstIndex { $0 < heights[0] - 0.5 } ?? 0
+        let landed = closing.firstIndex { $0.params == collapsed } ?? closing.count
+        for i in moving..<(landed - 1) {
+            XCTAssertGreaterThan(heights[i] - heights[i + 1], 0.2, "frame \(i) stands still")
+        }
+        XCTAssertEqual(closing.last?.params, collapsed)
     }
 
     func testToastRetractsTheWingsAndComesBack() {
@@ -211,26 +257,67 @@ final class SilhouetteAnimatorTests: XCTestCase {
         max(frame.params.height - frame.params.bodyTop, 0)
     }
 
-    /// The end of a close used to leave a sliver of body a few points deep, at full
-    /// contrast and with its shadow, as a hard line under the menu bar for several
-    /// frames. Now the shadow is gone before the body is shallow, and the body fades
-    /// over its last points of depth.
-    func testClosingEndsWithoutAHardLineUnderTheMenuBar() {
+    /// The outline as drawn: radii fitted to the shape.
+    private func drawn(_ frame: SilhouetteFrame) -> NotchSilhouette.Metrics {
+        let (rect, metrics) = frame.params.layout(windowWidth: 408)
+        return NotchSilhouette.clamped(metrics, in: rect.size)
+    }
+
+    /// Radius of the outline's bottom corners as drawn.
+    private func corner(_ frame: SilhouetteFrame) -> CGFloat { drawn(frame).bottom }
+
+    /// Where the neck steps out into the body, from the top of the screen.
+    private func junction(_ frame: SilhouetteFrame) -> CGFloat { drawn(frame).neckDepth }
+
+    /// How far the body steps out past the neck on each side (0 for the strip alone).
+    private func step(_ frame: SilhouetteFrame) -> CGFloat {
+        frame.params.hasBody ? max((frame.params.bodyWidth - frame.params.neckWidth) / 2, 0) : 0
+    }
+
+    /// The outline stays solid in every frame of a spring motion: the shape moves,
+    /// nothing cross-fades. Only the shadow fades, and it is gone before the body is
+    /// shallow at the end of a close.
+    func testSpringMotionsKeepTheShapeSolidAndFadeOnlyTheShadow() {
         var animator = SilhouetteAnimator(resting: expanded)
         animator.reset(to: expanded, contentOpacity: 1, toastOpacity: 0, wingsOpacity: 1)
         animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 0)
         let closing = animator.trajectory(from: 0, interval: 1.0 / 60).frames
-        let lipped = closing.filter { depth($0) > 0 && depth($0) <= SilhouetteAnimator.lip + 0.5 }
-        XCTAssertGreaterThan(lipped.count, 4, "the lip trails, so the body is shallow for a while")
-        for frame in lipped {
-            XCTAssertLessThan(frame.shadowStrength, 0.02, "no shadow around the lip (depth \(depth(frame)))")
-            XCTAssertLessThanOrEqual(frame.bodyOpacity, 0.51, "the lip is at most half opaque")
+        animator.catchUp(to: 5)
+        open(&animator, at: 5)
+        let opening = animator.trajectory(from: 5, interval: 1.0 / 60).frames
+        for frame in opening + closing {
+            XCTAssertEqual(frame.bodyOpacity, 1, "no cross-fade at height \(frame.params.height)")
+            if step(frame) >= 0.5 {
+                XCTAssertGreaterThanOrEqual(junction(frame), 33 - 0.001, "the body steps out below the menu bar")
+            }
         }
-        for frame in closing where depth(frame) > 0 && depth(frame) <= 5 {
-            XCTAssertLessThan(frame.bodyOpacity, 0.05, "a sliver \(depth(frame))pt deep is nearly transparent")
+        let shallow = closing.filter { depth($0) > 0 && depth($0) <= 40 }
+        XCTAssertGreaterThan(shallow.count, 1, "the body passes through shallow depths")
+        for frame in shallow {
+            XCTAssertLessThan(frame.shadowStrength, 0.02, "no shadow around a shallow body (depth \(depth(frame)))")
         }
-        XCTAssertEqual(closing.last?.bodyOpacity ?? 1, 0, accuracy: 0.001)
         XCTAssertEqual(closing.last?.shadowStrength ?? 1, 0, accuracy: 0.001)
+        XCTAssertEqual(closing.last?.params, collapsed)
+    }
+
+    /// Opening while a close is still moving turns the shape around within a few
+    /// frames, from where it is and with its speed: no jump, no stage delay.
+    func testOpeningTurnsBackACloseWithoutWaiting() {
+        var animator = SilhouetteAnimator(resting: collapsed)
+        open(&animator, at: 0)
+        _ = frames(&animator, from: 0, count: 90)
+        animator.transition(to: collapsed, contentOpacity: 0, toastOpacity: 0, wingsOpacity: 1, growing: false, now: 1.5)
+        let closing = frames(&animator, from: 1.5, count: 9)
+        open(&animator, at: 1.65)
+        let reopening = frames(&animator, from: 1.65, count: 45)
+        let lastClosed = closing.last?.params.height ?? 0
+        XCTAssertLessThan(lastClosed, 400, "the close was well under way")
+        XCTAssertLessThan(abs((reopening.first?.params.height ?? 0) - lastClosed), 45, "no jump")
+        let heights = reopening.map(\.params.height)
+        let lowest = heights.firstIndex(of: heights.min() ?? 0) ?? 99
+        XCTAssertLessThanOrEqual(lowest, 3, "turns around within a few frames")
+        XCTAssertEqual(reopening.last?.params.height ?? 0, 521, accuracy: 3)
+        XCTAssertEqual(reopening.last?.params.bodyWidth ?? 0, 352, accuracy: 0.5)
     }
 
     /// The shadow changes a little in every frame, never all at once, in both directions.
@@ -251,22 +338,6 @@ final class SilhouetteAnimatorTests: XCTestCase {
         XCTAssertEqual(zip(opened, opened.dropFirst()).filter { $1 < $0 - 0.001 }.count, 0, "only grows while opening")
         XCTAssertEqual(zip(closed, closed.dropFirst()).filter { $1 > $0 + 0.001 }.count, 0, "only fades while closing")
         XCTAssertEqual(opened.last ?? 0, 1, accuracy: 0.001)
-    }
-
-    /// The reverse at the start of an opening: the body fades in as it drops out of the
-    /// menu bar, and is opaque once it is deeper than the fade depth.
-    func testOpeningFadesTheBodyInAsItAppears() {
-        var animator = SilhouetteAnimator(resting: collapsed)
-        open(&animator, at: 0)
-        let opening = animator.trajectory(from: 0, interval: 1.0 / 60).frames
-        for frame in opening where depth(frame) > 0 && depth(frame) <= 5 {
-            XCTAssertLessThan(frame.bodyOpacity, 0.05)
-        }
-        for frame in opening where depth(frame) >= SilhouetteAnimator.bodyFadeDepth {
-            XCTAssertEqual(frame.bodyOpacity, 1, accuracy: 0.001)
-        }
-        let bodies = opening.map(\.bodyOpacity)
-        XCTAssertEqual(zip(bodies, bodies.dropFirst()).filter { $1 < $0 - 0.001 }.count, 0, "never fades back while opening")
     }
 
     func testTrajectoryFrameAtATimeRestsOnItsLastFrame() {
