@@ -29,7 +29,14 @@ struct PortsSection: View {
         let entries = ports.plainPorts.map { port in
             Entry(port: port, action: PortContainerMatcher.action(for: port, containers: containers.containers, ownPID: getpid()))
         }
-        let own = entries.filter { !$0.isSystem }
+        // Dev servers whose terminal is gone get their own group, one row per server.
+        let leftEntries = entries.filter { !$0.isSystem && $0.action == .kill && ports.leftRunning[$0.port.pid] != nil }
+        let leftPIDs = Set(leftEntries.map(\.port.pid))
+        let left = leftPIDs.compactMap { pid -> (server: LeftRunningServer, ports: [ListeningPort])? in
+            guard let server = ports.leftRunning[pid] else { return nil }
+            return (server, leftEntries.filter { $0.port.pid == pid }.map(\.port).sorted { $0.port < $1.port })
+        }.sorted { $0.ports.first?.port ?? 0 < $1.ports.first?.port ?? 0 }
+        let own = entries.filter { !$0.isSystem && !leftPIDs.contains($0.port.pid) }
         let system = entries.filter(\.isSystem)
 
         PanelSection(title: "Ports", count: (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)) {
@@ -52,6 +59,27 @@ struct PortsSection: View {
                     CompactNote(symbol: "network", text: "Scanning…")
                 } else if entries.isEmpty && ports.tunnels.isEmpty {
                     CompactNote(symbol: "network.slash", text: "Nothing is listening")
+                }
+                if !left.isEmpty {
+                    Group_(
+                        symbol: "moon.zzz",
+                        title: "Left running · \(left.count)",
+                        detail: "Servers whose terminal is gone",
+                        help: "Dev servers still running after the terminal that started them closed",
+                        accessibility: "Left running, \(left.count) \(left.count == 1 ? "server" : "servers")"
+                    ) {
+                        ForEach(left, id: \.server.pid) { item in
+                            let first = item.ports[0]
+                            LeftRunningRow(
+                                server: item.server,
+                                ports: item.ports.map(\.port),
+                                isKilling: item.ports.contains { ports.killingIDs.contains($0.id) },
+                                needsForce: ports.stubbornPIDs.contains(item.server.pid),
+                                onStop: { force in ports.kill(first, force: force) },
+                                onKeep: { ports.keep(item.server) }
+                            )
+                        }
+                    }
                 }
                 let actions = Dictionary(own.map { ($0.port.id, $0.action) }, uniquingKeysWith: { first, _ in first })
                 ForEach(PortListing.items(own.map(\.port))) { item in
@@ -141,6 +169,8 @@ private struct Group_<Children: View>: View {
     var badge: String? = nil
     /// A change opens the group (a toast that points into it was clicked).
     var reveal: Int = 0
+    /// VoiceOver's name for the group; "collapsed" or "expanded" is added.
+    var accessibility: String? = nil
     @ViewBuilder var children: Children
     @State private var isOpen = false
     @State private var isHovered = false
@@ -172,11 +202,62 @@ private struct Group_<Children: View>: View {
             .buttonStyle(.plain)
             .onHover { isHovered = $0 }
             .help(help)
+            .accessibilityLabel(accessibility.map { "\($0), \(isOpen ? "expanded" : "collapsed")" } ?? "\(title), \(detail)")
             if isOpen {
                 children
             }
         }
         .onChange(of: reveal) { _ in isOpen = true }
+    }
+}
+
+/// A dev server whose terminal is gone: its folder, what it runs and for how long, and
+/// its ports at rest; Stop (SIGTERM) and Keep on hover. Force kill appears, and stays,
+/// when it is still running 3 seconds after Stop.
+private struct LeftRunningRow: View {
+    let server: LeftRunningServer
+    let ports: [UInt16]
+    let isKilling: Bool
+    let needsForce: Bool
+    let onStop: (Bool) -> Void
+    let onKeep: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RowText {
+                Text(server.projectName).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
+            } detail: {
+                if needsForce {
+                    Text("Still running after 3s").foregroundColor(NotchStyle.warning)
+                } else {
+                    Text("\(server.shortCommand), \(Formatting.formatAge(Date().timeIntervalSince(server.startedAt))), terminal is gone")
+                        .truncationMode(.middle)
+                }
+            }
+            .padding(.leading, 24)
+            .help("\(Formatting.shortenPath(server.folder)) · pid \(server.pid)")
+            Spacer(minLength: 4)
+            if isKilling {
+                Text("Stopping…").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText)
+            } else if needsForce {
+                RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(server.pid)", rowHovered: true) { onStop(true) }
+            } else if isHovered {
+                RowAction(symbol: "stop.fill", label: "Stop", tint: NotchStyle.failure,
+                          help: "Stop \(server.shortCommand). Sends a polite stop request.", rowHovered: true) { onStop(false) }
+                    .accessibilityLabel("Stop \(server.shortCommand) in \(server.projectName), process \(server.pid)")
+                IconButton(symbol: "eye.slash", help: "Keep. Do not list this server again", action: onKeep)
+            } else {
+                Text(ports.map { ":\(String($0))" }.joined(separator: " "))
+                    .font(PanelFont.number)
+                    .foregroundColor(NotchStyle.primaryText)
+                    .lineLimit(1)
+            }
+        }
+        .panelRow(hovered: isHovered)
+        .onHover { isHovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(server.projectName), \(server.shortCommand), \(Formatting.formatAge(Date().timeIntervalSince(server.startedAt))), terminal is gone")
     }
 }
 

@@ -19,8 +19,9 @@ final class PortsStore: ObservableObject {
     static let expandedInterval: TimeInterval = 3
     static let collapsedInterval: TimeInterval = 15
     static let batteryInterval: TimeInterval = 30
-    /// Wait after SIGTERM before deciding the process ignored it.
-    static let forceKillDelay: TimeInterval = 2
+    /// Wait after SIGTERM before deciding the process ignored it (the toast's Stop
+    /// waits as long).
+    static let forceKillDelay: TimeInterval = 3
     /// A Ctrl-C'd tunnel command this recent explains a tunnel that went away.
     static let interruptMatchWindow: TimeInterval = 60
 
@@ -41,6 +42,12 @@ final class PortsStore: ObservableObject {
     @Published private(set) var stubbornPIDs: Set<Int32> = []
     /// Result of the last kill, shown as a banner in the Ports section.
     @Published var actionMessage: String?
+    /// Dev servers whose terminal is gone, by pid, without the ones the user keeps.
+    @Published private(set) var leftRunning: [Int32: LeftRunningServer] = [:]
+    /// Servers the user chose to keep ("pid:start"), kept across launches. A server that
+    /// restarts has a new key, so it is listed again.
+    @Published private(set) var keptServers: Set<String> = Set(UserDefaults.standard.stringArray(forKey: PortsStore.keptKey) ?? [])
+    nonisolated static let keptKey = "keptServers"
     /// Bumped to open the System group (the AirPlay toast was clicked).
     @Published var revealSystemGroup = 0
 
@@ -106,19 +113,29 @@ final class PortsStore: ObservableObject {
         defer { isScanning = false }
         let scanner = self.scanner
         let known = Set(cwds.keys)
-        let outcome = await Task.detached(priority: .utility) { () -> Result<(ports: [ListeningPort], cwds: [Int32: String]), Error> in
+        let ownPID = getpid()
+        let outcome = await Task.detached(priority: .utility) { () -> Result<(ports: [ListeningPort], cwds: [Int32: String], leftRunning: [Int32: LeftRunningServer]), Error> in
             Result {
                 let ports = try scanner.scan()
                 var found: [Int32: String] = [:]
                 for pid in Set(ports.map(\.pid)) where !known.contains(pid) {
                     if let cwd = ProcessInfoReader.cwd(of: pid) { found[pid] = cwd }
                 }
-                return (ports, found)
+                // Dev servers whose terminal is gone (a few proc_pidinfo calls each).
+                var left: [Int32: LeftRunningServer] = [:]
+                for port in ports where left[port.pid] == nil && port.pid != ownPID {
+                    let killable = KillPolicy.classify(processName: port.processName, commandLine: port.commandLine) == .killable
+                    if let server = LeftRunning.server(for: port, isKillable: killable, info: ProcessInfoReader.bsdInfo(of:), cwd: ProcessInfoReader.cwd(of:)) {
+                        left[port.pid] = server
+                    }
+                }
+                return (ports, found, left)
             }
         }.value
         switch outcome {
         case .success(let scan):
             apply(scan.ports, newCwds: scan.cwds)
+            applyLeftRunning(scan.leftRunning)
             // Unchanged values are not written: every write re-renders the list.
             if lastError != nil { lastError = nil }
         case .failure(let error):
@@ -205,6 +222,27 @@ final class PortsStore: ObservableObject {
             Task { await self.refresh() }
         case .failure(let error):
             actionMessage = "\(label): \(error.localizedDescription)"
+        }
+    }
+
+    // MARK: - Left running
+
+    /// Keep: not listed as left running again until it restarts.
+    func keep(_ server: LeftRunningServer) {
+        keptServers.insert(server.keepKey)
+        UserDefaults.standard.set(Array(keptServers).sorted(), forKey: PortsStore.keptKey)
+        leftRunning[server.pid] = nil
+    }
+
+    private func applyLeftRunning(_ found: [Int32: LeftRunningServer]) {
+        let shown = found.filter { !keptServers.contains($0.value.keepKey) }
+        if shown != leftRunning { leftRunning = shown }
+        // Forget kept servers that no longer listen, so the list does not grow.
+        let listening = Set(ports.map(\.pid))
+        let kept = keptServers.filter { key in key.split(separator: ":").first.flatMap { Int32($0) }.map(listening.contains) ?? false }
+        if kept != keptServers {
+            keptServers = kept
+            UserDefaults.standard.set(Array(kept).sorted(), forKey: PortsStore.keptKey)
         }
     }
 

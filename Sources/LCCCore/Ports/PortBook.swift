@@ -132,12 +132,15 @@ public struct ProcessBSDInfo: Hashable, Sendable {
     /// False when the process has no controlling terminal (its terminal closed, or it
     /// was started by launchd or a detached agent).
     public var hasTerminal: Bool
+    /// The kernel's name for the process (up to 32 characters), e.g. "node", "npm".
+    public var name: String
 
-    public init(ppid: Int32, uid: uid_t, startedAt: Date, hasTerminal: Bool) {
+    public init(ppid: Int32, uid: uid_t, startedAt: Date, hasTerminal: Bool, name: String = "") {
         self.ppid = ppid
         self.uid = uid
         self.startedAt = startedAt
         self.hasTerminal = hasTerminal
+        self.name = name
     }
 }
 
@@ -152,7 +155,13 @@ public enum ProcessInfoReader {
         let started = Date(timeIntervalSince1970: TimeInterval(info.pbi_start_tvsec) + TimeInterval(info.pbi_start_tvusec) / 1_000_000)
         // e_tdev is the controlling terminal's device, NODEV (all bits set) when there is none.
         let hasTerminal = info.e_tdev != UInt32.max && info.e_tdev != 0
-        return ProcessBSDInfo(ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: started, hasTerminal: hasTerminal)
+        let name = withUnsafeBytes(of: info.pbi_name) { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        let comm = withUnsafeBytes(of: info.pbi_comm) { bytes in
+            String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return ProcessBSDInfo(ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: started, hasTerminal: hasTerminal, name: name.isEmpty ? comm : name)
     }
 
     /// Current working directory of a process via proc_pidinfo (no subprocess).
