@@ -3,8 +3,12 @@
 # signs it: with the local development identity when scripts/dev-signing.sh has
 # created one (macOS then keeps the app's permissions across rebuilds), ad hoc otherwise.
 #
-#   ./scripts/build-app.sh            build the bundle
-#   ./scripts/build-app.sh --install  also copy it to ~/Applications and launch it
+#   ./scripts/build-app.sh              build the bundle for this Mac's architecture
+#   ./scripts/build-app.sh --install    also copy it to ~/Applications and launch it
+#   ./scripts/build-app.sh --universal  build one binary for Apple silicon and Intel
+#   ./scripts/build-app.sh --adhoc      sign ad hoc even if the development identity exists
+#
+# Releases are built with --universal --adhoc by scripts/package-release.sh.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -15,24 +19,33 @@ APP_DIR="$BUILD_DIR/$APP_NAME.app"
 INSTALL_DIR="$HOME/Applications"
 
 install=0
+universal=0
+adhoc=0
 for arg in "$@"; do
   case "$arg" in
     --install) install=1 ;;
+    --universal) universal=1 ;;
+    --adhoc) adhoc=1 ;;
     -h|--help)
-      sed -n '2,6p' "$0" | sed 's/^# \{0,1\}//'
+      awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
       exit 0
       ;;
     *)
-      echo "Unknown option: $arg (use --install or --help)" >&2
+      echo "Unknown option: $arg (use --install, --universal, --adhoc or --help)" >&2
       exit 2
       ;;
   esac
 done
 
 # --disable-sandbox lets SwiftPM run inside environments that already sandbox the shell.
-echo "==> swift build -c release"
-swift build -c release --disable-sandbox
-BIN_DIR="$(swift build -c release --disable-sandbox --show-bin-path)"
+build_args=(-c release --disable-sandbox)
+if [[ $universal -eq 1 ]]; then
+  build_args+=(--arch arm64 --arch x86_64)
+fi
+
+echo "==> swift build ${build_args[*]}"
+swift build "${build_args[@]}"
+BIN_DIR="$(swift build "${build_args[@]}" --show-bin-path)"
 
 echo "==> Assembling $APP_DIR"
 rm -rf "$APP_DIR"
@@ -45,16 +58,31 @@ if [[ -f Resources/AppIcon.icns ]]; then
 fi
 printf 'APPL????' > "$APP_DIR/Contents/PkgInfo"
 
+if [[ $universal -eq 1 ]]; then
+  archs="$(lipo -archs "$APP_DIR/Contents/MacOS/$APP_NAME")"
+  for arch in arm64 x86_64; do
+    if [[ " $archs " != *" $arch "* ]]; then
+      echo "error: the universal binary has no $arch slice (it has: $archs)" >&2
+      exit 1
+    fi
+  done
+  echo "==> Architectures: $archs"
+fi
+
 DEV_KEYCHAIN="$HOME/Library/Developer/LocalhostControlCenter/dev-signing.keychain-db"
 DEV_IDENTITY="Localhost Control Center Development"
-if [[ -f "$DEV_KEYCHAIN" ]]; then
+if [[ $adhoc -eq 0 && -f "$DEV_KEYCHAIN" ]]; then
   echo "==> Signing ($DEV_IDENTITY)"
   security unlock-keychain -p "" "$DEV_KEYCHAIN"
   codesign --force --deep --keychain "$DEV_KEYCHAIN" --sign "$DEV_IDENTITY" "$APP_DIR"
+elif [[ $adhoc -eq 1 ]]; then
+  echo "==> Signing (ad hoc)"
+  codesign --force --deep --sign - "$APP_DIR"
 else
   echo "==> Signing (ad hoc; run scripts/dev-signing.sh to keep permissions across rebuilds)"
   codesign --force --deep --sign - "$APP_DIR"
 fi
+codesign --verify --strict "$APP_DIR"
 
 echo "Built $(pwd)/$APP_DIR"
 
