@@ -89,6 +89,14 @@ final class MotionProbe: NSObject {
         self.view = view
     }
 
+    /// One line for an event without frames, such as the window becoming key
+    /// (`key-on`) or giving it up (`key-off`), so tests can check where typing goes.
+    nonisolated static func note(_ kind: String) {
+        guard UserDefaults.standard.bool(forKey: "motionLog") else { return }
+        let now = CACurrentMediaTime()
+        append(String(format: "{\"kind\":\"%@\",\"start\":%.6f,\"end\":%.6f,\"interval\":0,\"frames\":0,\"interrupted\":false,\"ticks\":[]}\n", kind, now, now))
+    }
+
     func record(_ trajectory: SilhouetteTrajectory, kind: String) {
         guard UserDefaults.standard.bool(forKey: "motionLog") else { return }
         if let current { write(current, interrupted: true) }
@@ -133,6 +141,10 @@ final class MotionProbe: NSObject {
             format: "{\"kind\":\"%@\",\"start\":%.6f,\"end\":%.6f,\"interval\":%.6f,\"frames\":%d,\"interrupted\":%@,\"ticks\":[%@]}\n",
             record.kind, record.start, record.end, record.interval, record.frames, interrupted ? "true" : "false", ticks
         )
+        MotionProbe.append(line)
+    }
+
+    private nonisolated static func append(_ line: String) {
         let path = (AppPaths.appSupportDirectory as NSString).appendingPathComponent("motion.log")
         guard let data = line.data(using: .utf8) else { return }
         if let handle = FileHandle(forWritingAtPath: path) {

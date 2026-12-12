@@ -34,6 +34,7 @@ final class NotchWindowController {
     private let state: NotchState
     private let alertCenter: AlertCenter
     private let hover = HoverMonitor()
+    private let keyRelease = KeyReleasePanel()
     private var geometry: NotchGeometry
     private var target: Target = .collapsed
     private var targetParams: SilhouetteParams
@@ -91,9 +92,16 @@ final class NotchWindowController {
         installKeyMonitor()
     }
 
-    /// Opened from the menu bar item: take keyboard focus so Esc works at once.
+    /// Opened from the menu bar item: take keyboard focus so Esc works at once. The
+    /// panel may take the keyboard only once `apply` has run for the open state, on
+    /// the next turn of the run loop.
     func focusPanel() {
-        if state.isExpanded { window.makeKey() }
+        guard state.isExpanded else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state.isExpanded else { return }
+            self.window.allowsKey = true
+            self.window.makeKey()
+        }
     }
 
     // MARK: - Targets
@@ -160,6 +168,9 @@ final class NotchWindowController {
         surface.wings.acceptsHits = !next.isToast
         surface.toast.acceptsHits = next.isToast
         surface.panel.acceptsHits = next == .expanded
+        window.allowsKey = next == .expanded
+        // Closing: the keyboard goes back to the app being typed in.
+        if next != .expanded { keyRelease.release(from: window) }
         surface.reduceTransparency = AccessibilityDisplay.reduceTransparency
         if animated {
             motion.transition(to: nextParams, content: content, toast: toast, wings: wings, growing: growing, kind: kind)
@@ -192,6 +203,14 @@ final class NotchWindowController {
             .sink { [weak self] _ in
                 DispatchQueue.main.async { self?.apply(animated: true) }
             }
+            .store(in: &cancellables)
+
+        // The motion log notes where typing goes (tests check that toasts never take it).
+        NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification, object: window)
+            .sink { _ in MotionProbe.note("key-on") }
+            .store(in: &cancellables)
+        NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification, object: window)
+            .sink { _ in MotionProbe.note("key-off") }
             .store(in: &cancellables)
 
         NotificationCenter.default
