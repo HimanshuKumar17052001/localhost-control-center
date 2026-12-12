@@ -2,10 +2,10 @@
 
 A small native macOS utility that lives in the notch and shows what is silently wrong on your machine: ports, containers, clusters and credentials.
 
-- **Ports**: every TCP port in the LISTEN state, the program that owns it, a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force Kill** (SIGKILL) offered if the process ignores it. A row is titled with the program's name (the last part of its executable path, so Claude Code shows as `claude`, not as its version-named binary `2.1.341`), with the version and command line as its detail. A program that holds two or more ports is one row, **claude · 11 ports**, that opens to list them; ports from 32768 up (ephemeral) and ports bound to loopback only sort below the others. When a Docker/OrbStack port forwarder listens for a container's published port, its row shows the container name and **Stop Container** (docker stop) instead. Forwarders are never offered for killing, and a native process that happens to share the port number (Homebrew Postgres on `127.0.0.1:5432` next to a compose `db` on `*:5432`) keeps its own Kill. A row shows its action (Kill, Stop Container, Restart, Start) only while the pointer is over it, as a pill with a colored glyph and a white label, so nothing destructive sits on every row at rest. macOS system services are grouped into one collapsed **System · N ports** row with a lock instead of an action, for example ControlCenter on :5000 and :7000, which is AirPlay Receiver (turn it off in System Settings > General > AirDrop & Handoff). `LAN` means the port is bound to all interfaces, so other devices on your network can reach it (hover it for the addresses).
+- **Ports**: every TCP port in the LISTEN state, the program that owns it, a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force kill** (SIGKILL) offered if the process ignores it. A row is titled with the program's name (the last part of its executable path, so Claude Code shows as `claude`, not as its version-named binary `2.1.341`), with the version and command line as its detail. A program that holds two or more ports is one row, **claude · 11 ports**, that opens to list them; ports from 32768 up (ephemeral) and ports bound to loopback only sort below the others. When a Docker/OrbStack port forwarder listens for a container's published port, its row shows the container name and **Stop container** (docker stop) instead. Forwarders are never offered for killing, and a native process that happens to share the port number (Homebrew Postgres on `127.0.0.1:5432` next to a compose `db` on `*:5432`) keeps its own Kill. A row shows its action (Kill, Stop container, Restart, Start) only while the pointer is over it, as a pill with a colored glyph and a white label, so nothing destructive sits on every row at rest. macOS system services are grouped into one collapsed **System · N ports** row with a lock instead of an action, for example ControlCenter on :5000 and :7000, which is AirPlay Receiver (turn it off in System Settings > General > AirDrop & Handoff). `LAN` means the port is bound to all interfaces, so other devices on your network can reach it (hover it for the addresses).
 - **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop containers with a status dot, compose project/service, image, CPU %, memory used/limit, published ports and **Restart** / **Start** buttons. A toast appears below the notch when a running container exits, turns unhealthy or crash loops under a restart policy.
 - **Commands**: a zsh hook reports commands that ran longer than 10 seconds, and failed commands (non-zero exit) that ran longer than 2 seconds. When one finishes, a toast hangs below the notch with the command, its duration (or `exit 1` in red) and its directory. A failure also has a different glyph shape (an octagon instead of a circle), so it reads without color. The toast is sized to its text and stays below the menu bar: while it shows, the wing counters fade and the strip narrows to the notch, so the menus beside the notch are never covered. It stays 4 seconds (8 for a failure), the time stops while the pointer is on it, and a click opens the panel at Commands. The last 25 commands are listed with exit status, duration, directory and time. Hover a row to re-run it in a new terminal window, copy it, or see the exact time. Commands stopped with Ctrl-C (exit 130) are listed as interrupted without a toast or sound. The hook setup note in that section disappears once the hook has reported a command; after that the (i) button on the empty row opens it again (click again, or close the panel, to hide it).
-- **Context**: the panel's first section shows the kubectl cluster by its short name (`prod-eks` for `arn:aws:eks:…:cluster/prod-eks`, GKE `gke_project_zone_cluster` and Teleport `proxy.example.com-cluster` names are cut the same way; hover for the full name), its namespace, and a labeled **Switch** menu (runs `kubectl config use-context`). **Mark prod** on the row (or **Production Contexts** in the menu bar item) marks a context as production: it then shows a red `PROD` badge in the panel and a red dot in the collapsed notch (grey otherwise). The active AWS profile shows its account ID and region; for long-lived keys the account is decoded offline from the access key ID, and the key itself is not kept. SSO sessions and assumed roles also count down to their expiry, amber under 10 minutes and red under 2; a toast appears at 5 minutes and again when they expire, and the right wing shows the minutes left from 10 minutes. Long-lived keys show no countdown.
+- **Context**: the panel's first section shows the kubectl cluster by its short name (`prod-eks` for `arn:aws:eks:…:cluster/prod-eks`, GKE `gke_project_zone_cluster` and Teleport `proxy.example.com-cluster` names are cut the same way; hover for the full name), its namespace, and a labeled **Switch** menu (runs `kubectl config use-context`). **Mark prod** on the row (or **Production Contexts** in the menu bar item) marks a context as production: it then shows a red `Prod` badge in the panel and a red dot in the collapsed notch (grey otherwise). The active AWS profile shows its account ID and region; for long-lived keys the account is decoded offline from the access key ID, and the key itself is not kept. SSO sessions and assumed roles also count down to their expiry, amber under 10 minutes and red under 2; a toast appears at 5 minutes and again when they expire, and the right wing shows the minutes left from 10 minutes. Long-lived keys show no countdown.
 - **Tunnels**: `kubectl port-forward` and `ssh -L` processes get their own rows. When one dies without you pressing Ctrl-C, a toast appears and the row offers **Restart**, which runs the exact same command line again in a new terminal window in its old directory.
 - **Named ports**: hover a port and click the tag to name it (`3000 → shop frontend`). The app also remembers who last held each port, so "address already in use" after a crash can be traced back: **Recently freed** lists the last holder, its project folder and when.
 
@@ -13,7 +13,13 @@ Collapsed, the app is a slim black strip that curves out of the notch, with a 52
 
 The panel is the notch growing downward: a neck exactly as wide as the collapsed strip hangs from the notch, and just below the menu bar its sides curve out into the panel body. Only the strip is inside the menu bar, so the frontmost app's menus beside it stay readable while the panel is open. The panel is centered on the physical notch (measured: 735.5pt on a 179pt notch centered at 735.5pt). Its body is the dark HUD material (`NSVisualEffectView`, `.hudWindow`) under a 76% black tint, with a hairline border at 10% white and a shadow. All sections are stacked in one scroll view; the links at the top (Context · Ports · Containers · Commands, each with its count in the same style as the section headers) jump to them. Rows are 32pt. The visible part always ends at a row edge, the edges fade when there is more above or below, and a footer says how many rows are below and scrolls there. On displays without a notch a "fake notch" pill is drawn at the top center of the screen instead.
 
-The strip, the toast and the panel are one outline in one window, drawn at three sizes; nothing crossfades. Opening and closing animate that outline with springs (response 0.38, damping 0.75) in stages over about 400ms: opening widens first, then drops (from 25% of the time), and fades the content in last (from 60%), so no frame shows the full panel at partial opacity; closing runs the same stages backwards (content out, then the height, the width last). The wing counters stay visible in every frame of a close. 60 fps screen recordings of the installed app show at least 15 consecutive frames of changing width and 10 of changing height in both directions.
+The strip, the toast and the panel are one outline in one window, drawn at three sizes; nothing crossfades. Opening and closing animate that outline with springs (response 0.38, damping 0.75) in stages: opening widens first, then drops (from 25% of the stage time), and fades the content in last (from 60%), so no frame shows the full panel at partial opacity; closing runs the same stages backwards (content out, then the height, the width last). The wing counters stay visible in every frame of a close. At 60 Hz an open takes 617ms and a close 583ms, until every part is within 0.25pt of rest.
+
+The motion runs on the render server, not on the main thread. When the target changes, the app samples the springs ahead of time at the display's frame interval and hands the whole trajectory to Core Animation as keyframe animations of the outline (`CAShapeLayer.path`, an explicit `shadowPath`, the masks and opacities), asking for 80-120 fps while it plays (`CAFrameRateRange`; a 60 Hz display runs it at 60). The three content views (wing counters, toast, panel) are separate SwiftUI views laid out once at their final size; the motion only clips and fades them, so SwiftUI does no work per frame. A new target in the middle of a motion starts from the frame on screen, in either direction. Port, Docker, kubeconfig and AWS polls run off the main thread and publish only what changed.
+
+**Reduce Motion** replaces the springs with a 150ms cross-fade: nothing moves, the old shape fades out and the new one fades in. **Reduce Transparency** replaces the HUD material with an opaque body (#1C1C1F). Both follow System Settings > Accessibility > Display as soon as they change. To try either without changing the system setting, turn it on for this app only: `defaults write dev.localhostcontrolcenter.app reduceMotion -bool YES` (or `reduceTransparency`), and `defaults delete` it again.
+
+To measure the motion, `defaults write dev.localhostcontrolcenter.app motionLog -bool YES`: while a motion plays, a display link records each display frame (`timestamp`, `targetTimestamp` and when its callback ran), and one JSON line per motion is appended to `~/Library/Application Support/LocalhostControlCenter/motion.log`. Since the motion itself runs on the render server, a late callback there means the main thread was busy, not that the motion dropped a frame; screen recordings and the Instruments Animation Hitches template show what reached the screen. Nothing is recorded while the setting is off.
 
 Contrast was measured on screen. The panel body's lightest background is #323333 over the light Silver desktop picture (#2F2F2F over a pure white window, #1E1E1F over the dark Space Gray picture); hovered rows add 6% white (#3E3F3F). Against those, primary text is 11.4:1 (9.5:1 on a hovered row), secondary text 6.8:1 (5.9:1), red 5.8:1 (4.8:1), orange 7.6:1 (6.3:1), green 8.1:1 (6.7:1) and blue 7.1:1 (5.9:1). Action pills keep a white label (at least 5.1:1) and badges are outlined, because colored text on a fill of its own color falls below 4.5:1.
 
@@ -27,7 +33,7 @@ Contrast was measured on screen. The panel body's lightest background is #323333
 ## Build and run
 
 ```sh
-./scripts/build-app.sh                # builds and ad-hoc signs build/LocalhostControlCenter.app
+./scripts/build-app.sh                # builds and signs build/LocalhostControlCenter.app
 open build/LocalhostControlCenter.app
 
 ./scripts/build-app.sh --install      # also copies it to ~/Applications and launches it
@@ -134,7 +140,7 @@ Where a listener cannot be told apart from a VM's port forwarder (no command lin
 | kubeconfig (file modification time only) | 5s | 5s | 15s |
 | AWS files | 30s | 30s | 30s |
 
-Ports are also re-scanned right after an app launches or quits. The extra poll that opening or closing the panel triggers waits 0.6 seconds, so its result does not re-render the list in the middle of the animation.
+Ports are also re-scanned right after an app launches or quits. Opening the panel scans ports and containers at once; closing it only slows the schedule down. `lsof`, `ps`, the Docker requests and the file reads all run off the main thread, and a poll that finds nothing new changes nothing on screen.
 
 ## kubectl and AWS
 
@@ -164,7 +170,17 @@ swift -e 'import Foundation; DistributedNotificationCenter.default().postNotific
 
 The app needs to run `lsof` and `ps`, send signals to your processes and connect to the Docker socket in your home directory. None of that is possible inside the App Sandbox, so the app is unsandboxed and distributed as source you build yourself.
 
-`scripts/build-app.sh` signs the bundle ad hoc (`codesign --sign -`). That is enough to run a build you made on your own Mac. If you copy the .app from another machine or download it, Gatekeeper quarantines it; after checking where it came from you can clear the flag with:
+`scripts/build-app.sh` signs the bundle ad hoc (`codesign --sign -`) unless you created a local development identity. That is enough to run a build you made on your own Mac, but macOS ties permissions (Accessibility, Automation) to the signature, and an ad hoc signature changes with every build, so every rebuild loses them. To keep them across rebuilds:
+
+```sh
+./scripts/dev-signing.sh            # once: a self-signed code signing certificate, in its own keychain
+./scripts/build-app.sh --install    # now signs with "Localhost Control Center Development"
+./scripts/dev-signing.sh --remove   # deletes the certificate and its keychain again
+```
+
+The certificate lives in `~/Library/Developer/LocalhostControlCenter/dev-signing.keychain-db` (not your login keychain), is trusted for code signing only, and is valid on this Mac only. It is not a Developer ID: other Macs still see an unidentified developer.
+
+If you copy the .app from another machine or download it, Gatekeeper quarantines it; after checking where it came from you can clear the flag with:
 
 ```sh
 xattr -dr com.apple.quarantine /path/to/LocalhostControlCenter.app
@@ -176,7 +192,7 @@ The app does not need Accessibility or Screen Recording permission. Hover detect
 
 The package has two targets plus tests:
 
-- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force Kill decision and port-to-container matching, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, the event socket server and decoder, the notch outline and its motion, toast text and formatting.
+- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force kill decision and port-to-container matching, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, the event socket server and decoder, the notch outline and its motion, toast text and formatting.
 - **LocalhostControlCenter** (executable, AppKit + SwiftUI): the notch panel, hover handling, the menu bar item, `ObservableObject` stores that poll LCCCore on background tasks, the SwiftUI views and `--diagnose`.
 
 ```
@@ -192,7 +208,8 @@ Sources/
     Kube/        KubeConfig (kubeconfig parsing, short cluster names, production marks)
     Notch/       NotchGeometry, NotchSilhouette (the outline path),
                  SilhouetteParams (collapsed, toast and open targets),
-                 SilhouetteAnimator (staged springs between them)
+                 SilhouetteAnimator (staged springs between them, sampled into
+                 trajectories; the Reduce Motion cross-fade)
     Ports/       ListeningPort, LsofParser, PortScanner, ProcessControl, PortAction,
                  PortListing (titles, sorting, grouping by program), Tunnel, PortBook
     Support/     AppPaths, Formatting, HookSetup, Redactor
@@ -200,15 +217,18 @@ Sources/
     main.swift, AppDelegate.swift, Diagnose.swift, HookInstaller.swift
     Models/      NotchState, AlertCenter, PortsStore, ContainersStore, CommandsStore,
                  KubeStore, AWSStore, Power, TerminalLauncher
-    Notch/       NotchPanel (the one window), NotchWindowController, NotchMotion
-                 (display-link driver and the material mask), HoverMonitor, ScreenGeometry
-    Views/       NotchRootView, CollapsedView, FlashView (the toast), PanelView,
+    Notch/       NotchPanel (the one window), NotchWindowController, NotchSurface (the
+                 outline's Core Animation layers and keyframe playback), NotchMotion
+                 (samples the springs, Reduce Motion, the motion log), HoverMonitor,
+                 ScreenGeometry
+    Views/       CollapsedView, FlashView (the toast), PanelView,
                  ContextSection, PortsSection, ContainersSection, CommandsSection,
                  NotchStyle (colors, fonts, the row and action grammar)
 Tests/LCCCoreTests/   XCTest suites for LCCCore and the zsh hook
 shell/lcc.zsh         the zsh hook
 Resources/Info.plist  bundle metadata (LSUIElement, bundle id dev.localhostcontrolcenter.app)
-scripts/build-app.sh  release build, .app assembly and ad-hoc signing
+scripts/build-app.sh  release build, .app assembly and signing
+scripts/dev-signing.sh  the local development signing identity
 ```
 
 There are no third-party dependencies.
