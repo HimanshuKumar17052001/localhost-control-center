@@ -1,0 +1,62 @@
+# Contributing
+
+Thanks for helping. Bug reports, fixes and small, focused features are welcome. By taking part you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Before you start
+
+- **Bugs**: open an issue with the bug report form. The output of `--diagnose` (see the README's [Diagnostics](README.md#diagnostics)) usually shows the cause; remove anything private from it first.
+- **Features**: open an issue before writing code. The notch is meant to stay glanceable, so a feature that adds a row, a badge or a toast to everyone's screen needs a clear case: what goes wrong silently today, and how the app would say so in one line. Agent status and image or volume management are out of scope on purpose.
+- **Security problems**: never in a public issue. See [SECURITY.md](SECURITY.md).
+
+## Set up
+
+You need macOS 13 or later and Xcode or the Command Line Tools with Swift 5.10 or later. CI builds with Xcode 26.6 on macOS 26.
+
+```sh
+git clone https://github.com/HimanshuKumar17052001/localhost-control-center.git
+cd localhost-control-center
+swift build
+swift test
+./scripts/build-app.sh --install    # quits a running copy, installs to ~/Applications and opens it
+```
+
+Only one copy can run at a time, because the zsh hook talks to a single socket. Quit a copy installed with Homebrew or from a DMG before you run your own build. `./scripts/dev-signing.sh` (once) keeps macOS permissions across rebuilds; the README's [Why it is not sandboxed](README.md#why-it-is-not-sandboxed-or-on-the-app-store) section explains it.
+
+## Where code goes
+
+- **LCCCore** holds everything that works without a window: parsing (`lsof`, `ps`, kubeconfig, AWS files, Docker responses, command lines), the rules for what may be killed or stopped, toast text, and the notch geometry and motion math. Changes there come with XCTest cases in `Tests/LCCCoreTests`.
+- **LocalhostControlCenter** holds the AppKit and SwiftUI side: the notch window, the views, and the stores that poll LCCCore off the main thread.
+- **shell/lcc.zsh** is the zsh hook. `ZshHookTests` run it in a real zsh.
+- The README's [Architecture](README.md#architecture) section maps the folders.
+
+There are no third-party dependencies, and new ones need a strong reason.
+
+## Rules the code keeps
+
+- Nothing leaves the Mac. The only connections are local Unix sockets (Docker and the hook's event socket).
+- The app never reads in folders macOS guards with a permission prompt (`ProtectedFolders`), so it never raises one.
+- Nothing is stopped or killed unless the user picked it. VM port forwarders, macOS services and other users' processes get no Kill.
+- Polls run off the main thread and publish only what changed, so an idle app costs almost nothing.
+- The hook never slows the prompt, never prints, and keeps `$?`.
+- Text on screen is short and plain: what happened, then what to do about it.
+- Reduce Motion and Reduce Transparency are respected.
+
+## Check your change
+
+- `swift test` passes. CI also runs `zsh -n shell/lcc.zsh` and builds the app bundle on every pull request.
+- For anything on screen, try it in the built app and add a screenshot or a short recording to the pull request. If you can, check a Mac without a notch too: the app then draws its own pill at the top of the screen.
+- For motion changes, the README's `motionLog` setting records each frame.
+- Update README.md when behavior changes, and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+
+## Commits and pull requests
+
+- One topic per pull request. Small ones get reviewed sooner.
+- Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:`, `build:`, `ci:`. The subject says what a user sees, in plain words, for example `fix: show disk sizes with one decimal (51.1 GB, not 51.07 GB)`.
+- Contributions are licensed under the [MIT License](LICENSE), like the rest of the project.
+
+## Releasing (maintainer)
+
+1. Set `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, and move the **Unreleased** notes in CHANGELOG.md under the new version.
+2. Commit, then tag and push the tag: `git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0`.
+3. The [Release workflow](.github/workflows/release.yml) checks that the tag matches Info.plist, runs the tests, runs `scripts/package-release.sh` (a universal build signed ad hoc), attests the files' build provenance and publishes the DMG, the zip and `SHA256SUMS` with the changelog section as notes.
+4. In [homebrew-tap](https://github.com/HimanshuKumar17052001/homebrew-tap), set `version` and the DMG's `sha256` (from `SHA256SUMS`) in `Casks/localhost-control-center.rb`.

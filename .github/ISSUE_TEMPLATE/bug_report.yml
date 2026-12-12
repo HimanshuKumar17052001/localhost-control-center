@@ -1,0 +1,75 @@
+name: Bug report
+description: Something in the app or the zsh hook does not work as the README describes.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please search the open issues first.
+        Issues are public: leave out secrets, and any process, folder, cluster, profile or account names you do not want to share.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `python3 -m http.server 4917 --bind 127.0.0.1` in one terminal
+        2. Run the same command in another terminal
+        3. ...
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Ports
+        - Port taken toast
+        - Containers
+        - Commands (zsh hook)
+        - Context (kubectl, AWS)
+        - Production check
+        - Tunnels
+        - Left running
+        - Disk almost full
+        - Notch, panel or toast drawing and motion
+        - Install, Homebrew or Gatekeeper
+        - Other
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: The first lines of `--diagnose` show it.
+      placeholder: "0.1.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: Installed with
+      options:
+        - Homebrew
+        - DMG or zip from Releases
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: macOS and Mac
+      placeholder: macOS 26.2, MacBook Pro 14-inch (M3), with a notch
+    validations:
+      required: true
+  - type: textarea
+    id: diagnose
+    attributes:
+      label: Diagnostics
+      description: |
+        Output of `/Applications/LocalhostControlCenter.app/Contents/MacOS/LocalhostControlCenter --diagnose`.
+        It lists your ports, containers, contexts and AWS profiles, so remove anything private before pasting.
+      render: text

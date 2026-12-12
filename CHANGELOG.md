@@ -1,0 +1,28 @@
+# Changelog
+
+Notable changes to Localhost Control Center. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-13
+
+The first public release.
+
+### Added
+
+- **Ports**: every listening TCP port with the program that owns it, a `LAN` badge for ports open to the network, and Kill, then Force kill if the process ignores it. Ports of one program share a row, macOS services are grouped behind a lock, and a container's published port offers Stop container instead of Kill.
+- **Port taken**: when a command fails because its port is held, a toast names the holder and offers one button to stop it, after checking that the same process still holds the port. AirPlay Receiver on port 5000 links to System Settings instead.
+- **Containers**: Docker Desktop, OrbStack, Colima and Rancher Desktop containers with status, CPU, memory, ports, and Restart or Start. A toast says why a container stopped: out of memory, a kill signal, a crash, or a restart loop.
+- **Commands**: a zsh hook reports long and failed commands. A toast shows the result, and the panel lists the last 25 commands with Re-run and Copy. Secrets in command lines are hidden.
+- **Context**: the kubectl context and namespace with a Switch menu, production marks, and the AWS profile's account, region and time left on temporary credentials.
+- **Production check**: optional y/N question in the terminal before `kubectl` or `helm` commands that change a cluster marked production.
+- **Tunnels**: `kubectl port-forward` and `ssh -L` rows, with a toast and Restart when one dies.
+- **Left running**: dev servers still running after their terminal closed, grouped with Stop and Keep.
+- **Disk almost full**: one warning under 10% free, and the largest developer folders (DerivedData, simulators, package caches, `node_modules`, Docker) with Reveal in Finder. Nothing is ever deleted.
+- **Named ports** and **Recently freed**, to trace "address already in use" back to its last holder.
+- Toast Details setting (hidden by default) that keeps folders, profiles and cluster names off a shared screen.
+- Reduce Motion, Reduce Transparency and VoiceOver support.
+- A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
+
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.1.0

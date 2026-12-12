@@ -1,6 +1,56 @@
 # Localhost Control Center
 
-A small native macOS utility that lives in the notch and shows what is silently wrong on your machine: ports, containers, clusters and credentials.
+[![CI](https://github.com/HimanshuKumar17052001/localhost-control-center/actions/workflows/ci.yml/badge.svg)](https://github.com/HimanshuKumar17052001/localhost-control-center/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/HimanshuKumar17052001/localhost-control-center)](https://github.com/HimanshuKumar17052001/localhost-control-center/releases/latest)
+[![macOS 13 or later](https://img.shields.io/badge/macOS-13%2B-black)](#install)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+A small native macOS app that lives in the notch and shows what is silently wrong on your machine: ports, containers, clusters and credentials. When a command fails because its port is taken, it says which process holds the port and offers to stop it. When a container dies, it says why. Before a command changes a production cluster, it can ask y/N.
+
+<p align="center">
+  <img src="docs/images/port-in-use.png" width="400" alt="A toast below the notch: Port 4917 is in use. Python, running 3 s. A button: Stop Python.">
+  <img src="docs/images/port-freed.png" width="400" alt="The same toast after the click: Stopped Python. Port 4917 is free. Run your command again.">
+</p>
+
+It is free and open source under the MIT License, written in Swift with AppKit and SwiftUI, with no third-party dependencies. Nothing leaves your Mac: the app makes no network connections and collects no analytics.
+
+## Install
+
+macOS 13 Ventura or later, on Apple silicon or Intel. A notch is optional: without one, the app draws a pill at the top of the screen.
+
+### Homebrew
+
+```sh
+brew install --cask HimanshuKumar17052001/tap/localhost-control-center
+```
+
+Then open **Localhost Control Center** from Applications. It has no Dock icon: it lives in the notch, with a network icon in the menu bar for its settings and **Launch at Login**. Update it with `brew upgrade --cask localhost-control-center`.
+
+### Download
+
+Download `LocalhostControlCenter-<version>.dmg` from the [latest release](https://github.com/HimanshuKumar17052001/localhost-control-center/releases/latest), open it and drag the app to Applications. The release also has a `.zip` of the app and `SHA256SUMS`.
+
+### Opening an app that is not notarized
+
+Releases are signed ad hoc, not with an Apple Developer ID, so Apple has not notarized them, and macOS stops the first launch of a downloaded copy with "Apple could not verify…". To open it anyway:
+
+- **macOS 15 Sequoia and later**: open the app once and close the warning. Then go to **System Settings > Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to the app's name and confirm.
+- **macOS 13 and 14**: Control-click the app in Applications, choose **Open**, then **Open** again.
+- **Terminal**: `xattr -dr com.apple.quarantine /Applications/LocalhostControlCenter.app` removes the quarantine flag that triggers the check.
+
+The Homebrew cask removes that flag after it installs the app, so a brew install opens without the warning. Either way you are trusting this build. Each release is built from its tag by the [Release workflow](.github/workflows/release.yml) on GitHub's runners, which also publishes a build provenance attestation, so you can check where a download came from:
+
+```sh
+gh attestation verify LocalhostControlCenter-0.1.0.dmg --repo HimanshuKumar17052001/localhost-control-center
+```
+
+To run only code you built yourself, see [Build and run](#build-and-run).
+
+### Optional: the zsh hook
+
+Toasts for long and failed commands, the port-taken toast and the production check need one line in `~/.zshrc`. See [zsh hook setup](#zsh-hook-setup).
+
+## What it shows
 
 - **Ports**: every TCP port in the LISTEN state, the program that owns it, a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force kill** (SIGKILL) offered if the process ignores it. A row is titled with the program's name (the last part of its executable path, so Claude Code shows as `claude`, not as its version-named binary `2.1.341`), with the version and command line as its detail. A program that holds two or more ports is one row, **claude · 11 ports**, that opens to list them; ports from 32768 up (ephemeral) and ports bound to loopback only sort below the others. When a Docker/OrbStack port forwarder listens for a container's published port, its row shows the container name and **Stop container** (docker stop) instead. Forwarders are never offered for killing, and a native process that happens to share the port number (Homebrew Postgres on `127.0.0.1:5432` next to a compose `db` on `*:5432`) keeps its own Kill. A row shows its action (Kill, Stop container, Restart, Start) only while the pointer is over it, as a pill with a colored glyph and a white label, so nothing destructive sits on every row at rest. macOS system services are grouped into one collapsed **System · N ports** row with a lock instead of an action, for example ControlCenter on :5000 and :7000, which is AirPlay Receiver (turn it off in System Settings > General > AirDrop & Handoff). `LAN` means the port is bound to all interfaces, so other devices on your network can reach it (hover it for the addresses). In that group, AirPlay Receiver's ports are one row, **Ports 5000 and 7000, used by macOS, not your app**, with **Open Settings**.
 - **Port taken**: when a command fails because another process already holds its port, the toast says who: `Port 3000 is in use` / `next-server, running 2 days` / **Stop next-server**. Stop sends SIGTERM, but only after checking that the same process (same pid and start time) still holds the port; the toast then says `Stopped next-server` / `Port 3000 is free. Run your command again.`, or `Could not stop next-server` if it is still running after 3 seconds, and the Ports row then offers Force kill. When the port is published by a container the button is **Stop db** (docker stop). AirPlay Receiver on :5000 gets `Port 5000 is AirPlay Receiver` and **Open System Settings** instead, a macOS service gets no button, and so does a process owned by another user. The port comes from the command (`--port 3000`, `-p 3000`, `PORT=3000`, `docker run -p 8080:80`, `kubectl port-forward svc/api 8080:80`, Django's `runserver 8001`), from the package.json script that `npm run dev` runs, or from the usual port of the dev server it starts (Flask 5000, Rails 3000, Django and uvicorn 8000, Next.js 3000, Angular 4200, Spring Boot 8080); a default port says `Port 5000 may be why this failed`. Servers that move to the next free port on their own (Vite, Astro, Nuxt, Hugo, serve) cannot fail on a clash and get no port toast, except Vite with `strictPort` (on the command line or in `vite.config.*`). Clients that connect to a port (`psql -p 5432`, `redis-cli -p 6379`, `ssh -p 2222`) never do. The holder must have been running before the command started, so a server the command itself started is never blamed. Without a holder the failure gets its usual toast.
@@ -11,6 +61,15 @@ A small native macOS utility that lives in the notch and shows what is silently 
 - **Named ports**: hover a port and click the tag to name it (`3000 → shop frontend`). The app also remembers who last held each port, so "address already in use" after a crash can be traced back: **Recently freed** lists the last holder, its project folder and when.
 - **Left running**: dev servers that kept running after the terminal that started them closed (`nohup npm run dev &`, then the tab was closed) are grouped at the top of Ports as **Left running · 3** (*Servers whose terminal is gone*), closed by default. Each row names the project folder, what runs and for how long (`next dev, 2 days, terminal is gone`) and its ports. Hover a row for **Stop** (SIGTERM; **Force kill** appears if it is still running 3 seconds later) or **Keep** (the eye), which takes it out of the group until it restarts, across app restarts. A server counts as left running when it is node, Python, Ruby, Bun, Deno, Java, PHP or a `go run` binary, has no terminal, and every parent up to launchd has none either, with the first one a dev tool or a shell working in a project folder. A server in an open terminal, a Homebrew or launchd service (they run in `/`), an app's or an editor's helpers and anything else never enter it. No toast, wing or dot comes with it.
 - **Disk almost full**: when the startup disk's free space (as Finder counts it, purgeable space included) falls under 10%, one toast says `Disk is almost full` / `12 GB left. Click to see what is big.` with `8% free`, and the right wing shows the disk and its percent in amber. It does not repeat until free space has been over 15% and falls again, an app restart included. While it lasts, the panel's last section, **Disk** (with its own jump link and amber dot), lists the five largest developer folders over 1 GB by space on disk (not file length, so a sparse disk image counts what it takes): Xcode DerivedData, iOS simulators, package caches (npm, Yarn, pnpm, pip, Homebrew, CocoaPods, Gradle, Go, Cargo), the node_modules of projects where your commands ran or servers listened, and what Docker says its images, containers and volumes take (`GET /system/df`). Hover a row for **Reveal in Finder**; nothing is ever deleted or moved. Folders are sized only while the panel is open and the disk is low, starting once the open motion is over, and the result is kept for 5 minutes; closing the panel stops a scan. Folders in Desktop, Documents, Downloads, iCloud Drive and other volumes, and everything in ~/Library outside the folders above, are never read, so no permission prompt appears (the section says how many it skipped). **Hide for today** on the section hides the section, the link and the wing until midnight. **Warn When Disk Is Almost Full** in the menu bar item turns it off. Free space itself is read once a minute.
+
+<p align="center">
+  <img src="docs/images/port-container.png" width="400" alt="A toast: Port 4920 is in use. Docker container db. A button: Stop db.">
+  <img src="docs/images/port-airplay.png" width="400" alt="A toast: Port 5000 is AirPlay Receiver. Not your app. Turn it off in System Settings. A button: Open System Settings.">
+</p>
+
+<p align="center">
+  <img src="docs/images/strip-disk.png" width="409" alt="The collapsed strip: on the left a grey kubectl dot and a box with 0/0 containers, on the right an amber disk glyph with 10%.">
+</p>
 
 Collapsed, the app is a slim black strip that curves out of the notch, with a 52pt wing on each side. Every number has a glyph: on the left the kubectl dot, a box and the containers as running of all (`0/1`, the same figure as the panel's Containers header; the box turns into a red triangle when a container needs attention), on the right a radio-waves glyph and the listening ports (`14`) or, when temporary AWS credentials run out within 10 minutes, a key and the minutes left. The counts are the last known ones (kept across launches), so the strip never shows an empty or placeholder value; the notch appears once the first data is in. Hover over it (or click it) to open the panel; move the cursor away, press Esc or click elsewhere to close it.
 
@@ -32,21 +91,24 @@ Contrast was measured on screen. The panel body's lightest background is #323333
 
 ## Requirements
 
-- macOS 13 Ventura or later. A notch is optional.
-- Xcode or the Command Line Tools with Swift 5.10 or later (`swift --version`).
+- macOS 13 Ventura or later, on Apple silicon or Intel. A notch is optional.
+- To build it: Xcode or the Command Line Tools with Swift 5.10 or later (`swift --version`).
 - Optional: Docker Desktop, OrbStack, Colima or Rancher Desktop for the Containers tab.
 - Optional: zsh (the macOS default shell) for the Commands tab.
 
 ## Build and run
 
 ```sh
+git clone https://github.com/HimanshuKumar17052001/localhost-control-center.git
+cd localhost-control-center
+
 ./scripts/build-app.sh                # builds and signs build/LocalhostControlCenter.app
 open build/LocalhostControlCenter.app
 
 ./scripts/build-app.sh --install      # also copies it to ~/Applications and launches it
 ```
 
-`--install` quits a running copy first (`pkill -x LocalhostControlCenter`), replaces `~/Applications/LocalhostControlCenter.app` and opens it. The app has no Dock icon; use the network icon in the menu bar to open the panel, copy the zsh hook setup, toggle sounds, Toast Details, the disk warning, Launch at Login, production contexts or the production check, see which Docker socket is in use, or quit.
+`--install` quits a running copy first (`pkill -x LocalhostControlCenter`), replaces `~/Applications/LocalhostControlCenter.app` and opens it. Quit a copy installed with Homebrew or from a DMG before you run your own build: only one copy can receive the zsh hook's events. `--universal` builds one binary for Apple silicon and Intel, and `--adhoc` signs ad hoc even when you created the development identity described [below](#why-it-is-not-sandboxed-or-on-the-app-store). `./scripts/package-release.sh` does both and writes the DMG, the zip and `SHA256SUMS` of a release to `build/release/`. The app has no Dock icon; use the network icon in the menu bar to open the panel, copy the zsh hook setup, toggle sounds, Toast Details, the disk warning, Launch at Login, production contexts or the production check, see which Docker socket is in use, or quit.
 
 Development loop:
 
@@ -179,10 +241,10 @@ Re-run and Restart write a short `.command` file to `~/Library/Application Suppo
 ## Diagnostics
 
 ```sh
-build/LocalhostControlCenter.app/Contents/MacOS/LocalhostControlCenter --diagnose
+/Applications/LocalhostControlCenter.app/Contents/MacOS/LocalhostControlCenter --diagnose
 ```
 
-prints a text report and exits without opening any window: each screen with its frame, safe area, auxiliary areas, the computed notch rectangle, the one notch window, the collapsed strip and the panel body (with the panel's offset from the notch center), the listening ports lsof reports, every Docker socket candidate and the result of listing containers, the kubeconfig and AWS profiles, the event socket path and whether the hook is installed and sourced from `~/.zshrc`. Each check reports its error instead of failing, so the report is useful over ssh or inside a sandbox too.
+(or `build/LocalhostControlCenter.app/…` for your own build) prints a text report and exits without opening any window: the app's version, each screen with its frame, safe area, auxiliary areas, the computed notch rectangle, the one notch window, the collapsed strip and the panel body (with the panel's offset from the notch center), the listening ports lsof reports, every Docker socket candidate and the result of listing containers, the kubeconfig and AWS profiles, the event socket path and whether the hook is installed and sourced from `~/.zshrc`. Each check reports its error instead of failing, so the report is useful over ssh or inside a sandbox too.
 
 To open or close the panel of a running copy (screenshots, demos), post a distributed notification, optionally naming a section to scroll to (`context`, `ports`, `containers` or `commands`):
 
@@ -194,7 +256,7 @@ swift -e 'import Foundation; DistributedNotificationCenter.default().postNotific
 
 ## Why it is not sandboxed or on the App Store
 
-The app needs to run `lsof` and `ps`, send signals to your processes and connect to the Docker socket in your home directory. None of that is possible inside the App Sandbox, so the app is unsandboxed and distributed as source you build yourself.
+The app needs to run `lsof` and `ps`, send signals to your processes and connect to the Docker socket in your home directory. None of that is possible inside the App Sandbox, so the app is unsandboxed and distributed outside the App Store: as source, and as builds signed ad hoc on GitHub Releases (see [Install](#install)).
 
 `scripts/build-app.sh` signs the bundle ad hoc (`codesign --sign -`) unless you created a local development identity. That is enough to run a build you made on your own Mac, but macOS ties permissions (Accessibility, Automation) to the signature, and an ad hoc signature changes with every build, so every rebuild loses them. To keep them across rebuilds:
 
@@ -206,11 +268,7 @@ The app needs to run `lsof` and `ps`, send signals to your processes and connect
 
 The certificate lives in `~/Library/Developer/LocalhostControlCenter/dev-signing.keychain-db` (not your login keychain), is trusted for code signing only, and is valid on this Mac only. It is not a Developer ID: other Macs still see an unidentified developer.
 
-If you copy the .app from another machine or download it, Gatekeeper quarantines it; after checking where it came from you can clear the flag with:
-
-```sh
-xattr -dr com.apple.quarantine /path/to/LocalhostControlCenter.app
-```
+If you copy the .app from another machine or download it, Gatekeeper quarantines it: see [Opening an app that is not notarized](#opening-an-app-that-is-not-notarized).
 
 The app does not need Accessibility or Screen Recording permission. Hover detection uses mouse-move event monitors, which macOS allows without extra permissions.
 
@@ -218,7 +276,7 @@ The app does not need Accessibility or Screen Recording permission. Hover detect
 
 The package has two targets plus tests:
 
-- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force kill decision and port-to-container matching, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, the event socket server and decoder, the notch outline and its motion, toast text and formatting.
+- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force kill decision and port-to-container matching, the ports a failed command wanted and who holds them, left-running servers, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, why a container stopped, free disk space and the developer folders that fill it, the event socket server and decoder, the notch outline and its motion, toast text and formatting.
 - **LocalhostControlCenter** (executable, AppKit + SwiftUI): the notch panel, hover handling, the menu bar item, `ObservableObject` stores that poll LCCCore on background tasks, the SwiftUI views and `--diagnose`.
 
 ```
@@ -227,39 +285,56 @@ Sources/
   LCCCore/
     Alerts/      FlashAlert (panel sections, toast text, sounds)
     AWS/         AWSSession (config/credentials/cache parsing, expiry), AWSAccount
-    Commands/    CommandEvent, ShellEnvEvent, EventSocketServer
+    Commands/    CommandEvent (and the shell's AWS_PROFILE/KUBECONFIG event),
+                 EventSocketServer, ShellCommand (splits a command line into words)
+    Disk/        DiskSpace (free space, one warning per dip), DiskScan (sizes
+                 developer folders on demand)
     Docker/      UnixHTTPClient, HTTPResponseParser, DockerClient, DockerModels,
                  DockerSocketLocator, ContainerStats, ContainerStatus,
-                 ContainerAlertDetector, ContainerAlertTracker
+                 ContainerAlertDetector, ContainerAlertTracker, ContainerExit (why
+                 a container stopped)
     Kube/        KubeConfig (kubeconfig parsing, short cluster names, production marks)
     Notch/       NotchGeometry, NotchSilhouette (the outline path),
                  SilhouetteParams (collapsed, toast and open targets),
                  SilhouetteAnimator (staged springs between them, sampled into
                  trajectories; the Reduce Motion cross-fade)
     Ports/       ListeningPort, LsofParser, PortScanner, ProcessControl, PortAction,
-                 PortListing (titles, sorting, grouping by program), Tunnel, PortBook
-    Support/     AppPaths, Formatting, HookSetup, Redactor
+                 PortListing (titles, sorting, grouping by program), Tunnel, PortBook,
+                 PortHints (the ports a command wanted), PortClashFinder (who holds
+                 them), LeftRunning (servers whose terminal is gone)
+    Support/     AppPaths, Formatting, HookSetup, Redactor, ProtectedFolders (where
+                 reading would raise a permission prompt)
   LocalhostControlCenter/
     main.swift, AppDelegate.swift, Diagnose.swift, HookInstaller.swift
     Models/      NotchState, AlertCenter, PortsStore, ContainersStore, CommandsStore,
-                 KubeStore, AWSStore, Power, TerminalLauncher
+                 KubeStore, AWSStore, DiskStore, Power, SystemSettings, TerminalLauncher
     Notch/       NotchPanel (the one window), NotchWindowController, NotchSurface (the
                  outline's Core Animation layers and keyframe playback), NotchMotion
                  (samples the springs, Reduce Motion, the motion log), HoverMonitor,
                  ScreenGeometry
     Views/       CollapsedView, FlashView (the toast), PanelView,
                  ContextSection, PortsSection, ContainersSection, CommandsSection,
-                 NotchStyle (colors, fonts, the row and action grammar)
+                 DiskSection, NotchStyle (colors, fonts, the row and action grammar)
 Tests/LCCCoreTests/   XCTest suites for LCCCore and the zsh hook
 shell/lcc.zsh         the zsh hook
 Resources/Info.plist  bundle metadata (LSUIElement, bundle id dev.localhostcontrolcenter.app)
 scripts/build-app.sh  release build, .app assembly and signing
+scripts/package-release.sh  the release DMG, zip and checksums
 scripts/dev-signing.sh  the local development signing identity
+.github/workflows/    CI on every push and pull request; the release build on v* tags
 ```
 
 There are no third-party dependencies.
 
 ## Roadmap
 
-- Distribution: a notarized build on GitHub Releases, a Homebrew cask, and Sparkle for auto-updates. This needs an Apple Developer ID.
+- Signing with an Apple Developer ID and notarization, so downloads open without the Gatekeeper warning, then Sparkle for updates outside Homebrew. Both need a paid Apple Developer account.
 - Out of scope on purpose: agent status (many apps already do it), and image or volume management (OrbStack and Docker Desktop do that; the notch stays glanceable).
+
+## Contributing
+
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers the setup, where code goes, the rules the code keeps and how releases are made. Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md). Please report security problems privately, as [SECURITY.md](SECURITY.md) describes, and see [CHANGELOG.md](CHANGELOG.md) for what changed in each release.
+
+## License
+
+[MIT](LICENSE). Copyright © 2026 Himanshu Kumar.

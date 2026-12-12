@@ -1,0 +1,27 @@
+name: Feature request
+description: Something the notch should notice, show or do.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The notch is meant to stay glanceable, so a new feature should not add clutter for everyone.
+        Agent status and image or volume management are out of scope on purpose.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What goes wrong today
+      description: What goes silently wrong on your machine, and how you find out now.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What the app should do
+      description: What it should show or do, when, and where (a toast, a panel row, the strip).
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
