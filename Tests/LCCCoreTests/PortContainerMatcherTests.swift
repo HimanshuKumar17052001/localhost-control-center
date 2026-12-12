@@ -154,4 +154,22 @@ final class PortContainerMatcherTests: XCTestCase {
             return XCTFail("ControlCenter must not be offered Stop Container")
         }
     }
+
+    func testAmbiguousForwarderDefaultsToStoppingTheContainer() {
+        let web = DockerContainer(
+            id: String(repeating: "c", count: 64), names: ["/web"], image: "nginx", state: .running, status: "Up",
+            ports: [DockerPort(privatePort: 80, publicPort: 8080, type: "tcp")]
+        )
+        // Older Colima/Lima forward with ssh.
+        let limaSSH = ListeningPort(pid: 50, processName: "ssh", port: 8080, addresses: ["127.0.0.1"], commandLine: "ssh -F /Users/me/.lima/colima/ssh.config -L 8080:localhost:8080 lima-colima")
+        XCTAssertEqual(PortContainerMatcher.action(for: limaSSH, containers: [web], ownPID: 1), .stopContainer(id: web.id, name: "web"))
+        // No command line at all: cannot tell, so the safe action wins.
+        let unknown = ListeningPort(pid: 51, processName: "ssh", port: 8080, addresses: ["*"], commandLine: nil)
+        XCTAssertEqual(PortContainerMatcher.action(for: unknown, containers: [web], ownPID: 1), .stopContainer(id: web.id, name: "web"))
+        // Without a container on the port, ssh keeps Kill.
+        XCTAssertEqual(PortContainerMatcher.action(for: unknown, containers: [], ownPID: 1), .kill)
+        // A known native process keeps Kill even when a container shares the port number.
+        let node = ListeningPort(pid: 52, processName: "node", port: 8080, addresses: ["127.0.0.1"], commandLine: "node app.js")
+        XCTAssertEqual(PortContainerMatcher.action(for: node, containers: [web], ownPID: 1), .kill)
+    }
 }

@@ -1,0 +1,140 @@
+import Darwin
+import Foundation
+
+/// Who last listened on a port, kept after it stops so "address already in use"
+/// after a crash can be traced back to a project.
+public struct PortHolder: Codable, Hashable, Sendable {
+    public var processName: String
+    /// Redacted command line.
+    public var commandLine: String?
+    /// Working directory of the process, when it could be read.
+    public var cwd: String?
+    public var lastSeen: Date
+
+    public init(processName: String, commandLine: String? = nil, cwd: String? = nil, lastSeen: Date) {
+        self.processName = processName
+        self.commandLine = commandLine
+        self.cwd = cwd
+        self.lastSeen = lastSeen
+    }
+
+    /// Last path component of the working directory ("shop"), if any.
+    public var projectName: String? {
+        guard let cwd, !cwd.isEmpty, cwd != "/" else { return nil }
+        let name = (cwd as NSString).lastPathComponent
+        return name.isEmpty ? nil : name
+    }
+}
+
+/// Port labels the user typed ("3000 -> shop frontend") and the last
+/// holder of each port. Saved as JSON in Application Support.
+public struct PortBook: Codable, Equatable, Sendable {
+    public static let maxHistory = 200
+
+    public var labels: [UInt16: String] = [:]
+    public var holders: [UInt16: PortHolder] = [:]
+
+    public init(labels: [UInt16: String] = [:], holders: [UInt16: PortHolder] = [:]) {
+        self.labels = labels
+        self.holders = holders
+    }
+
+    public func label(for port: UInt16) -> String? {
+        labels[port]
+    }
+
+    /// Sets or clears (empty text) a label. Returns true if something changed.
+    @discardableResult
+    public mutating func setLabel(_ text: String, for port: UInt16) -> Bool {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = trimmed.isEmpty ? nil : String(trimmed.prefix(60))
+        guard labels[port] != value else { return false }
+        labels[port] = value
+        return true
+    }
+
+    /// Records the current listeners. Returns true when the saved data changed in a
+    /// way worth writing to disk (a new holder, not just a newer timestamp).
+    @discardableResult
+    public mutating func record(_ ports: [ListeningPort], cwds: [Int32: String], now: Date = Date()) -> Bool {
+        var changed = false
+        for port in ports {
+            let holder = PortHolder(
+                processName: port.processName,
+                commandLine: port.commandLine.map(Redactor.redact),
+                cwd: cwds[port.pid],
+                lastSeen: now
+            )
+            if let existing = holders[port.port],
+               existing.processName == holder.processName,
+               existing.commandLine == holder.commandLine,
+               existing.cwd == holder.cwd {
+                holders[port.port]?.lastSeen = now
+            } else {
+                holders[port.port] = holder
+                changed = true
+            }
+        }
+        if holders.count > PortBook.maxHistory {
+            let keep = holders.sorted { $0.value.lastSeen > $1.value.lastSeen }.prefix(PortBook.maxHistory)
+            holders = Dictionary(uniqueKeysWithValues: keep.map { ($0.key, $0.value) })
+            changed = true
+        }
+        return changed
+    }
+
+    /// Ports that are not listening now but were within `window`, newest first.
+    public func recentlyFreed(listening: Set<UInt16>, now: Date = Date(), window: TimeInterval = 86_400, limit: Int = 5) -> [(port: UInt16, holder: PortHolder)] {
+        holders
+            .filter { !listening.contains($0.key) && now.timeIntervalSince($0.value.lastSeen) <= window }
+            .sorted { $0.value.lastSeen > $1.value.lastSeen }
+            .prefix(limit)
+            .map { (port: $0.key, holder: $0.value) }
+    }
+
+    // JSON object keys must be strings.
+    enum CodingKeys: String, CodingKey { case labels, holders }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let rawLabels = try container.decodeIfPresent([String: String].self, forKey: .labels) ?? [:]
+        let rawHolders = try container.decodeIfPresent([String: PortHolder].self, forKey: .holders) ?? [:]
+        labels = Dictionary(uniqueKeysWithValues: rawLabels.compactMap { key, value in UInt16(key).map { ($0, value) } })
+        holders = Dictionary(uniqueKeysWithValues: rawHolders.compactMap { key, value in UInt16(key).map { ($0, value) } })
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Dictionary(uniqueKeysWithValues: labels.map { (String($0.key), $0.value) }), forKey: .labels)
+        try container.encode(Dictionary(uniqueKeysWithValues: holders.map { (String($0.key), $0.value) }), forKey: .holders)
+    }
+
+    public static func load(from path: String) -> PortBook {
+        guard let data = FileManager.default.contents(atPath: path),
+              let book = try? JSONDecoder().decode(PortBook.self, from: data) else { return PortBook() }
+        return book
+    }
+
+    public func save(to path: String) throws {
+        let directory = (path as NSString).deletingLastPathComponent
+        try FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(self).write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+}
+
+public enum ProcessInfoReader {
+    /// Current working directory of a process via proc_pidinfo (no subprocess).
+    /// Nil when the process is gone or belongs to another user.
+    public static func cwd(of pid: Int32) -> String? {
+        guard pid > 0 else { return nil }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout<proc_vnodepathinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return nil }
+        let path = withUnsafePointer(to: &info.pvi_cdir.vip_path) { pointer in
+            pointer.withMemoryRebound(to: CChar.self, capacity: Int(MAXPATHLEN)) { String(cString: $0) }
+        }
+        return path.isEmpty ? nil : path
+    }
+}

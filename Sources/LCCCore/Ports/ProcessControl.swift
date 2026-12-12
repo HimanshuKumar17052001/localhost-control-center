@@ -77,6 +77,12 @@ public enum KillPolicy: Equatable, Sendable {
     /// Executable locations that belong to macOS itself (read-only system volume).
     static let systemExecutablePrefixes = ["/System/", "/usr/libexec/"]
 
+    /// macOS processes that listen on TCP ports and that launchd restarts.
+    static let systemProcessNames: Set<String> = [
+        "ControlCenter", "rapportd", "sharingd", "remoted", "AirPlayXPCHelper", "WiFiAgent",
+        "identityservicesd", "mDNSResponder", "launchd", "UserEventAgent", "screensharingd"
+    ]
+
     /// Lowercased process name prefixes of known port forwarders.
     static let runtimeNamePrefixes = [
         "com.docker.",          // com.docker.backend, com.docker.vpnkit, com.docker.proxy
@@ -99,7 +105,10 @@ public enum KillPolicy: Equatable, Sendable {
         "/docker.app/contents/",
         "/orbstack.app/contents/",
         "/rancher desktop.app/contents/",
-        "/podman desktop.app/contents/"
+        "/podman desktop.app/contents/",
+        // Lima/Colima ssh port forwards: ssh -F ~/.lima/<vm>/ssh.config ... -L ...
+        "/.lima/",
+        "/.colima/"
     ]
 
     public static func classify(processName: String, commandLine: String?) -> KillPolicy {
@@ -120,6 +129,10 @@ public enum KillPolicy: Equatable, Sendable {
             }
         }
         if let commandLine, isSystemExecutable(commandLine) {
+            return .systemService
+        }
+        // Without a command line (ps could not read it), known macOS daemons by name.
+        if commandLine?.isEmpty ?? true, systemProcessNames.contains(processName) {
             return .systemService
         }
         return .killable

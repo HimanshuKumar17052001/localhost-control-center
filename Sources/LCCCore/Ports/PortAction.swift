@@ -48,8 +48,25 @@ public enum PortContainerMatcher {
         case .systemService:
             return systemServiceAction(processName: port.processName, port: port.port)
         case .killable:
+            // When the owner cannot be told apart from a runtime forwarder (no command
+            // line, or a bare ssh that Lima/Colima may use for forwarding), a container
+            // publishing the same port wins and the safe action is offered.
+            if isAmbiguousForwarder(port), let container = container(publishing: port.port, in: containers) {
+                return .stopContainer(id: container.id, name: container.displayName)
+            }
             return .kill
         }
+    }
+
+    /// True for listeners that could be a VM's port forwarder: no command line at all,
+    /// or an ssh process (older Lima/Colima forward ports with `ssh -L`).
+    static func isAmbiguousForwarder(_ port: ListeningPort) -> Bool {
+        guard let commandLine = port.commandLine?.trimmingCharacters(in: .whitespaces), !commandLine.isEmpty else {
+            return true
+        }
+        let name = port.processName.lowercased()
+        let executable = (commandLine.split(separator: " ", maxSplits: 1).first.map(String.init) ?? "") as NSString
+        return name == "ssh" || executable.lastPathComponent.lowercased() == "ssh"
     }
 
     static func systemServiceAction(processName: String, port: UInt16) -> PortAction {

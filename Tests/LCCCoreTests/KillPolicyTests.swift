@@ -21,6 +21,12 @@ final class KillPolicyTests: XCTestCase {
         }
     }
 
+    func testKnownDaemonsWithoutCommandLineAreSystemServices() {
+        XCTAssertEqual(KillPolicy.classify(processName: "ControlCenter", commandLine: nil), .systemService)
+        XCTAssertEqual(KillPolicy.classify(processName: "rapportd", commandLine: ""), .systemService)
+        XCTAssertEqual(KillPolicy.classify(processName: "node", commandLine: nil), .killable)
+    }
+
     func testDeveloperProcessesAreKillable() {
         for name in ["node", "postgres", "Python", "ruby", "java", "redis-server", "Code Helper", "rails"] {
             XCTAssertEqual(KillPolicy.classify(processName: name, commandLine: nil), .killable, name)
@@ -77,8 +83,8 @@ final class KillPolicyTests: XCTestCase {
         for commandLine in commandLines {
             XCTAssertEqual(KillPolicy.classify(processName: "server", commandLine: commandLine), .killable, commandLine)
         }
-        // Without a command line there is no path to judge by.
-        XCTAssertEqual(KillPolicy.classify(processName: "ControlCenter", commandLine: nil), .killable)
+        // Without a command line only known macOS daemon names count as system services.
+        XCTAssertEqual(KillPolicy.classify(processName: "server", commandLine: nil), .killable)
     }
 }
 

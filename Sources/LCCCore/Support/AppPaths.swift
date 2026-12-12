@@ -28,8 +28,20 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("lcc.zsh")
     }
 
+    /// <appSupport>/ports.json: port labels and the last holder of each port.
+    public var portBookPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("ports.json")
+    }
+
+    /// <appSupport>/run: short-lived .command files for Re-run and Restart.
+    public var runDirectory: String {
+        (appSupportDirectory as NSString).appendingPathComponent("run")
+    }
+
     public static var current: AppPaths { AppPaths() }
     public static var appSupportDirectory: String { current.appSupportDirectory }
     public static var eventSocketPath: String { current.eventSocketPath }
     public static var installedHookPath: String { current.installedHookPath }
+    public static var portBookPath: String { current.portBookPath }
+    public static var runDirectory: String { current.runDirectory }
 }
