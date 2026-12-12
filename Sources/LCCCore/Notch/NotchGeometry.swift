@@ -12,6 +12,8 @@ public struct NotchGeometry: Equatable, Sendable {
     public var hasNotch: Bool
     /// The hardware notch, or the fake notch pill.
     public var notchRect: CGRect
+    /// Height of the menu bar band at the top of the screen (at least the notch height).
+    public var menuBarHeight: CGFloat
 
     public var notchWidth: CGFloat { notchRect.width }
     public var notchHeight: CGFloat { notchRect.height }
@@ -30,6 +32,7 @@ public struct NotchGeometry: Equatable, Sendable {
         menuBarHeight: CGFloat
     ) {
         self.screenFrame = screenFrame
+        self.menuBarHeight = max(menuBarHeight, safeAreaTop, 0)
 
         if safeAreaTop > 0,
            let left = auxiliaryTopLeftWidth,
