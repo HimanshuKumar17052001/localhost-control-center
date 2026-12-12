@@ -24,7 +24,7 @@ macOS 13 Ventura or later, on Apple silicon or Intel. A notch is optional: witho
 brew install --cask HimanshuKumar17052001/tap/localhost-control-center
 ```
 
-Then open **Localhost Control Center** from Applications. It has no Dock icon: it lives in the notch, with a network icon in the menu bar for its settings and **Launch at Login**. Update it with `brew upgrade --cask localhost-control-center`.
+Then open **Localhost Control Center** from Applications; the first launch needs one extra step, described [below](#opening-an-app-that-is-not-notarized). The app has no Dock icon: it lives in the notch, with a network icon in the menu bar for its settings and **Launch at Login**. Update it with `brew upgrade --cask localhost-control-center`.
 
 ### Download
 
@@ -32,13 +32,13 @@ Download `LocalhostControlCenter-<version>.dmg` from the [latest release](https:
 
 ### Opening an app that is not notarized
 
-Releases are signed ad hoc, not with an Apple Developer ID, so Apple has not notarized them, and macOS stops the first launch of a downloaded copy with "Apple could not verify…". To open it anyway:
+Releases are signed ad hoc, not with an Apple Developer ID, so Apple has not notarized them. macOS therefore stops the first launch of a downloaded copy, from Homebrew or the DMG, with "Apple could not verify…". To open it anyway, once:
 
 - **macOS 15 Sequoia and later**: open the app once and close the warning. Then go to **System Settings > Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to the app's name and confirm.
 - **macOS 13 and 14**: Control-click the app in Applications, choose **Open**, then **Open** again.
 - **Terminal**: `xattr -dr com.apple.quarantine /Applications/LocalhostControlCenter.app` removes the quarantine flag that triggers the check.
 
-The Homebrew cask removes that flag after it installs the app, so a brew install opens without the warning. Either way you are trusting this build. Each release is built from its tag by the [Release workflow](.github/workflows/release.yml) on GitHub's runners, which also publishes a build provenance attestation, so you can check where a download came from:
+Homebrew quarantines what it installs and leaves this check to macOS, so a Homebrew install needs the same step. Whichever way you open it, you are trusting this build. Each release is built from its tag by the [Release workflow](.github/workflows/release.yml) on GitHub's runners, which also publishes a build provenance attestation, so you can check where a download came from:
 
 ```sh
 gh attestation verify LocalhostControlCenter-0.1.0.dmg --repo HimanshuKumar17052001/localhost-control-center
