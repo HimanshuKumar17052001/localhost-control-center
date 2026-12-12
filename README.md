@@ -1,12 +1,21 @@
 # Localhost Control Center
 
-A small native macOS utility that lives in the notch and shows what is running on your machine:
+A small native macOS utility that lives in the notch and shows what is silently wrong on your machine: ports, containers, clusters and credentials.
 
-- **Ports**: every TCP port in the LISTEN state, the process that owns it (name, pid, full command line), a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force Kill** (SIGKILL) offered if the process ignores it. When a Docker/OrbStack port forwarder listens for a container's published port, its row shows the container name and a **Stop Container** button instead. Forwarders are never offered for killing, and a native process that happens to share the port number (Homebrew Postgres on `127.0.0.1:5432` next to a compose `db` on `*:5432`) keeps its own Kill button. macOS system services are labeled instead of killable, for example ControlCenter on :5000 and :7000, which is AirPlay Receiver (turn it off in System Settings > General > AirDrop & Handoff).
-- **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop containers with a status dot, compose project/service, image, CPU %, memory used/limit, published ports and **Restart** / **Start** buttons. The notch flashes when a running container exits, turns unhealthy or crash loops under a restart policy.
-- **Commands**: a zsh hook reports commands that ran longer than 10 seconds. The notch flashes `✓ npm test · 2m 14s` or `✗ exit 1 · terraform apply` when they finish, and the last 25 are listed with exit status, duration, directory and time. Commands stopped with Ctrl-C (exit 130) are listed as interrupted without a flash or sound.
+- **Ports**: every TCP port in the LISTEN state, the program that owns it, a `LAN` badge when it is bound to all interfaces, and one-click **Kill** (SIGTERM) with **Force Kill** (SIGKILL) offered if the process ignores it. A row is titled with the program's name (the last part of its executable path, so Claude Code shows as `claude`, not as its version-named binary `2.1.341`), with the version and command line as its detail. A program that holds two or more ports is one row, **claude · 11 ports**, that opens to list them; ports from 32768 up (ephemeral) and ports bound to loopback only sort below the others. When a Docker/OrbStack port forwarder listens for a container's published port, its row shows the container name and **Stop Container** (docker stop) instead. Forwarders are never offered for killing, and a native process that happens to share the port number (Homebrew Postgres on `127.0.0.1:5432` next to a compose `db` on `*:5432`) keeps its own Kill. A row shows its action (Kill, Stop Container, Restart, Start) only while the pointer is over it, as a pill with a colored glyph and a white label, so nothing destructive sits on every row at rest. macOS system services are grouped into one collapsed **System · N ports** row with a lock instead of an action, for example ControlCenter on :5000 and :7000, which is AirPlay Receiver (turn it off in System Settings > General > AirDrop & Handoff). `LAN` means the port is bound to all interfaces, so other devices on your network can reach it (hover it for the addresses).
+- **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop containers with a status dot, compose project/service, image, CPU %, memory used/limit, published ports and **Restart** / **Start** buttons. A toast appears below the notch when a running container exits, turns unhealthy or crash loops under a restart policy.
+- **Commands**: a zsh hook reports commands that ran longer than 10 seconds, and failed commands (non-zero exit) that ran longer than 2 seconds. When one finishes, a toast hangs below the notch with the command, its duration (or `exit 1` in red) and its directory. A failure also has a different glyph shape (an octagon instead of a circle), so it reads without color. The toast is sized to its text and stays below the menu bar: while it shows, the wing counters fade and the strip narrows to the notch, so the menus beside the notch are never covered. It stays 4 seconds (8 for a failure), the time stops while the pointer is on it, and a click opens the panel at Commands. The last 25 commands are listed with exit status, duration, directory and time. Hover a row to re-run it in a new terminal window, copy it, or see the exact time. Commands stopped with Ctrl-C (exit 130) are listed as interrupted without a toast or sound. The hook setup note in that section disappears once the hook has reported a command; after that the (i) button on the empty row opens it again (click again, or close the panel, to hide it).
+- **Context**: the panel's first section shows the kubectl cluster by its short name (`prod-eks` for `arn:aws:eks:…:cluster/prod-eks`, GKE `gke_project_zone_cluster` and Teleport `proxy.example.com-cluster` names are cut the same way; hover for the full name), its namespace, and a labeled **Switch** menu (runs `kubectl config use-context`). **Mark prod** on the row (or **Production Contexts** in the menu bar item) marks a context as production: it then shows a red `PROD` badge in the panel and a red dot in the collapsed notch (grey otherwise). The active AWS profile shows its account ID and region; for long-lived keys the account is decoded offline from the access key ID, and the key itself is not kept. SSO sessions and assumed roles also count down to their expiry, amber under 10 minutes and red under 2; a toast appears at 5 minutes and again when they expire, and the right wing shows the minutes left from 10 minutes. Long-lived keys show no countdown.
+- **Tunnels**: `kubectl port-forward` and `ssh -L` processes get their own rows. When one dies without you pressing Ctrl-C, a toast appears and the row offers **Restart**, which runs the exact same command line again in a new terminal window in its old directory.
+- **Named ports**: hover a port and click the tag to name it (`3000 → shop frontend`). The app also remembers who last held each port, so "address already in use" after a crash can be traced back: **Recently freed** lists the last holder, its project folder and when.
 
-Collapsed, the app is a slim black strip that curves out of the notch, with a status icon on the left and the listening port count on the right (`:5`). Hover over it (or click it) to open the panel with the Ports / Containers / Commands tabs; move the cursor away to close it. On displays without a notch a "fake notch" pill is drawn at the top center of the screen instead.
+Collapsed, the app is a slim black strip that curves out of the notch, with a 52pt wing on each side. Every number has a glyph: on the left the kubectl dot, a box and the containers as running of all (`0/1`, the same figure as the panel's Containers header; the box turns into a red triangle when a container needs attention), on the right a radio-waves glyph and the listening ports (`14`) or, when temporary AWS credentials run out within 10 minutes, a key and the minutes left. The counts are the last known ones (kept across launches), so the strip never shows an empty or placeholder value; the notch appears once the first data is in. Hover over it (or click it) to open the panel; move the cursor away, press Esc or click elsewhere to close it.
+
+The panel is the notch growing downward: a neck exactly as wide as the collapsed strip hangs from the notch, and just below the menu bar its sides curve out into the panel body. Only the strip is inside the menu bar, so the frontmost app's menus beside it stay readable while the panel is open. The panel is centered on the physical notch (measured: 735.5pt on a 179pt notch centered at 735.5pt). Its body is the dark HUD material (`NSVisualEffectView`, `.hudWindow`) under a 76% black tint, with a hairline border at 10% white and a shadow. All sections are stacked in one scroll view; the links at the top (Context · Ports · Containers · Commands, each with its count in the same style as the section headers) jump to them. Rows are 32pt. The visible part always ends at a row edge, the edges fade when there is more above or below, and a footer says how many rows are below and scrolls there. On displays without a notch a "fake notch" pill is drawn at the top center of the screen instead.
+
+The strip, the toast and the panel are one outline in one window, drawn at three sizes; nothing crossfades. Opening and closing animate that outline with springs (response 0.38, damping 0.75) in stages over about 400ms: opening widens first, then drops (from 25% of the time), and fades the content in last (from 60%), so no frame shows the full panel at partial opacity; closing runs the same stages backwards (content out, then the height, the width last). The wing counters stay visible in every frame of a close. 60 fps screen recordings of the installed app show at least 15 consecutive frames of changing width and 10 of changing height in both directions.
+
+Contrast was measured on screen. The panel body's lightest background is #323333 over the light Silver desktop picture (#2F2F2F over a pure white window, #1E1E1F over the dark Space Gray picture); hovered rows add 6% white (#3E3F3F). Against those, primary text is 11.4:1 (9.5:1 on a hovered row), secondary text 6.8:1 (5.9:1), red 5.8:1 (4.8:1), orange 7.6:1 (6.3:1), green 8.1:1 (6.7:1) and blue 7.1:1 (5.9:1). Action pills keep a white label (at least 5.1:1) and badges are outlined, because colored text on a fill of its own color falls below 4.5:1.
 
 ## Requirements
 
@@ -47,7 +56,7 @@ On every launch the app copies its hook to `~/Library/Application Support/Localh
 Open a new terminal and try it:
 
 ```sh
-sleep 11        # the notch flashes when it finishes
+sleep 11        # a toast appears when it finishes
 ```
 
 The hook uses zsh's `preexec` / `precmd` hooks and the built-in `zsh/net/socket` module. Each report is sent from a disowned background subshell, so the prompt never waits for the app and nothing is printed if the app is not running. `$?` is preserved. Settings, as environment or shell variables:
@@ -55,6 +64,7 @@ The hook uses zsh's `preexec` / `precmd` hooks and the built-in `zsh/net/socket`
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `LCC_MIN_SECONDS` | `10` | Only report commands that ran at least this many seconds. |
+| `LCC_MIN_FAIL_SECONDS` | `2` | Report failed commands (non-zero exit, except Ctrl-C) that ran at least this many seconds, so typos raise no toast. |
 | `LCC_IGNORE` | `(vim nvim vi nano less more man top htop btop ssh mosh tmux screen watch tail fzf lazygit)` | Commands that are never reported. The first word is checked after `VAR=value` prefixes and the precommand words `sudo`, `time`, `nohup`, `env`, `command`, `builtin`, `noglob` and `exec` (plus their options), so `sudo -E vim` counts as `vim`. |
 | `LCC_SOCKET` | `$HOME/Library/Application Support/LocalhostControlCenter/events.sock` | Where the app listens. |
 
@@ -62,9 +72,13 @@ Example: `export LCC_MIN_SECONDS=30` and `LCC_IGNORE+=(k9s)` in `~/.zshrc` after
 
 What gets reported:
 
+- **Nothing leaves your Mac.** Events go over a local Unix socket (mode 0600, current user only) to the app, which keeps them in memory only and never writes them to disk or sends them over the network.
+- Command lines are shown with anything that looks like a secret replaced by `•••`: values of `--password`, `--token`, `--api-key` and similar options, `PASSWORD=`/`TOKEN=`/`SECRET=` assignments, `Authorization:` headers, `user:password@` in URLs, `mysql -p...`, and known token formats (AWS access keys, GitHub, GitLab, Slack and OpenAI tokens, JWTs). The original text stays in memory only, for Re-run and Copy.
+- On each prompt where `AWS_PROFILE` or `KUBECONFIG` changed (and on a shell's first prompt), the hook also sends their values, so the app knows which profile and kubeconfig the newest shell uses.
+
 - The full command line is sent to the app and shown in the notch and the Commands tab, and it stays on screen during screen sharing. Start a command with a space to keep it private: commands typed with a leading space are never reported. This is the same convention as zsh's `setopt histignorespace`, which keeps them out of history.
 - Jobs suspended with Ctrl-Z (exit 146) are not reported. Resuming one with `fg` reports `fg` when it finishes.
-- Commands stopped with Ctrl-C (exit 130) are listed as interrupted but do not flash or play a sound.
+- Commands stopped with Ctrl-C (exit 130) are listed as interrupted but raise no toast or sound.
 
 ### Sending a test event by hand
 
@@ -75,7 +89,7 @@ printf '{"type":"command_finished","command":"npm test","exit_code":0,"duration"
   "$PWD" "$(date +%s)" | nc -U "$HOME/Library/Application Support/LocalhostControlCenter/events.sock"
 ```
 
-Use a non-zero `exit_code` to see the failure style (`130` is shown as interrupted and does not flash). Optional fields are `cwd`, `term_program`, `shell_pid` and `finished_at` (Unix seconds).
+Use a non-zero `exit_code` to see the failure style (`130` is shown as interrupted and raises no toast). Optional fields are `cwd`, `term_program`, `shell_pid` and `finished_at` (Unix seconds).
 
 ## Docker and OrbStack
 
@@ -100,13 +114,35 @@ defaults delete dev.localhostcontrolcenter.app dockerSocketPath   # back to auto
 
 The override is tried first. If nothing answers there, auto-detection continues with the list above.
 
-The container list is polled every 3 seconds, so alerts work while the panel is closed. CPU and memory are sampled only while the panel is open. If Docker is not running, the Containers tab says so and lists the paths it tried. Alert rules:
+The container list is polled every 3 seconds while the panel is open and every 5 seconds while it is closed (10 on battery), so alerts still work. CPU and memory are sampled only while the panel is open.
+
+Where a listener cannot be told apart from a VM's port forwarder (no command line, or a bare `ssh` such as older Colima/Lima forwards) and a container publishes the same port, the row offers the safe action, **Stop** (the container), not Kill. If Docker is not running, the Containers tab says so and lists the paths it tried. Alert rules:
 
 - A running container that exits or dies raises an alert one poll (about 3 seconds) later, and only if it still exists and is still down. `docker compose down` stops and then removes each container, so it normally raises nothing. A container that is started again within that poll (`docker restart` from a terminal) raises nothing either.
 - Stops from a terminal (`docker stop`, `docker compose stop`) do raise an alert. Exit codes 0 and 143 (SIGTERM) are shown as information with the Glass sound; other codes, including 137 (SIGKILL after the stop timeout, or the OOM killer), are errors with the Basso sound.
-- A crash under a restart policy (`running` to `Restarting (1)`) raises an alert at most once every 5 minutes per container, and the collapsed notch turns red while a container is restarting.
-- A health check that turns unhealthy raises an alert right away.
+- A crash under a restart policy (`running` to `Restarting (1)`) or a health check that turns unhealthy raises an alert right away. Repeats for the same container back off: the next one after 5 minutes, then 15, then every 60. The count starts over once the container has been running and healthy for 10 minutes.
+- Click a toast (it opens the panel) to acknowledge it, or press the bell button on the container's row: that container raises no more alerts and stops turning the notch red until it has been healthy for 10 minutes.
+- The red state is held for two polls after the last bad one, so a restart loop reads as one sustained problem instead of flickering between red and green.
 - Containers you restart, stop or start from the app raise no alerts for 15 seconds.
+
+## Polling and battery
+
+| What | Panel open | Closed, on power | Closed, on battery |
+| --- | --- | --- | --- |
+| Ports (`lsof`) | 3s | 15s | 30s |
+| Containers (Docker socket) | 3s | 5s | 10s |
+| kubeconfig (file modification time only) | 5s | 5s | 15s |
+| AWS files | 30s | 30s | 30s |
+
+Ports are also re-scanned right after an app launches or quits. The extra poll that opening or closing the panel triggers waits 0.6 seconds, so its result does not re-render the list in the middle of the animation.
+
+## kubectl and AWS
+
+kubectl: the app reads `current-context` and `contexts` from `KUBECONFIG` of the newest shell, or `~/.kube/config`. It never reads or keeps cluster credentials. Production contexts are marked with **Mark prod** on the Context row or under **Production Contexts** in the menu bar item, and stored in `defaults read dev.localhostcontrolcenter.app productionKubeContexts`.
+
+AWS: the profile is `AWS_PROFILE` of the newest shell, else `default`. The app reads `~/.aws/config`, `~/.aws/credentials`, `~/.aws/sso/cache/*.json` and `~/.aws/cli/cache/*.json`, and keeps only profile names, start URLs, role ARNs, account IDs, regions and expiry times. Access keys and tokens are dropped while parsing; for long-lived keys the 12-digit account ID is first decoded from the access key ID (an offline calculation, no AWS call). SSO profiles count down to the SSO token's expiry and `role_arn` profiles to the cached role credentials; long-lived keys have no expiry and show no countdown.
+
+Re-run and Restart write a short `.command` file to `~/Library/Application Support/LocalhostControlCenter/run/`, open it with its default app (Terminal unless you changed it), and the file deletes itself when it starts.
 
 ## Diagnostics
 
@@ -114,7 +150,15 @@ The container list is polled every 3 seconds, so alerts work while the panel is 
 build/LocalhostControlCenter.app/Contents/MacOS/LocalhostControlCenter --diagnose
 ```
 
-prints a text report and exits without opening any window: each screen with its frame, safe area, auxiliary areas and the computed notch rectangle, the listening ports lsof reports, every Docker socket candidate and the result of listing containers, the event socket path and whether the hook is installed and sourced from `~/.zshrc`. Each check reports its error instead of failing, so the report is useful over ssh or inside a sandbox too.
+prints a text report and exits without opening any window: each screen with its frame, safe area, auxiliary areas, the computed notch rectangle, the one notch window, the collapsed strip and the panel body (with the panel's offset from the notch center), the listening ports lsof reports, every Docker socket candidate and the result of listing containers, the kubeconfig and AWS profiles, the event socket path and whether the hook is installed and sourced from `~/.zshrc`. Each check reports its error instead of failing, so the report is useful over ssh or inside a sandbox too.
+
+To open or close the panel of a running copy (screenshots, demos), post a distributed notification, optionally naming a section to scroll to (`context`, `ports`, `containers` or `commands`):
+
+```sh
+swift -e 'import Foundation; DistributedNotificationCenter.default().postNotificationName(.init("dev.localhostcontrolcenter.app.openPanel"), object: "ports", userInfo: nil, deliverImmediately: true)'
+```
+
+`dev.localhostcontrolcenter.app.closePanel` closes it. `--open-panel` on the command line, or `defaults write dev.localhostcontrolcenter.app openPanelOnLaunch -bool YES` before the next launch, opens it once at startup.
 
 ## Why it is not sandboxed or on the App Store
 
@@ -132,27 +176,35 @@ The app does not need Accessibility or Screen Recording permission. Hover detect
 
 The package has two targets plus tests:
 
-- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force Kill decision and port-to-container matching, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, the event socket server and decoder, notch geometry, flash alert text and formatting.
+- **LCCCore** (library, Foundation/Darwin/CoreGraphics only): everything that can be tested without a GUI. lsof and ps parsing, kill policy, the Force Kill decision and port-to-container matching, a small HTTP/1.1 client over Unix sockets, Docker socket selection and the Docker models, CPU/memory math, container alert diffing and tracking between polls, the event socket server and decoder, the notch outline and its motion, toast text and formatting.
 - **LocalhostControlCenter** (executable, AppKit + SwiftUI): the notch panel, hover handling, the menu bar item, `ObservableObject` stores that poll LCCCore on background tasks, the SwiftUI views and `--diagnose`.
 
 ```
 Package.swift
 Sources/
   LCCCore/
-    Alerts/      FlashAlert (panel tabs, flash text, sounds)
-    Commands/    CommandEvent, EventSocketServer
+    Alerts/      FlashAlert (panel sections, toast text, sounds)
+    AWS/         AWSSession (config/credentials/cache parsing, expiry), AWSAccount
+    Commands/    CommandEvent, ShellEnvEvent, EventSocketServer
     Docker/      UnixHTTPClient, HTTPResponseParser, DockerClient, DockerModels,
                  DockerSocketLocator, ContainerStats, ContainerStatus,
                  ContainerAlertDetector, ContainerAlertTracker
-    Notch/       NotchGeometry
-    Ports/       ListeningPort, LsofParser, PortScanner, ProcessControl, PortAction
-    Support/     AppPaths, Formatting, HookSetup
+    Kube/        KubeConfig (kubeconfig parsing, short cluster names, production marks)
+    Notch/       NotchGeometry, NotchSilhouette (the outline path),
+                 SilhouetteParams (collapsed, toast and open targets),
+                 SilhouetteAnimator (staged springs between them)
+    Ports/       ListeningPort, LsofParser, PortScanner, ProcessControl, PortAction,
+                 PortListing (titles, sorting, grouping by program), Tunnel, PortBook
+    Support/     AppPaths, Formatting, HookSetup, Redactor
   LocalhostControlCenter/
     main.swift, AppDelegate.swift, Diagnose.swift, HookInstaller.swift
-    Models/      NotchState, AlertCenter, PortsStore, ContainersStore, CommandsStore
-    Notch/       NotchPanel, NotchWindowController, HoverMonitor, ScreenGeometry
-    Views/       NotchRootView, NotchShape, CollapsedView, FlashView, ExpandedView,
-                 PortsTab, ContainersTab, CommandsTab, NotchStyle
+    Models/      NotchState, AlertCenter, PortsStore, ContainersStore, CommandsStore,
+                 KubeStore, AWSStore, Power, TerminalLauncher
+    Notch/       NotchPanel (the one window), NotchWindowController, NotchMotion
+                 (display-link driver and the material mask), HoverMonitor, ScreenGeometry
+    Views/       NotchRootView, CollapsedView, FlashView (the toast), PanelView,
+                 ContextSection, PortsSection, ContainersSection, CommandsSection,
+                 NotchStyle (colors, fonts, the row and action grammar)
 Tests/LCCCoreTests/   XCTest suites for LCCCore and the zsh hook
 shell/lcc.zsh         the zsh hook
 Resources/Info.plist  bundle metadata (LSUIElement, bundle id dev.localhostcontrolcenter.app)
@@ -163,4 +215,5 @@ There are no third-party dependencies.
 
 ## Roadmap
 
-- Agent status (for example coding agents running in your terminals) is planned as a later plugin.
+- Distribution: a notarized build on GitHub Releases, a Homebrew cask, and Sparkle for auto-updates. This needs an Apple Developer ID.
+- Out of scope on purpose: agent status (many apps already do it), and image or volume management (OrbStack and Docker Desktop do that; the notch stays glanceable).
