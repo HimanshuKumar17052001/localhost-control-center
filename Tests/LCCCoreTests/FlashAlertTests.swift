@@ -359,7 +359,7 @@ final class FlashAlertTests: XCTestCase {
     }
 
     func testPanelTabTitles() {
-        XCTAssertEqual(PanelTab.allCases.map(\.title), ["Context", "Ports", "Containers", "Commands", "Disk"])
+        XCTAssertEqual(PanelTab.allCases.map(\.title), ["Context", "Ports", "Containers", "Commands", "Bookmarks", "Disk"])
     }
 }
 

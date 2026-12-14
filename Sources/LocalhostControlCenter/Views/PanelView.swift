@@ -15,6 +15,7 @@ struct PanelView: View {
     @ObservedObject var ports: PortsStore
     @ObservedObject var containers: ContainersStore
     @ObservedObject var commands: CommandsStore
+    @ObservedObject var bookmarks: BookmarksStore
     @ObservedObject var kube: KubeStore
     @ObservedObject var aws: AWSStore
     @ObservedObject var disk: DiskStore
@@ -73,10 +74,11 @@ struct PanelView: View {
                         }
                         PortsSection(ports: ports, containers: containers).id(PanelTab.ports)
                         ContainersSection(containers: containers).id(PanelTab.containers)
-                        CommandsSection(commands: commands, state: state, revealEnd: {
+                        CommandsSection(commands: commands, bookmarks: bookmarks, state: state, revealEnd: {
                             withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.endID, anchor: .bottom) }
                         })
                         .id(PanelTab.commands)
+                        BookmarksSection(bookmarks: bookmarks, state: state).id(PanelTab.bookmarks)
                         if disk.showsLow {
                             DiskSection(disk: disk).id(PanelTab.disk)
                         }
@@ -120,11 +122,16 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            // Five links (Disk while the disk is low) get narrower gaps to fit.
+            // Five or six links (Disk while the disk is low) get narrower gaps to fit,
+            // then Bookmarks shrinks to its glyph, then gives way: its section is right
+            // below Commands.
             ViewThatFits(in: .horizontal) {
                 links(gap: 8)
                 links(gap: 5)
                 links(gap: 3)
+                links(gap: 3, bookmarks: .glyph)
+                links(gap: 5, bookmarks: .hidden)
+                links(gap: 3, bookmarks: .hidden)
             }
             // Room for the menu button on the right, the same on the left so the links
             // stay centered under the notch.
@@ -171,24 +178,31 @@ struct PanelView: View {
         .padding(.bottom, 2)
     }
 
-    /// Context only with a context, Disk only while the disk is almost full.
+    /// Context only with a context, Bookmarks only with a bookmark, Disk only while
+    /// the disk is almost full.
     private var tabs: [PanelTab] {
         PanelTab.allCases.filter { tab in
             switch tab {
             case .context: return showsContext
+            case .bookmarks: return !bookmarks.bookmarks.isEmpty
             case .disk: return disk.showsLow
             case .ports, .containers, .commands: return true
             }
         }
     }
 
-    private func links(gap: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Array(tabs.enumerated()), id: \.element) { index, tab in
+    /// How the Bookmarks link takes part when space is short.
+    private enum BookmarksLink { case title, glyph, hidden }
+
+    private func links(gap: CGFloat, bookmarks style: BookmarksLink = .title) -> some View {
+        let shown = style == .hidden ? tabs.filter { $0 != .bookmarks } : tabs
+        return HStack(spacing: 0) {
+            ForEach(Array(shown.enumerated()), id: \.element) { index, tab in
                 if index > 0 {
                     Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, gap)
                 }
-                JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab)) {
+                JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab),
+                         symbol: tab == .bookmarks && style == .glyph ? "bookmark" : nil) {
                     state.jump(to: tab)
                 }
             }
@@ -230,6 +244,7 @@ struct PanelView: View {
         case .ports: return (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)
         case .containers: return containers.countsLabel
         case .commands: return String(commands.records.count)
+        case .bookmarks: return String(bookmarks.bookmarks.count)
         case .disk: return disk.space?.percentLabel
         }
     }
@@ -243,7 +258,7 @@ struct PanelView: View {
             return ports.stoppedTunnels.isEmpty ? nil : NotchStyle.warning
         case .containers:
             return containers.needsAttention ? NotchStyle.failure : nil
-        case .commands:
+        case .commands, .bookmarks:
             return nil
         case .disk:
             return NotchStyle.warning
@@ -256,6 +271,8 @@ private struct JumpLink: View {
     let title: String
     let count: String?
     let dot: Color?
+    /// Shown instead of the title when the links are short of space.
+    var symbol: String?
     let action: () -> Void
     @State private var isHovered = false
 
@@ -263,10 +280,17 @@ private struct JumpLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
-                Text(title)
-                    .font(PanelFont.label)
-                    .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
-                    .underline(isHovered)
+                if let symbol {
+                    Image(systemName: symbol)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
+                        .accessibilityLabel(title)
+                } else {
+                    Text(title)
+                        .font(PanelFont.label)
+                        .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
+                        .underline(isHovered)
+                }
                 if let count {
                     Text(count)
                         .font(PanelFont.labelNumber)

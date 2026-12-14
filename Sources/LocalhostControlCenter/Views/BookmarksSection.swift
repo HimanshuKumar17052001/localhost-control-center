@@ -1,0 +1,403 @@
+import AppKit
+import LCCCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Saved commands (port-forwards, dev servers) in the user's order, to copy or to run
+/// again in a new terminal window.
+struct BookmarksSection: View {
+    @ObservedObject var bookmarks: BookmarksStore
+    /// Closed while a file dialog is open, since the panel floats above it.
+    let state: NotchState
+    /// The open form: a new bookmark (no id) or one being edited in place.
+    @State private var form: FormContent?
+
+    var body: some View {
+        PanelSection(title: "Bookmarks", count: String(bookmarks.bookmarks.count)) {
+            HStack(spacing: 8) {
+                Button("Add") { startAdding() }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Add a bookmark")
+                IconButton(symbol: "ellipsis", help: "Import or export bookmarks", action: showFileMenu)
+            }
+        } content: {
+            VStack(spacing: 0) {
+                if let message = bookmarks.fileNotice {
+                    Banner(text: message, color: NotchStyle.warning) { bookmarks.fileNotice = nil }
+                }
+                if let notice = bookmarks.notice {
+                    Banner(text: notice.text, color: notice.isProblem ? NotchStyle.failure : NotchStyle.info) { bookmarks.notice = nil }
+                }
+                if let form, form.id == nil {
+                    BookmarkForm(content: form, onSave: save, onCancel: { self.form = nil })
+                        .id(form.token)
+                }
+                if bookmarks.bookmarks.isEmpty && form == nil {
+                    EmptyBookmarksRow(onAdd: startAdding, onImport: importFile)
+                }
+                LimitedList(items: bookmarks.bookmarks) { bookmark in
+                    if let form, form.id == bookmark.id {
+                        BookmarkForm(content: form, onSave: save, onCancel: { self.form = nil })
+                            .id(form.token)
+                    } else {
+                        BookmarkRow(
+                            bookmark: bookmark,
+                            isFirst: bookmarks.bookmarks.first?.id == bookmark.id,
+                            isLast: bookmarks.bookmarks.last?.id == bookmark.id,
+                            onRun: { bookmarks.run(bookmark) },
+                            onEdit: { edit(bookmark) },
+                            onMove: { bookmarks.move(bookmark.id, by: $0) },
+                            onDelete: {
+                                if form?.id == bookmark.id { form = nil }
+                                bookmarks.delete(bookmark.id)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+        // A command row's Bookmark: the form opens with its command and folder.
+        .onReceive(bookmarks.$draft.compactMap { $0 }) { draft in
+            form = FormContent(
+                command: draft.command, directory: draft.directory.map { Formatting.shortenPath($0) } ?? "",
+                clusterChange: draft.clusterChange, hidesCommand: Redactor.redact(draft.command) != draft.command
+            )
+            bookmarks.draft = nil
+        }
+    }
+
+    private func startAdding() {
+        bookmarks.notice = nil
+        form = FormContent()
+    }
+
+    private func edit(_ bookmark: Bookmark) {
+        form = FormContent(
+            id: bookmark.id, command: bookmark.command, name: bookmark.name ?? "",
+            directory: bookmark.directory.map { Formatting.shortenPath($0) } ?? "",
+            hidesCommand: Redactor.redact(bookmark.command) != bookmark.command
+        )
+    }
+
+    /// Returns what is wrong with the input; the form closes when nothing is.
+    private func save(_ command: String, _ name: String, _ directory: String) -> String? {
+        guard let form else { return nil }
+        let problem = form.id.map { bookmarks.update($0, command: command, name: name, directory: directory) }
+            ?? bookmarks.add(command: command, name: name, directory: directory, clusterChange: form.clusterChange)
+        if problem == nil { self.form = nil }
+        return problem
+    }
+
+    // MARK: - Import and export
+
+    private func showFileMenu() {
+        let menu = ClosureMenu()
+        menu.addHeader("Bookmarks")
+        menu.add("Import…", checked: false, enabled: true, action: importFile)
+        menu.add("Export…", checked: false, enabled: !bookmarks.bookmarks.isEmpty, action: exportFile)
+        menu.popUpAtMouse()
+    }
+
+    private func importFile() {
+        presentDialog {
+            let panel = NSOpenPanel()
+            panel.allowedContentTypes = [.json]
+            panel.allowsMultipleSelection = false
+            panel.canChooseDirectories = false
+            panel.prompt = "Import"
+            panel.message = "Bookmarks in the file are added after yours. Ones you already have are skipped."
+            if panel.runModal() == .OK, let url = panel.url { bookmarks.importBookmarks(from: url) }
+        }
+    }
+
+    private func exportFile() {
+        presentDialog {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [.json]
+            panel.nameFieldStringValue = "bookmarks.json"
+            panel.prompt = "Export"
+            panel.message = "Commands are saved as typed, including any tokens in them."
+            if panel.runModal() == .OK, let url = panel.url { bookmarks.exportBookmarks(to: url) }
+        }
+    }
+
+    /// The panel floats above other windows and would cover the dialog, so it closes
+    /// first, then opens again at Bookmarks with the result.
+    private func presentDialog(_ run: @escaping () -> Void) {
+        state.collapse()
+        DispatchQueue.main.async {
+            NSApp.activate(ignoringOtherApps: true)
+            run()
+            state.expand(tab: .bookmarks)
+        }
+    }
+}
+
+/// What the form starts with.
+private struct FormContent: Equatable {
+    /// Nil for a new bookmark.
+    var id: UUID?
+    var command = ""
+    var name = ""
+    var directory = ""
+    /// From a command row: the hook found that the line changes a cluster.
+    var clusterChange = false
+    /// The command came from a row or from the file and looks like it holds a secret,
+    /// so it stays hidden until the user asks to edit it.
+    var hidesCommand = false
+    /// A new form for every opening, so its fields start fresh.
+    var token = UUID()
+}
+
+/// Adds or edits a bookmark in place: the command, an optional name and an optional
+/// folder. Return saves and Esc cancels.
+private struct BookmarkForm: View {
+    let isNew: Bool
+    let onSave: (String, String, String) -> String?
+    let onCancel: () -> Void
+    @State private var command: String
+    @State private var name: String
+    @State private var directory: String
+    @State private var hidesCommand: Bool
+    @State private var problem: String?
+    @FocusState private var focused: Field?
+
+    private enum Field { case command, name, directory }
+
+    init(content: FormContent, onSave: @escaping (String, String, String) -> String?, onCancel: @escaping () -> Void) {
+        isNew = content.id == nil
+        self.onSave = onSave
+        self.onCancel = onCancel
+        _command = State(initialValue: content.command)
+        _name = State(initialValue: content.name)
+        _directory = State(initialValue: content.directory)
+        _hidesCommand = State(initialValue: content.hidesCommand)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if hidesCommand {
+                HStack(spacing: 6) {
+                    Text(FlashAlertFactory.displayCommand(Redactor.redact(command), maxLength: 160))
+                        .font(PanelFont.code)
+                        .foregroundColor(NotchStyle.primaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button("Show to edit") {
+                        hidesCommand = false
+                        focused = .command
+                    }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("The command looks like it holds a secret, so it is hidden. Show it to change it.")
+                }
+                .frame(height: 22)
+                .accessibilityElement(children: .combine)
+            } else {
+                field("Command, such as npm run dev", text: $command, field: .command, font: PanelFont.code)
+            }
+            field("Name (optional)", text: $name, field: .name, font: PanelFont.title)
+            field("Folder (optional), such as ~/code/shop", text: $directory, field: .directory, font: PanelFont.code)
+            HStack(spacing: 8) {
+                if let problem {
+                    Text(problem)
+                        .font(PanelFont.detail)
+                        .foregroundColor(NotchStyle.failure)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Button("Cancel", action: onCancel)
+                    .buttonStyle(QuietButtonStyle())
+                RowAction(symbol: "checkmark", label: isNew ? "Add" : "Save", tint: NotchStyle.info,
+                          help: isNew ? "Add this bookmark" : "Save changes", rowHovered: true, action: save)
+            }
+            .frame(minHeight: 22)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
+                .fill(NotchStyle.hoverFill)
+        )
+        .reportsRowFrame()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(isNew ? "New bookmark" : "Edit bookmark")
+        // A command from a row is there already: start at its name.
+        .onAppear { focused = command.isEmpty ? .command : .name }
+    }
+
+    private func field(_ placeholder: String, text: Binding<String>, field: Field, font: Font) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain)
+            .font(font)
+            .foregroundColor(NotchStyle.primaryText)
+            .focused($focused, equals: field)
+            .onSubmit(save)
+            .onExitCommand(perform: onCancel)
+            .padding(.horizontal, 6)
+            .frame(height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+            )
+    }
+
+    private func save() {
+        problem = onSave(command, name, directory)
+    }
+}
+
+private struct BookmarkRow: View {
+    let bookmark: Bookmark
+    let isFirst: Bool
+    let isLast: Bool
+    let onRun: () -> Void
+    let onEdit: () -> Void
+    let onMove: (Int) -> Void
+    let onDelete: () -> Void
+    @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+    @State private var copied = false
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
+
+    /// A command that may change a cluster is copied, never run from here.
+    private var canRun: Bool { !bookmark.requiresTerminalReview }
+
+    private var command: String { FlashAlertFactory.displayCommand(bookmark.displayCommand, maxLength: 160) }
+
+    /// The folder it runs in; the home folder without one.
+    private var folder: String { Formatting.shortenPath(bookmark.directory ?? NSHomeDirectory()) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RowIcon(symbol: "bookmark")
+
+            RowText {
+                if bookmark.name != nil {
+                    Text(bookmark.displayTitle)
+                        .font(PanelFont.title)
+                        .foregroundColor(NotchStyle.primaryText)
+                } else {
+                    Text(command)
+                        .font(PanelFont.code)
+                        .foregroundColor(NotchStyle.primaryText)
+                        .truncationMode(.middle)
+                }
+            } detail: {
+                if bookmark.name != nil {
+                    Text(command).font(PanelFont.detailCode).truncationMode(.middle)
+                }
+                Text(folder).font(PanelFont.detailCode).truncationMode(.middle)
+            }
+            .help(bookmark.name == nil ? "\(bookmark.displayCommand) · \(folder)" : "\(bookmark.displayTitle): \(bookmark.displayCommand) · \(folder)")
+
+            Spacer(minLength: 4)
+
+            if revealed, canRun {
+                IconButton(symbol: "play", help: "Run in a new terminal window", action: onRun)
+                    .focused($focus, equals: .action(0))
+            }
+            if revealed {
+                IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: copyHelp,
+                           tint: copied ? NotchStyle.success : NotchStyle.secondaryText, action: copy)
+                    .focused($focus, equals: .action(1))
+                IconButton(symbol: "ellipsis", help: "Edit, move or delete", action: showMenu)
+                    .focused($focus, equals: .action(2))
+            }
+        }
+        .panelRow(hovered: revealed)
+        .onHover { isHovered = $0 }
+        .rowFocus($focus)
+        .onCopyKey(copy)
+        // One element per row, with its actions by name, like a command row.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Bookmark, \(bookmark.displayTitle)")
+        .accessibilityValue(accessibilityDetail)
+        .rowCommands(FlashAlertFactory.displayCommand(bookmark.displayTitle, maxLength: 60), commands)
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { copied = false }
+        }
+    }
+
+    /// Harmless ones first; Run and Delete come last, below the divider.
+    private var commands: [RowCommand] {
+        var list = [RowCommand(title: copyHelp, action: copy), RowCommand(title: "Edit bookmark", action: onEdit)]
+        if !isFirst { list.append(RowCommand(title: "Move up") { onMove(-1) }) }
+        if !isLast { list.append(RowCommand(title: "Move down") { onMove(1) }) }
+        if canRun { list.append(RowCommand(title: "Run in a new terminal window", risky: true, action: onRun)) }
+        list.append(RowCommand(title: "Delete bookmark", risky: true, action: onDelete))
+        return list
+    }
+
+    private var copyHelp: String {
+        canRun ? "Copy command" : "Copy command to review the cluster in Terminal"
+    }
+
+    private func copy() {
+        Clipboard.copy(bookmark.command)
+        copied = true
+    }
+
+    private func showMenu() {
+        let menu = ClosureMenu()
+        menu.addHeader(FlashAlertFactory.displayCommand(bookmark.displayTitle, maxLength: 60))
+        menu.add("Edit Bookmark", checked: false, enabled: true, action: onEdit)
+        menu.add("Move Up", checked: false, enabled: !isFirst) { onMove(-1) }
+        menu.add("Move Down", checked: false, enabled: !isLast) { onMove(1) }
+        menu.addSeparator()
+        menu.add("Delete Bookmark", checked: false, enabled: true, action: onDelete)
+        menu.popUpAtMouse()
+    }
+
+    private var accessibilityDetail: String {
+        var parts: [String] = []
+        if bookmark.name != nil { parts.append(bookmark.displayCommand) }
+        parts.append("in \(folder)")
+        if !canRun { parts.append("copy only, it may change a cluster") }
+        return parts.joined(separator: ", ")
+    }
+}
+
+/// Says how to add a bookmark. Focusable, so the keyboard can add or import one too.
+private struct EmptyBookmarksRow: View {
+    let onAdd: () -> Void
+    let onImport: () -> Void
+    @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    private static let hint = "Bookmark a command from its row, or add one here"
+
+    var body: some View {
+        HStack(spacing: 8) {
+            RowIcon(symbol: "bookmark")
+            // Add sits on the title line, so the hint has the row's full width.
+            RowText {
+                Text("No bookmarks").font(PanelFont.title).foregroundColor(NotchStyle.secondaryText)
+                Spacer(minLength: 4)
+                Button("Add", action: onAdd)
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Add a bookmark")
+                    .focused($focus, equals: .action(0))
+            } detail: {
+                Text(EmptyBookmarksRow.hint).truncationMode(.tail)
+            }
+        }
+        .panelRow(hovered: isHovered || keyboard.reveals(focus))
+        .onHover { isHovered = $0 }
+        .rowFocus($focus)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("No bookmarks")
+        .accessibilityValue(EmptyBookmarksRow.hint)
+        .rowCommands("Bookmarks", [
+            RowCommand(title: "Add a bookmark", action: onAdd),
+            RowCommand(title: "Import bookmarks…", action: onImport),
+        ])
+    }
+}

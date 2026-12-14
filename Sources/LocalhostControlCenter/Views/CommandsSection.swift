@@ -5,6 +5,9 @@ import SwiftUI
 /// Finished commands reported by the zsh hook: long ones and failed ones.
 struct CommandsSection: View {
     @ObservedObject var commands: CommandsStore
+    /// Bookmark on a row hands its command to the Bookmarks section's form. Not
+    /// observed: the rows do not change with the bookmarks.
+    let bookmarks: BookmarksStore
     /// The hook setup opened by the info button closes with the panel. Not observed,
     /// so opening and closing do not re-render the section.
     let state: NotchState
@@ -49,7 +52,12 @@ struct CommandsSection: View {
                 } else {
                     TimelineView(.periodic(from: .now, by: 30)) { context in
                         LimitedList(items: commands.records) { record in
-                            CommandRow(record: record, now: context.date) { commands.rerun(record) }
+                            CommandRow(record: record, now: context.date) {
+                                commands.rerun(record)
+                            } onBookmark: {
+                                bookmarks.prepare(record)
+                                state.jump(to: .bookmarks)
+                            }
                         }
                     }
                 }
@@ -81,6 +89,7 @@ private struct CommandRow: View {
     let record: CommandRecord
     let now: Date
     let onRerun: () -> Void
+    let onBookmark: () -> Void
     @State private var isHovered = false
     @FocusState private var focus: RowFocus?
     @ObservedObject private var keyboard = KeyboardNavigation.shared
@@ -136,6 +145,8 @@ private struct CommandRow: View {
                 IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: copyHelp,
                            tint: copied ? NotchStyle.success : NotchStyle.secondaryText, action: copy)
                     .focused($focus, equals: .action(1))
+                IconButton(symbol: "bookmark", help: "Bookmark this command", action: onBookmark)
+                    .focused($focus, equals: .action(2))
             }
 
             // A production row says exit and duration in its detail; at rest the Prod
@@ -177,6 +188,7 @@ private struct CommandRow: View {
             list.append(RowCommand(title: "Re-run in a new terminal window", risky: true, action: onRerun))
         }
         list.append(RowCommand(title: copyHelp, action: copy))
+        list.append(RowCommand(title: "Bookmark", action: onBookmark))
         return list
     }
 

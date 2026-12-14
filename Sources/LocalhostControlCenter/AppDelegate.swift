@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var ports = PortsStore(containers: containers)
     private let containers = ContainersStore()
     private let commands = CommandsStore()
+    private let bookmarks = BookmarksStore()
     private let kube = KubeStore()
     private let aws = AWSStore()
     private let disk = DiskStore()
@@ -95,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, kube: self.kube, aws: self.aws, disk: self.disk, onHeightChange: onHeight,
+                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, onHeightChange: onHeight,
                 onShowMenu: { [unowned self] in self.showMenuFromPanel() }
             )
         }
@@ -127,7 +128,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: Notification.Name("dev.localhostcontrolcenter.app.openPanel"), object: nil, queue: .main) { [weak self] note in
-            // The notification's object may name a section: context, ports, containers, commands.
+            // The notification's object may name a section: context, ports, containers, commands, bookmarks.
             let tab = (note.object as? String).flatMap(PanelTab.init(rawValue:))
             MainActor.assumeIsolated { self?.state.expand(tab: tab) }
         }
