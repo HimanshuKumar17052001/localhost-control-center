@@ -28,6 +28,16 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("lcc.zsh")
     }
 
+    /// <appSupport>/agents.sock: coding agents' hook events, and decisions sent back.
+    public var agentSocketPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("agents.sock")
+    }
+
+    /// <appSupport>/lcc-agent.zsh, the helper agents' hooks run.
+    public var installedAgentHelperPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("lcc-agent.zsh")
+    }
+
     /// <appSupport>/ports.json: port labels and the last holder of each port.
     public var portBookPath: String {
         (appSupportDirectory as NSString).appendingPathComponent("ports.json")
@@ -55,6 +65,8 @@ public struct AppPaths: Sendable {
     public static var installedHookPath: String { current.installedHookPath }
     public static var portBookPath: String { current.portBookPath }
     public static var bookmarksPath: String { current.bookmarksPath }
+    public static var agentSocketPath: String { current.agentSocketPath }
+    public static var installedAgentHelperPath: String { current.installedAgentHelperPath }
     public static var runDirectory: String { current.runDirectory }
     public static var prodCheckPath: String { current.prodCheckPath }
 }

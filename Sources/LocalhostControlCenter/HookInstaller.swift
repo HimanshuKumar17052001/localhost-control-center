@@ -1,13 +1,13 @@
 import Foundation
 import LCCCore
 
-/// Keeps ~/Library/Application Support/LocalhostControlCenter/lcc.zsh in sync with
-/// the hook shipped in the app bundle. Never touches ~/.zshrc.
+/// Copies the zsh hook and the agents' helper from the app bundle into Application
+/// Support, where ~/.zshrc and the agents' hooks find them.
 enum HookInstaller {
-    /// The bundled copy (Contents/Resources/lcc.zsh), or the repository copy when
+    /// The bundled copy (Contents/Resources/<name>), or the repository copy when
     /// running unbundled with `swift run`.
-    static func sourceURL() -> URL? {
-        if let bundled = Bundle.main.url(forResource: "lcc", withExtension: "zsh") {
+    static func sourceURL(named name: String = "lcc") -> URL? {
+        if let bundled = Bundle.main.url(forResource: name, withExtension: "zsh") {
             return bundled
         }
         // Sources/LocalhostControlCenter/HookInstaller.swift -> repository root.
@@ -15,22 +15,23 @@ enum HookInstaller {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
             .deletingLastPathComponent()
-            .appendingPathComponent("shell/lcc.zsh")
+            .appendingPathComponent("shell/\(name).zsh")
         return FileManager.default.isReadableFile(atPath: repositoryCopy.path) ? repositoryCopy : nil
     }
 
-    /// Copies the hook into Application Support, overwriting older versions.
-    /// Returns an error description on failure.
+    /// Copies both scripts, overwriting older versions. Returns an error description on failure.
     @discardableResult
     static func install() -> String? {
-        guard let source = sourceURL() else {
-            return "lcc.zsh is missing from the app bundle"
+        for (name, destination) in [("lcc", AppPaths.installedHookPath), ("lcc-agent", AppPaths.installedAgentHelperPath)] {
+            guard let source = sourceURL(named: name) else {
+                return "\(name).zsh is missing from the app bundle"
+            }
+            do {
+                try HookSetup.install(from: source, to: destination)
+            } catch {
+                return error.localizedDescription
+            }
         }
-        do {
-            try HookSetup.install(from: source, to: AppPaths.installedHookPath)
-            return nil
-        } catch {
-            return error.localizedDescription
-        }
+        return nil
     }
 }

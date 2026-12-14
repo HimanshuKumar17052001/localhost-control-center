@@ -89,42 +89,8 @@ public final class EventSocketServer: @unchecked Sendable {
         defer { lock.unlock() }
         guard source == nil else { return }
 
-        guard var address = UnixSocket.makeAddress(path: socketPath) else {
-            throw EventSocketServerError.pathTooLong(path: socketPath, maxBytes: UnixSocket.maxPathBytes)
-        }
-        try prepareDirectory()
-        try removeStaleSocket()
-
-        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
-        guard fd >= 0 else { throw EventSocketServerError.socketFailed(errno: errno) }
-        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
-
-        let bound = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
-            }
-        }
-        guard bound == 0 else {
-            let code = errno
-            Darwin.close(fd)
-            throw EventSocketServerError.bindFailed(errno: code)
-        }
-        guard chmod(socketPath, 0o600) == 0 else {
-            let code = errno
-            Darwin.close(fd)
-            unlink(socketPath)
-            throw EventSocketServerError.chmodFailed(errno: code)
-        }
-        guard listen(fd, 16) == 0 else {
-            let code = errno
-            Darwin.close(fd)
-            unlink(socketPath)
-            throw EventSocketServerError.listenFailed(errno: code)
-        }
-        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-
-        var info = stat()
-        boundInode = lstat(socketPath, &info) == 0 ? info.st_ino : nil
+        let (fd, inode) = try UnixListener.open(path: socketPath)
+        boundInode = inode
 
         let readSource = DispatchSource.makeReadSource(fileDescriptor: fd, queue: acceptQueue)
         readSource.setEventHandler { [weak self] in
@@ -145,43 +111,8 @@ public final class EventSocketServer: @unchecked Sendable {
         source.cancel()
         self.source = nil
 
-        // Only remove the file if it is still the socket this server created.
-        var info = stat()
-        if lstat(socketPath, &info) == 0,
-           (info.st_mode & S_IFMT) == S_IFSOCK,
-           boundInode == nil || info.st_ino == boundInode {
-            unlink(socketPath)
-        }
+        UnixListener.remove(path: socketPath, inode: boundInode)
         boundInode = nil
-    }
-
-    // MARK: - Setup
-
-    private func prepareDirectory() throws {
-        let directory = (socketPath as NSString).deletingLastPathComponent
-        guard !directory.isEmpty, !FileManager.default.fileExists(atPath: directory) else { return }
-        do {
-            try FileManager.default.createDirectory(
-                atPath: directory,
-                withIntermediateDirectories: true,
-                attributes: [.posixPermissions: 0o700]
-            )
-        } catch {
-            throw EventSocketServerError.directoryCreationFailed(error.localizedDescription)
-        }
-    }
-
-    private func removeStaleSocket() throws {
-        var info = stat()
-        guard lstat(socketPath, &info) == 0 else { return }
-        guard (info.st_mode & S_IFMT) == S_IFSOCK else {
-            throw EventSocketServerError.pathOccupied(socketPath)
-        }
-        if let fd = try? UnixSocket.connect(path: socketPath, timeout: 0.5) {
-            Darwin.close(fd)
-            throw EventSocketServerError.alreadyInUse(socketPath)
-        }
-        unlink(socketPath)
     }
 
     // MARK: - Connections
@@ -257,5 +188,87 @@ public final class EventSocketServer: @unchecked Sendable {
         handlerQueue.async {
             handler(event)
         }
+    }
+}
+
+/// Binding a listening Unix socket the way both servers need it: a private directory,
+/// a stale socket replaced (never another program's file, never a live server), mode
+/// 0600, non-blocking accepts.
+enum UnixListener {
+    /// The listening descriptor and the socket file's inode.
+    static func open(path: String, backlog: Int32 = 16) throws -> (fd: Int32, inode: ino_t?) {
+        guard var address = UnixSocket.makeAddress(path: path) else {
+            throw EventSocketServerError.pathTooLong(path: path, maxBytes: UnixSocket.maxPathBytes)
+        }
+        try prepareDirectory(for: path)
+        try removeStaleSocket(at: path)
+
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw EventSocketServerError.socketFailed(errno: errno) }
+        _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
+
+        let bound = withUnsafePointer(to: &address) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
+        }
+        guard bound == 0 else {
+            let code = errno
+            Darwin.close(fd)
+            throw EventSocketServerError.bindFailed(errno: code)
+        }
+        guard chmod(path, 0o600) == 0 else {
+            let code = errno
+            Darwin.close(fd)
+            unlink(path)
+            throw EventSocketServerError.chmodFailed(errno: code)
+        }
+        guard listen(fd, backlog) == 0 else {
+            let code = errno
+            Darwin.close(fd)
+            unlink(path)
+            throw EventSocketServerError.listenFailed(errno: code)
+        }
+        _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+
+        var info = stat()
+        return (fd, lstat(path, &info) == 0 ? info.st_ino : nil)
+    }
+
+    /// Removes the socket file only if it is still the one this server created.
+    static func remove(path: String, inode: ino_t?) {
+        var info = stat()
+        if lstat(path, &info) == 0,
+           (info.st_mode & S_IFMT) == S_IFSOCK,
+           inode == nil || info.st_ino == inode {
+            unlink(path)
+        }
+    }
+
+    private static func prepareDirectory(for path: String) throws {
+        let directory = (path as NSString).deletingLastPathComponent
+        guard !directory.isEmpty, !FileManager.default.fileExists(atPath: directory) else { return }
+        do {
+            try FileManager.default.createDirectory(
+                atPath: directory,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+        } catch {
+            throw EventSocketServerError.directoryCreationFailed(error.localizedDescription)
+        }
+    }
+
+    private static func removeStaleSocket(at path: String) throws {
+        var info = stat()
+        guard lstat(path, &info) == 0 else { return }
+        guard (info.st_mode & S_IFMT) == S_IFSOCK else {
+            throw EventSocketServerError.pathOccupied(path)
+        }
+        if let fd = try? UnixSocket.connect(path: path, timeout: 0.5) {
+            Darwin.close(fd)
+            throw EventSocketServerError.alreadyInUse(path)
+        }
+        unlink(path)
     }
 }
