@@ -388,6 +388,9 @@ public enum FlashAlertFactory {
             guard clash.holderIsMine else {
                 return make(title, "\(lead)\(folder)\(age). Another user owns it.", brief: "\(lead)\(age). Another user owns it.")
             }
+            guard clash.holderStartedAt != nil, clash.holder.commandLine != nil else {
+                return make(title, "\(lead)\(folder)\(age). Could not verify this process.", brief: "\(lead)\(age). Could not verify this process.")
+            }
             let stop = FlashAction(
                 kind: .stopProcess(pid: clash.holder.pid, startedAt: clash.holderStartedAt, port: port, name: clash.holder.displayName),
                 label: "Stop \(Formatting.truncateMiddle(clash.holder.displayName, maxLength: 18))", symbol: "stop.fill",

@@ -38,6 +38,15 @@ final class PsParserTests: XCTestCase {
         XCTAssertTrue(PortScanner.lsofArguments.contains("-nP"))
     }
 
+    func testLsofDiagnosticWithoutRowsCannotConfirmAFreePort() throws {
+        let empty = ProcessRunner.Output(status: 1, stdout: "", stderr: "")
+        XCTAssertEqual(try PortScanner.listeners(from: empty), [])
+        let failed = ProcessRunner.Output(status: 1, stdout: "", stderr: "could not inspect process table")
+        XCTAssertThrowsError(try PortScanner.listeners(from: failed))
+        let partial = ProcessRunner.Output(status: 1, stdout: "p42\ncnode\nn127.0.0.1:3000\n", stderr: "partial output")
+        XCTAssertEqual(try PortScanner.listeners(from: partial).map(\.port), [3000])
+    }
+
     /// lsof returns nothing inside some sandboxes; the scan must still succeed or fail with a typed error.
     func testScanDoesNotCrashWhenLsofIsRestricted() {
         do {

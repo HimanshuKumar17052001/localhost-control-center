@@ -278,6 +278,11 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertNil(alert.action)
     }
 
+    func testPortClashWithoutAProcessStartTimeHasNoStopButton() {
+        let alert = FlashAlertFactory.alert(forPortClash: clash(runningFor: nil), event: clashEvent)
+        XCTAssertNil(alert.action)
+    }
+
     func testAirPlayReceiverIsExplainedWithoutStop() throws {
         let controlCenter = ListeningPort(pid: 647, processName: "ControlCenter", port: 5000, addresses: ["*"])
         let alert = FlashAlertFactory.alert(

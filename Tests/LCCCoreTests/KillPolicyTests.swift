@@ -109,6 +109,34 @@ final class KillFollowUpTests: XCTestCase {
 }
 
 final class ProcessControlTests: XCTestCase {
+    func testStopRechecksOwnerPortAndPolicy() {
+        let start = Date()
+        let target = ListenerTarget(pid: 42001, port: 5432, startedAt: start)
+        var row = ListeningPort(pid: target.pid, processName: "ssh", port: target.port, addresses: ["*"], commandLine: "/usr/bin/ssh -L 5432:localhost:5432 host")
+        var process: ProcessBSDInfo? = ProcessBSDInfo(ppid: 1, uid: 501, startedAt: start, hasTerminal: true)
+        func refusal(containers: [DockerContainer] = []) -> ProcessControlError? {
+            ProcessControl.refusal(toStop: target, listeners: [row], containers: containers, info: { _ in process }, ownUID: 501)
+        }
+
+        XCTAssertNil(refusal())
+        let db = DockerContainer(id: "db", names: ["/db"], image: "postgres", state: .running, status: "Up",
+                                 ports: [DockerPort(privatePort: 5432, publicPort: 5432)])
+        XCTAssertEqual(refusal(containers: [db]), .notPermitted)
+        process?.uid = 502
+        XCTAssertEqual(refusal(), .notPermitted)
+        process?.uid = 501
+        row.port = 5433
+        XCTAssertEqual(refusal(), .listenerChanged)
+        row.port = target.port
+        row.commandLine = "/System/Library/CoreServices/ControlCenter"
+        XCTAssertEqual(refusal(), .notPermitted)
+        row.commandLine = nil
+        XCTAssertEqual(refusal(), .cannotVerify)
+        row.commandLine = "/usr/bin/ssh"
+        process = nil
+        XCTAssertEqual(refusal(), .cannotVerify)
+    }
+
     func testRefusesProtectedAndOwnPids() {
         XCTAssertEqual(ProcessControl.terminate(pid: 0).failure, .protectedPID(0))
         XCTAssertEqual(ProcessControl.terminate(pid: 1, force: true).failure, .protectedPID(1))

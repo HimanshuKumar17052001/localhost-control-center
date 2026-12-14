@@ -24,6 +24,10 @@ let package = Package(
             name: "LCCCoreTests",
             dependencies: ["LCCCore"],
             path: "Tests/LCCCoreTests"
+        ),
+        .testTarget(
+            name: "LocalhostControlCenterTests",
+            dependencies: ["LocalhostControlCenter", "LCCCore"]
         )
     ],
     swiftLanguageVersions: [.v5]

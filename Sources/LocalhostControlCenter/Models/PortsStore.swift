@@ -19,9 +19,6 @@ final class PortsStore: ObservableObject {
     static let expandedInterval: TimeInterval = 3
     static let collapsedInterval: TimeInterval = 15
     static let batteryInterval: TimeInterval = 30
-    /// Wait after SIGTERM before deciding the process ignored it (the toast's Stop
-    /// waits as long).
-    static let forceKillDelay: TimeInterval = 3
     /// A Ctrl-C'd tunnel command this recent explains a tunnel that went away.
     static let interruptMatchWindow: TimeInterval = 60
 
@@ -36,10 +33,9 @@ final class PortsStore: ObservableObject {
     /// the collapsed notch always has a real number to show.
     @Published private(set) var lastKnownCount: Int? = UserDefaults.standard.object(forKey: PortsStore.lastCountKey) as? Int
     nonisolated static let lastCountKey = "lastPortCount"
-    /// Port ids with a kill in flight.
-    @Published private(set) var killingIDs: Set<String> = []
-    /// Pids that still listen after SIGTERM; the UI offers Force Kill for them.
-    @Published private(set) var stubbornPIDs: Set<Int32> = []
+    @Published private(set) var stoppingPIDs: Set<Int32> = []
+    /// Only a listener that still held its port after SIGTERM is eligible for Force Kill.
+    @Published private(set) var stubbornTargets: Set<ListenerTarget> = []
     /// Result of the last kill, shown as a banner in the Ports section.
     @Published var actionMessage: String?
     /// Dev servers whose terminal is gone, by pid, without the ones the user keeps.
@@ -73,7 +69,9 @@ final class PortsStore: ObservableObject {
         }
     }
 
+    private let containers: ContainersStore
     private let scanner = PortScanner(timeout: 3)
+    private let scanAll: @Sendable () throws -> [ListeningPort]
     private let bookPath: String
     private var pollTask: Task<Void, Never>?
     private var isScanning = false
@@ -82,7 +80,12 @@ final class PortsStore: ObservableObject {
     private var workspaceObservers: [NSObjectProtocol] = []
     private var lastSave = Date()
 
-    init(bookPath: String = AppPaths.portBookPath) {
+    init(
+        containers: ContainersStore, bookPath: String = AppPaths.portBookPath,
+        scanAll: @escaping @Sendable () throws -> [ListeningPort] = { try PortScanner().scan() }
+    ) {
+        self.scanAll = scanAll
+        self.containers = containers
         self.bookPath = bookPath
         book = PortBook.load(from: bookPath)
     }
@@ -111,21 +114,32 @@ final class PortsStore: ObservableObject {
         guard !isScanning else { return }
         isScanning = true
         defer { isScanning = false }
-        let scanner = self.scanner
+        let scanAll = self.scanAll
         let known = Set(cwds.keys)
         let ownPID = getpid()
         let outcome = await Task.detached(priority: .utility) { () -> Result<(ports: [ListeningPort], cwds: [Int32: String], leftRunning: [Int32: LeftRunningServer]), Error> in
             Result {
-                let ports = try scanner.scan()
+                let scanStarted = Date()
+                var ports = try scanAll()
+                let pids = Set(ports.map(\.pid))
+                let processes = Dictionary(uniqueKeysWithValues: pids.compactMap { pid in
+                    ProcessInfoReader.bsdInfo(of: pid).map { (pid, $0) }
+                })
+                for index in ports.indices {
+                    let port = ports[index]
+                    if let process = processes[port.pid], process.uid == getuid(), process.startedAt <= scanStarted {
+                        ports[index].ownedProcessStart = process.startedAt
+                    }
+                }
                 var found: [Int32: String] = [:]
-                for pid in Set(ports.map(\.pid)) where !known.contains(pid) {
+                for pid in pids where !known.contains(pid) {
                     if let cwd = ProcessInfoReader.cwd(of: pid) { found[pid] = cwd }
                 }
                 // Dev servers whose terminal is gone (a few proc_pidinfo calls each).
                 var left: [Int32: LeftRunningServer] = [:]
                 for port in ports where left[port.pid] == nil && port.pid != ownPID {
                     let killable = KillPolicy.classify(processName: port.processName, commandLine: port.commandLine) == .killable
-                    if let server = LeftRunning.server(for: port, isKillable: killable, info: ProcessInfoReader.bsdInfo(of:), cwd: ProcessInfoReader.cwd(of:)) {
+                    if let server = LeftRunning.server(for: port, isKillable: killable, info: { processes[$0] ?? ProcessInfoReader.bsdInfo(of: $0) }, cwd: ProcessInfoReader.cwd(of:)) {
                         left[port.pid] = server
                     }
                 }
@@ -180,48 +194,29 @@ final class PortsStore: ObservableObject {
         stoppedTunnels.removeAll { $0.id == stopped.id }
     }
 
-    /// Stops a running tunnel with SIGTERM. It is not listed as stopped afterwards.
-    func stopTunnel(_ tunnel: Tunnel) {
-        recentInterrupts.append((PortsStore.normalize(tunnel.commandLine), Date()))
-        if let port = ports.first(where: { $0.pid == tunnel.pid }) {
-            kill(port, force: false)
-        }
+    func needsForce(_ port: ListeningPort) -> Bool {
+        guard let target = port.stopTarget else { return false }
+        return stubbornTargets.contains(target)
     }
 
-    // MARK: - Kill
-
-    /// Sends SIGTERM (or SIGKILL when `force`), refreshes after ~0.5s and, if the
-    /// process still listens after 2s, marks it so the row offers Force Kill.
-    func kill(_ port: ListeningPort, force: Bool) {
-        let pid = port.pid
-        let id = port.id
-        let label = "\(port.processName) (pid \(pid))"
-        switch ProcessControl.terminate(pid: pid, force: force) {
-        case .success:
-            actionMessage = nil
-            killingIDs.insert(id)
-            Task { [weak self] in
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                await self?.refresh()
-                try? await Task.sleep(nanoseconds: UInt64((PortsStore.forceKillDelay - 0.5) * 1_000_000_000))
-                guard let self else { return }
-                await self.refresh()
-                self.killingIDs.remove(id)
-                switch KillFollowUp.evaluate(pid: pid, force: force, listeningPIDs: Set(self.ports.map(\.pid))) {
-                case .done:
-                    self.stubbornPIDs.remove(pid)
-                case .offerForceKill:
-                    self.stubbornPIDs.insert(pid)
-                    self.actionMessage = "\(label) ignored SIGTERM. Use Force Kill to send SIGKILL."
-                case .stillRunningAfterForceKill:
-                    self.actionMessage = "\(label) is still running after SIGKILL"
-                }
+    /// The row supplies the target that was visible when the action was chosen.
+    func kill(_ port: ListeningPort, force: Bool, tunnelCommand: String? = nil) {
+        guard let target = port.stopTarget else {
+            actionMessage = ProcessControlError.cannotVerify.localizedDescription
+            Task { await refresh() }
+            return
+        }
+        Task {
+            let outcome = await stopHolder(target, force: force, tunnelCommand: tunnelCommand)
+            let label = "\(port.processName) (pid \(port.pid))"
+            switch outcome {
+            case .stopped:
+                actionMessage = nil
+            case .stillRunning:
+                actionMessage = force ? "\(label) is still running after SIGKILL" : "\(label) ignored SIGTERM. Use Force Kill to send SIGKILL."
+            case .failed(let message):
+                actionMessage = message
             }
-        case .failure(.alreadyGone):
-            stubbornPIDs.remove(pid)
-            Task { await self.refresh() }
-        case .failure(let error):
-            actionMessage = "\(label): \(error.localizedDescription)"
         }
     }
 
@@ -277,41 +272,63 @@ final class PortsStore: ObservableObject {
         case stopped(stillHeldBy: String?)
         /// It still listens after `stopWait`; the panel row now offers Force kill.
         case stillRunning
-        /// Another process holds the port now, or the pid was reused: nothing was sent.
-        case changed
         case failed(String)
     }
 
-    /// Stop from a toast: SIGTERM only if `pid` still holds `port` and started at
-    /// `startedAt`, then up to 3 seconds for the port to be released.
-    func stopHolder(pid: Int32, startedAt: Date?, port: UInt16) async -> StopOutcome {
+    func scan(port: UInt16) async -> [ListeningPort]? {
         let scanner = self.scanner
-        let scan: @Sendable () async -> [ListeningPort]? = {
-            await Task.detached(priority: .userInitiated) { try? scanner.scan(ports: [port]) }.value
-        }
-        guard let before = await scan() else { return .failed("Could not list the ports.") }
-        guard PortClashFinder.stillHolds(pid: pid, port: port, startedAt: startedAt, listeners: before) else {
-            await refresh()
-            return .changed
-        }
-        switch ProcessControl.terminate(pid: pid) {
-        case .success, .failure(.alreadyGone):
-            break
-        case .failure(let error):
-            return .failed(error.localizedDescription)
-        }
-        let deadline = Date().addingTimeInterval(PortsStore.stopWait)
-        while Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(250))
-            guard let now = await scan() else { continue }
-            if !now.contains(where: { $0.pid == pid }) {
-                await refresh()
-                return .stopped(stillHeldBy: now.first?.displayName)
-            }
-        }
-        stubbornPIDs.insert(pid)
+        return await Task.detached(priority: .userInitiated) { try? scanner.scan(ports: [port]) }.value
+    }
+
+    /// Shared by the panel and the toast. A follow-up must observe the same eligible
+    /// listener after the grace period before Force Kill becomes available.
+    func stopHolder(_ target: ListenerTarget, force: Bool = false, tunnelCommand: String? = nil) async -> StopOutcome {
+        guard stoppingPIDs.insert(target.pid).inserted else { return .failed("A stop is already in progress.") }
+        defer { stoppingPIDs.remove(target.pid) }
+        let outcome = await signalAndCheck(target, force: force, tunnelCommand: tunnelCommand)
         await refresh()
-        return .stillRunning
+        return outcome
+    }
+
+    private func signalAndCheck(_ target: ListenerTarget, force: Bool, tunnelCommand: String?) async -> StopOutcome {
+        guard let before = await scan(port: target.port) else {
+            return .failed("Could not list the ports.")
+        }
+        guard !force || stubbornTargets.contains(target) else {
+            return .failed("Force Kill is no longer available for this listener.")
+        }
+        switch ProcessControl.terminate(target, listeners: before, containers: containers.containers, force: force) {
+        case .failure(let error):
+            stubbornTargets.remove(target)
+            return .failed(error.localizedDescription)
+        case .success:
+            if let tunnelCommand { noteInterrupted(command: tunnelCommand) }
+        }
+
+        let deadline = ContinuousClock.now + .seconds(PortsStore.stopWait)
+        repeat {
+            try? await Task.sleep(for: .milliseconds(250))
+            let finalCheck = ContinuousClock.now >= deadline
+            if let now = await scan(port: target.port) {
+                let error = ProcessControl.refusal(toStop: target, listeners: now, containers: containers.containers)
+                if error == .listenerChanged {
+                    stubbornTargets.remove(target)
+                    return .stopped(stillHeldBy: now.first?.displayName)
+                }
+                if finalCheck {
+                    if let error {
+                        stubbornTargets.remove(target)
+                        return .failed(error.localizedDescription)
+                    }
+                    stubbornTargets.insert(target)
+                    return .stillRunning
+                }
+            } else if finalCheck {
+                stubbornTargets.remove(target)
+                return .failed("Could not check the port after sending the signal.")
+            }
+        } while !Task.isCancelled
+        return .failed("Port check was cancelled.")
     }
 
     /// A text file of at most 256 KB (package.json, vite.config.ts), or nil.
@@ -331,8 +348,8 @@ final class PortsStore: ObservableObject {
             lastKnownCount = result.count
             UserDefaults.standard.set(result.count, forKey: PortsStore.lastCountKey)
         }
-        let stubborn = stubbornPIDs.intersection(result.map(\.pid))
-        if stubborn != stubbornPIDs { stubbornPIDs = stubborn }
+        let stubborn = stubbornTargets.intersection(result.compactMap(\.stopTarget))
+        if stubborn != stubbornTargets { stubbornTargets = stubborn }
 
         // Working directories: read once per new pid (during the scan), forget exited ones.
         let pids = Set(result.map(\.pid))

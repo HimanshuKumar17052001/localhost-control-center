@@ -217,9 +217,10 @@ final class PortClashFinderTests: XCTestCase {
 
     func testStopChecksThePidStillHoldsThePortWithTheSameStartTime() {
         let started = commandStart.addingTimeInterval(-60)
-        let same = { (_: Int32) -> ProcessBSDInfo? in ProcessBSDInfo(ppid: 1, uid: 501, startedAt: started.addingTimeInterval(0.3), hasTerminal: true) }
-        let reused = { (_: Int32) -> ProcessBSDInfo? in ProcessBSDInfo(ppid: 1, uid: 501, startedAt: started.addingTimeInterval(30), hasTerminal: true) }
+        let same = { (_: Int32) -> ProcessBSDInfo? in ProcessBSDInfo(ppid: 1, uid: 501, startedAt: started, hasTerminal: true) }
+        let reused = { (_: Int32) -> ProcessBSDInfo? in ProcessBSDInfo(ppid: 1, uid: 501, startedAt: started.addingTimeInterval(0.3), hasTerminal: true) }
         XCTAssertTrue(PortClashFinder.stillHolds(pid: 4121, port: 3000, startedAt: started, listeners: [next], info: same))
+        XCTAssertFalse(PortClashFinder.stillHolds(pid: 4121, port: 3000, startedAt: nil, listeners: [next], info: same))
         XCTAssertFalse(PortClashFinder.stillHolds(pid: 4121, port: 3000, startedAt: started, listeners: [next], info: reused))
         XCTAssertFalse(PortClashFinder.stillHolds(pid: 4121, port: 3000, startedAt: started, listeners: [], info: same))
         XCTAssertFalse(PortClashFinder.stillHolds(pid: 4122, port: 3000, startedAt: started, listeners: [next], info: same))
