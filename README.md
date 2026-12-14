@@ -43,7 +43,7 @@ Releases are signed ad hoc, not with an Apple Developer ID, so Apple has not not
 Homebrew quarantines what it installs and leaves this check to macOS, so a Homebrew install needs the same step. Whichever way you open it, you are trusting this build. Each release is built from its tag by the [Release workflow](.github/workflows/release.yml) on GitHub's runners, which also publishes a build provenance attestation, so you can check where a download came from:
 
 ```sh
-gh attestation verify LocalhostControlCenter-0.2.1.dmg --repo HimanshuKumar17052001/localhost-control-center
+gh attestation verify LocalhostControlCenter-0.2.2.dmg --repo HimanshuKumar17052001/localhost-control-center
 ```
 
 To run only code you built yourself, see [Build and run](#build-and-run).

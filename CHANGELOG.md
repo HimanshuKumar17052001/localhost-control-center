@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-14
+
+Every row action can now be reached from the keyboard through a menu on the row, with harmless actions first so a stray key never stops anything.
+
 ### Added
 
 - Return or Space on a row focused with Tab opens its actions in a small menu below the row, by the names VoiceOver uses, so every action is reachable from the keyboard. Esc closes the menu, and the panel keeps the keyboard afterwards.
@@ -77,7 +81,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.2.2...HEAD
+[0.2.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.2
 [0.2.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.1
 [0.2.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.0
 [0.1.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.1.0
