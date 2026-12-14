@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-14
+
+Fixes a 0.2.0 regression in the production check for `kubectl` aliases such as `tsh kubectl`, and keeps the panel and its menu reachable when a full menu bar hides the app's icon behind the notch.
+
 ### Added
 
 - Control-Option-Command-L opens and closes the panel from any app, with the keyboard in it. It needs no permission and can be turned off with `defaults write dev.localhostcontrolcenter.app panelHotKey -bool NO`.
@@ -11,9 +15,9 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Fixed
 
+- The production check missed `kubectl` commands in a shell where `kubectl` is an alias for another command, such as Teleport's `kubectl='tsh kubectl'`, a regression in 0.2.0. `tsh kubectl` now counts as kubectl, and the hook reads each line both with aliases expanded and as typed, so an alias never hides a change.
 - Tab scrolls the panel to the row it focuses, so a row below the visible part ("2 more below") no longer takes focus unseen.
 - A server stopped with Stop or Kill in the panel or a toast no longer shows up as a failed command (exit 143) with a red toast and alert bar. Its row says `you stopped it`, in gray like a command stopped with Ctrl-C.
-- The production check missed `kubectl` commands in a shell where `kubectl` is an alias for another command, such as Teleport's `kubectl='tsh kubectl'`, a regression in 0.2.0. `tsh kubectl` now counts as kubectl, and the hook reads each line both with aliases expanded and as typed, so an alias never hides a change.
 
 ### Changed
 
@@ -61,6 +65,7 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.1
 [0.2.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.0
 [0.1.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.1.0
