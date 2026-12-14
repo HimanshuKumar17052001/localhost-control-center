@@ -109,6 +109,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NotificationCenter.default.addObserver(forName: panelHotKeyPressed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.togglePanelFromKeyboard() }
         }
+        NotificationCenter.default.addObserver(forName: zshHookSetupRequested, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.setUpZshHook() }
+        }
         setUpStatusItem()
 
         // `--open-panel` opens the panel once at launch, and the distributed
@@ -265,6 +268,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalentModifierMask = PanelHotKey.modifiers
         }
         menu.addItem(open)
+        if ZshrcEditor.state(of: ZshrcSetupFlow.zshrcPath) == .setUp {
+            menu.addItem(makeItem("Remove zsh Hook from ~/.zshrc…", action: #selector(removeZshHook)))
+        } else {
+            menu.addItem(makeItem("Set Up zsh Hook…", action: #selector(setUpZshHook)))
+        }
         menu.addItem(makeItem("Copy zsh Hook Setup", action: #selector(copyHookSetup)))
         if let hookInstallError {
             menu.addItem(makeInfoItem("Hook not installed: \(hookInstallError)"))
@@ -424,6 +432,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             point = NSPoint(x: body.maxX - 30, y: body.maxY - 24)
         }
         menu.popUp(positioning: nil, at: point, in: nil)
+    }
+
+    @objc private func setUpZshHook() {
+        ZshrcSetupFlow.setUp()
+    }
+
+    @objc private func removeZshHook() {
+        ZshrcSetupFlow.remove()
     }
 
     @objc private func copyHookSetup() {

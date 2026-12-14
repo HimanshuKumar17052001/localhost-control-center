@@ -4,6 +4,21 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- **Set Up zsh Hook…** in the menu bar item, and **Add to ~/.zshrc…** in the Commands section, add the hook's line to `~/.zshrc` for you. Nobody has to paste the line any more, which went wrong when a chat app turned its quotes curly or a changed clipboard pasted something else. The app shows the line first, and changes nothing until you click **Add Line**. It saves a copy of the file first, never adds the line twice, and keeps a symlinked `~/.zshrc` a link. **Remove zsh Hook from ~/.zshrc…** takes it out again.
+- The app leaves `~/.zshrc` alone, and says why, when the file:
+  - has a line that adds text to `~/.zshrc` itself each time a terminal starts, which can repeat without end;
+  - is larger than 1 MB, or is not text;
+  - is read from elsewhere, because `~/.zshenv` sets `ZDOTDIR`.
+
+  A hook line in another form, such as one pasted with curly quotes, is shown and offered for replacement.
+
+### Changed
+
+- `--diagnose` says whether `~/.zshrc` has the hook's line, a line in another form, or a problem.
+- The setup line in the Commands section is shown in full.
+
 ## [0.2.2] - 2026-12-14
 
 Every row action can now be reached from the keyboard through a menu on the row, with harmless actions first so a stray key never stops anything.
