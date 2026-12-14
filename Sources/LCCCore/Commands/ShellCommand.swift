@@ -41,6 +41,38 @@ public enum ShellCommand {
         main(command)?.program
     }
 
+    /// Inspect each command in a list or pipeline. Re-run opens a new shell,
+    /// whose current Kubernetes context may differ from the original shell's.
+    public static func containsClusterChange(_ command: String) -> Bool {
+        simpleCommands(command, includePipelineStages: true).contains { simple in
+            guard simple.program == "kubectl" || simple.program == "helm" else { return false }
+            var arguments = simple.arguments.makeIterator()
+            func nextPositional() -> String? {
+                while let word = arguments.next() {
+                    if !word.hasPrefix("-") { return word }
+                    if clusterOptionsWithValue.contains(word) { _ = arguments.next() }
+                }
+                return nil
+            }
+            let verb = nextPositional()
+            if simple.program == "helm" { return verb == "upgrade" || verb == "uninstall" }
+            switch verb {
+            case "apply", "delete", "patch", "scale", "drain": return true
+            case "rollout": return nextPositional() == "restart"
+            default: return false
+            }
+        }
+    }
+
+    private static let clusterOptionsWithValue: Set<String> = [
+        "-n", "--namespace", "--context", "--kube-context", "--kubeconfig", "--cluster", "--user",
+        "-l", "--selector", "-o", "--output", "-c", "--container", "-s", "--server", "--token",
+        "--as", "--as-group", "--as-uid", "--request-timeout", "--certificate-authority",
+        "--client-certificate", "--client-key", "--cache-dir", "--tls-server-name", "--v", "-v",
+        "--kube-apiserver", "--kube-token", "--kube-as-user", "--kube-as-group", "--kube-ca-file",
+        "--kube-tls-server-name", "--registry-config", "--repository-config", "--repository-cache"
+    ]
+
     // MARK: - Internal
 
     /// Commands that only set up the shell; they never name the work.
@@ -55,8 +87,7 @@ public enum ShellCommand {
         case pipe
     }
 
-    /// Every simple command of the line, first element of each pipeline only.
-    static func simpleCommands(_ command: String) -> [Simple] {
+    static func simpleCommands(_ command: String, includePipelineStages: Bool = false) -> [Simple] {
         var result: [Simple] = []
         var current: [String] = []
         var inPipeTail = false
@@ -71,7 +102,7 @@ public enum ShellCommand {
             case .pipe:
                 // Later pipeline stages (tee, grep) never name the work.
                 if !inPipeTail { flush() }
-                inPipeTail = true
+                inPipeTail = !includePipelineStages
             case .separator:
                 if !inPipeTail { flush() }
                 inPipeTail = false
@@ -92,7 +123,7 @@ public enum ShellCommand {
             }
         }
         takeAssignments()
-        while let word = rest.first, let wrapper = wrappers[word] {
+        while let word = rest.first, let wrapper = wrappers[(word as NSString).lastPathComponent] {
             rest = rest.dropFirst()
             // Flags of the wrapper, and the argument of those that take one.
             while let flag = rest.first, flag.hasPrefix("-"), flag != "-" {

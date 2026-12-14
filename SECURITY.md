@@ -19,7 +19,7 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - run `kubectl config use-context` when you switch the context;
 - read kubeconfig and AWS config, credentials and cache files (keys and tokens are dropped while parsing);
 - listen on a Unix socket for events from the zsh hook;
-- write short `.command` files and open them in Terminal for Re-run and Restart.
+- write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour.
 
 Problems worth reporting include:
 

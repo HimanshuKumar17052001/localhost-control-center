@@ -9,33 +9,95 @@ import LCCCore
 /// as it starts. The command runs in an interactive zsh so aliases and the hook
 /// work, and the window stays open afterwards.
 enum TerminalLauncher {
+    /// Give Terminal time to open a queued file, including a first-launch dialog.
+    static let pendingLifetime: TimeInterval = 3600
+    private static let scriptHeader = "#!/bin/zsh\nrm -f -- \"$0\"\n"
     enum LaunchError: LocalizedError {
         case couldNotOpen
+        case unavailableDirectory(String)
 
-        var errorDescription: String? { "The terminal could not be opened." }
-    }
-
-    static func run(_ command: String, in directory: String?) throws {
-        let folder = AppPaths.runDirectory
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let path = (folder as NSString).appendingPathComponent("lcc-\(UUID().uuidString.prefix(8)).command")
-        try script(command: command, directory: directory).write(toFile: path, atomically: true, encoding: .utf8)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: path)
-        guard NSWorkspace.shared.open(URL(fileURLWithPath: path)) else {
-            try? FileManager.default.removeItem(atPath: path)
-            throw LaunchError.couldNotOpen
+        var errorDescription: String? {
+            switch self {
+            case .couldNotOpen:
+                return "The terminal could not be opened."
+            case .unavailableDirectory(let path):
+                return "The original folder “\(Formatting.shortenPath(path))” is unavailable."
+            }
         }
     }
 
+    static func run(
+        _ command: String, in directory: String?, runDirectory: String = AppPaths.runDirectory,
+        open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+    ) throws {
+        if let directory {
+            guard directory.hasPrefix("/"), !directory.utf8.contains(0) else {
+                throw LaunchError.unavailableDirectory(directory)
+            }
+            // The terminal checks guarded folders itself, using its own access.
+            if !ProtectedFolders.mayPrompt(directory), access(directory + "/.", X_OK) != 0 {
+                throw LaunchError.unavailableDirectory(directory)
+            }
+        }
+        try FileManager.default.createDirectory(atPath: runDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let url = URL(fileURLWithPath: runDirectory).appendingPathComponent("lcc-\(UUID().uuidString).command")
+        try Data(script(command: command, directory: directory).utf8).write(to: url, options: .withoutOverwriting)
+        do {
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+            guard open(url) else { throw LaunchError.couldNotOpen }
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            throw error
+        }
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + pendingLifetime) { expireLauncher(at: url) }
+    }
+
+    /// Resume cleanup after the app quits while Terminal is opening a launcher.
+    static func recoverLaunchers(in directory: String = AppPaths.runDirectory) {
+        let folder = URL(fileURLWithPath: directory)
+        guard let info = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              info.isDirectory == true, info.isSymbolicLink != true,
+              let files = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey, .isRegularFileKey]) else { return }
+        for file in files { expireLauncher(at: file) }
+    }
+
+    private static func expireLauncher(at url: URL) {
+        // Older builds used the first eight hex digits of the UUID.
+        let name = url.deletingPathExtension().lastPathComponent
+        guard url.pathExtension == "command", name.hasPrefix("lcc-") else { return }
+        let id = name.dropFirst(4)
+        guard UUID(uuidString: String(id)) != nil || (id.count == 8 && id.allSatisfy(\.isHexDigit)),
+              (try? url.deletingLastPathComponent().resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == false,
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .contentModificationDateKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true, let modified = values.contentModificationDate else { return }
+        let remaining = modified.timeIntervalSinceNow + pendingLifetime
+        if remaining > 0 {
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + min(remaining, pendingLifetime)) {
+                expireLauncher(at: URL(fileURLWithPath: url.path))
+            }
+            return
+        }
+        guard let file = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? file.close() }
+        let header = Data(scriptHeader.utf8)
+        if (try? file.read(upToCount: header.count)) == header { _ = unlink(url.path) }
+    }
+
     static func script(command: String, directory: String?) -> String {
-        let cd = directory.map { "cd -- \(quote($0)) 2>/dev/null || cd ~" } ?? "cd ~"
+        // Enter the folder before shell startup, then check again after .zshrc:
+        // the directory may have moved, or the shell may have changed directories.
+        let destination = directory.map(quote) ?? "\"$HOME\""
+        let cd = """
+        builtin cd -q -- \(destination) || {
+            builtin print -ru2 -- 'Localhost Control Center could not enter the original folder. Command stopped.'
+            exit 1
+        }
+        """
         return """
-        #!/bin/zsh
-        rm -f -- "$0"
-        \(cd)
+        \(scriptHeader)\(cd)
         LCC_RERUN=\(quote(command))
         print -r -- "$ $LCC_RERUN"
-        /bin/zsh -i -c "$LCC_RERUN"
+        /bin/zsh -i -c \(quote(cd + "\n"))"$LCC_RERUN"
         exec /bin/zsh -il
 
         """

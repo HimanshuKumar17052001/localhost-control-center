@@ -114,22 +114,42 @@ _lcc_prod_changes() {
 }
 
 # The kubectl context the line will use: --context (helm: --kube-context) on the line,
-# else current-context from the first kubeconfig file that sets one. Result in
+# else current-context from --kubeconfig, or the first configured file that sets it. Result in
 # $REPLY; returns 1 when it is not known.
 _lcc_kube_context() {
   emulate -L zsh
   setopt extendedglob
   local -a words files
   words=(${(z)1})
-  local i w file content
+  local i w file content context raw_file kube_file
   for (( i = 1; i <= ${#words}; i++ )); do
+    case ${words[i]} in '--'|'&&'|'||'|';'|'|'|'&') break ;; esac
     w=${(Q)words[i]}
     case $w in
-      --context=*|--kube-context=*) REPLY=${w#*=}; [[ -n $REPLY ]] && return 0 ;;
-      --context|--kube-context) REPLY=${(Q)words[i+1]-}; [[ -n $REPLY ]] && return 0 ;;
+      --context=*|--kube-context=*) context=${w#*=} ;;
+      --context|--kube-context) (( i++ )); context=${(Q)words[i]-} ;;
+      --kubeconfig=*) raw_file=${words[i]#*=} ;;
+      --kubeconfig)
+        (( i++ ))
+        raw_file=${words[i]-}
+        [[ $raw_file == '~/'* ]] && raw_file=${(q)HOME}/${raw_file#\~/}
+        ;;
     esac
   done
-  files=(${(s.:.)${KUBECONFIG:-$HOME/.kube/config}})
+  if [[ -n $context ]]; then
+    REPLY=$context
+    return 0
+  fi
+  if [[ -n $raw_file ]]; then
+    # Resolve common home-relative paths without evaluating the command line.
+    kube_file=${(Q)raw_file}
+    case $raw_file in
+      '$HOME/'*|'"$HOME/'*|'${HOME}/'*|'"${HOME}/'*) kube_file=$HOME/${kube_file#*/} ;;
+    esac
+    files=("$kube_file")
+  else
+    files=(${(s.:.)${KUBECONFIG:-$HOME/.kube/config}})
+  fi
   for file in $files; do
     [[ -f $file && -r $file ]] || continue
     content=$(<$file) 2>/dev/null || continue
