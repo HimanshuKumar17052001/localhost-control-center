@@ -25,6 +25,8 @@ struct PanelView: View {
     @State private var contentHeight: CGFloat = 0
     @State private var rows: [RowMetric] = []
 
+    /// Lets a row that Tab focused scroll itself into view.
+    @State private var revealer = RowRevealer()
     private static let endID = "panel.end"
     private static let footerHeight: CGFloat = 24
     private static let bottomPadding: CGFloat = 6
@@ -90,6 +92,13 @@ struct PanelView: View {
 
                 if isScrollable {
                     footer(proxy)
+                .environment(\.rowRevealer, revealer)
+                .onAppear {
+                    // The smallest scroll that shows the whole row.
+                    revealer.scroll = { id in
+                        withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+                    }
+                }
                 }
             }
             .padding(.bottom, PanelView.bottomPadding)
