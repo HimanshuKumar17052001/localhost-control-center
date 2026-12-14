@@ -57,6 +57,11 @@ private struct DiskFolderRow: View {
     let isGone: Bool
     let onReveal: () -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -68,11 +73,12 @@ private struct DiskFolderRow: View {
             }
             .help(folder.revealPath.map { "\($0) · \(folder.sizeLabel) on disk" } ?? folder.detail)
             Spacer(minLength: 4)
-            if isHovered, !isGone, folder.revealPath != nil {
+            if revealed, !isGone, folder.revealPath != nil {
                 RowAction(
                     symbol: "folder", label: "Reveal in Finder", tint: NotchStyle.info,
                     help: "Show it in Finder", rowHovered: true, action: onReveal
                 )
+                .focused($focus, equals: .action(0))
                 .accessibilityLabel("Reveal \(folder.title) in Finder")
             } else {
                 Text(folder.sizeLabel)
@@ -81,8 +87,9 @@ private struct DiskFolderRow: View {
                     .fixedSize()
             }
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(folder.title), \(folder.sizeLabel)")
         .accessibilityValue(isGone ? "Folder is gone" : folder.detail)

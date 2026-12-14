@@ -193,7 +193,8 @@ final class NotchWindowController {
         state.$isExpanded
             .removeDuplicates()
             .dropFirst()
-            .sink { [weak self] _ in
+            .sink { [weak self] expanded in
+                if !expanded { KeyboardNavigation.shared.end() }
                 DispatchQueue.main.async { self?.apply(animated: true) }
             }
             .store(in: &cancellables)
@@ -268,6 +269,8 @@ final class NotchWindowController {
         // Keyboard focus only once the pointer is in the panel body, so hovering the
         // notch while typing elsewhere never takes the keystrokes.
         hover.onMoveWhileExpanded = { [weak self] location in
+            // The pointer is back in use: rows show actions on hover only.
+            KeyboardNavigation.shared.end()
             guard let self, self.state.isExpanded, !self.window.isKeyWindow else { return }
             let rects = self.targetParams.hitRects(windowFrame: self.window.frame)
             if rects.count > 1, rects[1].contains(location) { self.window.makeKey() }
@@ -275,10 +278,13 @@ final class NotchWindowController {
     }
 
     /// Esc closes the panel, unless a text field (renaming a port) is being edited.
+    /// Tab starts keyboard use: the focused row then shows its actions.
     private func installKeyMonitor() {
         guard keyMonitor == nil else { return }
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, event.keyCode == 53, self.state.isExpanded else { return event }
+            guard let self, self.state.isExpanded else { return event }
+            if event.keyCode == 48 { KeyboardNavigation.shared.begin() }
+            guard event.keyCode == 53 else { return event }
             if let responder = event.window?.firstResponder, responder is NSTextView { return event }
             self.state.collapse()
             return nil
