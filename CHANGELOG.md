@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-14
+
+Buttons that act on your Mac and your clusters check what they act on, and every row action is reachable without a pointer.
+
 ### Added
 
 - Keyboard access to rows (macOS 14 and later): after Tab, the focused row shows its actions as on hover, Command-C copies a focused command, and with Keyboard navigation on Tab reaches the row's buttons. The pointer works as before.
@@ -12,11 +16,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 ### Changed
 
 - The production check asks before every `kubectl`, `oc` and `helm` command except reads, instead of a fixed list of verbs. It now also catches `create`, `replace`, `edit`, `set`, `cordon`, `taint`, `exec`, `rollout undo`, plugins, and `helm install`, `rollback`, `delete` and `test`. It checks each command of the line (after `&&`, `;`, `|`, behind aliases, `sudo`, `env`, `xargs` and `watch`, inside `if` and `while`) against that command's own context, including a `KUBECONFIG=…` prefix.
-- Command history uses the same rule to offer Copy instead of Re-run. The hook marks commands it found through an alias, which the app cannot see.
+- Command history uses the same rule to offer Copy instead of Re-run, anywhere in a list or pipeline, so you can check the active context in your terminal first. The hook marks commands it found through an alias, which the app cannot see.
 
 ### Fixed
 
-- Command history offers Copy instead of Re-run for `kubectl` and `helm` commands that change a cluster, anywhere in a list or pipeline, so you can check the active context in your terminal first.
 - The production check reads the context from a file named with `--kubeconfig` when the command line does not set `--context`.
 - Re-run and Restart launcher files that Terminal never started are removed after an hour, or at the next app launch.
 - Re-run and tunnel Restart stop with a message if the recorded folder was moved, deleted, or can no longer be entered.
@@ -43,5 +46,6 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.0
 [0.1.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.1.0
