@@ -300,3 +300,65 @@ final class AgentAlertTests: XCTestCase {
         XCTAssertNil(FlashAlertFactory.agentAlert(for: transition(.paused)))
     }
 }
+
+final class ApprovalToastTests: XCTestCase {
+    private let id = UUID()
+
+    func testTheToastSaysWhatTheAgentWantsWithDenyAndAllow() throws {
+        let request = AgentApprovalRequest(toolName: "Bash", summary: "npm test -- --watch=false")
+        let alert = FlashAlertFactory.approvalAlert(id: id, agent: .claude, project: "shop", request: request)
+        XCTAssertEqual(alert.title, "Claude Code wants to run a command")
+        XCTAssertEqual(alert.subtitle, "npm test -- --watch=false")
+        XCTAssertNil(alert.trailing, "the title stays whole")
+        XCTAssertEqual(alert.note, "shop")
+        XCTAssertEqual(alert.targetTab, .agents)
+        XCTAssertEqual(alert.approvalID, id)
+        XCTAssertEqual(alert.action?.kind, .answerApproval(id: id, decision: .allowOnce))
+        XCTAssertEqual(alert.secondaryAction?.kind, .answerApproval(id: id, decision: .deny))
+        XCTAssertTrue(alert.action?.isAllow ?? false)
+        XCTAssertTrue(alert.secondaryAction?.isStop ?? false)
+
+        let hidden = alert.toastText(.hide)
+        XCTAssertEqual(hidden.title, "Claude Code wants to run a command")
+        XCTAssertEqual(hidden.subtitle, "npm …", "only the program with details hidden")
+    }
+
+    func testVerbsAndHiddenTargets() {
+        XCTAssertEqual(FlashAlertFactory.approvalVerb(tool: "Edit"), "change a file")
+        XCTAssertEqual(FlashAlertFactory.approvalVerb(tool: "shell"), "run a command")
+        XCTAssertEqual(FlashAlertFactory.approvalVerb(tool: "WebFetch"), "use the web")
+        XCTAssertEqual(FlashAlertFactory.approvalVerb(tool: "mcp__github__create_issue"), "use mcp__github__create_issue")
+        XCTAssertEqual(FlashAlertFactory.briefTarget(AgentApprovalRequest(toolName: "Edit", summary: "/Users/a/shop/src/app.ts")), "app.ts")
+        XCTAssertEqual(FlashAlertFactory.briefTarget(AgentApprovalRequest(toolName: "Bash", summary: "/usr/bin/make")), "make")
+    }
+
+    func testSecretsInTheCommandAreHidden() {
+        let request = AgentApprovalRequest(toolName: "Bash", summary: "curl -H 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789' https://api.example.com")
+        let alert = FlashAlertFactory.approvalAlert(id: id, agent: .codex, project: nil, request: request)
+        XCTAssertFalse(alert.subtitle?.contains("abcdefghijklmnopqrstuvwxyz0123456789") ?? true, alert.subtitle ?? "")
+    }
+
+    func testResultsOfAnsweringFromTheToast() {
+        let allow = FlashAction(kind: .answerApproval(id: id, decision: .allowOnce), label: "Allow", symbol: "checkmark")
+        XCTAssertEqual(FlashAlertFactory.alert(forActionResult: allow, succeeded: true).title, "Allowed")
+        let deny = FlashAction(kind: .answerApproval(id: id, decision: .deny), label: "Deny", symbol: "xmark")
+        XCTAssertEqual(FlashAlertFactory.alert(forActionResult: deny, succeeded: true).title, "Denied")
+        XCTAssertEqual(FlashAlertFactory.alert(forActionResult: allow, succeeded: false, message: "Codex stopped waiting; answer in its terminal.").subtitle,
+                       "Codex stopped waiting; answer in its terminal.")
+    }
+
+    func testAPromptAndTheToolThatRanAfterItMatch() throws {
+        func envelope(_ event: String, _ payload: String) throws -> AgentEnvelope {
+            try XCTUnwrap(AgentEnvelope.decode(line: #"{"v":1,"agent":"claude","event":"\#(event)","wait":0,"payload":\#(payload)}"#))
+        }
+        let asked = try envelope("PermissionRequest", #"{"session_id":"s1","tool_name":"Bash","tool_input":{"description":"Run tests","command":"npm test"}}"#)
+        let ran = try envelope("PostToolUse", #"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"npm test","description":"Run tests"},"tool_response":{"stdout":"ok"}}"#)
+        let other = try envelope("PostToolUse", #"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"ls"}}"#)
+        XCTAssertNotNil(asked.toolFingerprint)
+        XCTAssertEqual(asked.toolFingerprint, ran.toolFingerprint, "key order does not matter")
+        XCTAssertNotEqual(asked.toolFingerprint, other.toolFingerprint)
+        XCTAssertTrue(ran.isAfterTool)
+        XCTAssertFalse(asked.isAfterTool)
+        XCTAssertTrue(try envelope("UserPromptSubmit", #"{"session_id":"s1"}"#).isNewPrompt)
+    }
+}

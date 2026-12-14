@@ -35,6 +35,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let alert = FlashAlertFactory.agentAlert(for: transition) else { return }
             self?.alertCenter.post(alert)
         }
+        agents.onApprovalRequested = { [weak self] approval in
+            self?.alertCenter.post(FlashAlertFactory.approvalAlert(
+                id: approval.id, agent: approval.agent, project: approval.projectName, request: approval.request
+            ))
+        }
+        agents.onApprovalGone = { [weak self] id in
+            self?.alertCenter.retractApproval(id)
+        }
         containers.onAlerts = { [weak self] alerts, exits in
             self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts, exits: exits))
         }
@@ -218,6 +226,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             finish(opened, opened ? nil : "System Settings did not open.")
         case .installUpdate:
             let problem = updates.install()
+            finish(problem == nil, problem)
+        case .answerApproval(let id, let decision):
+            let problem = agents.decide(id, decision)
             finish(problem == nil, problem)
         }
     }
@@ -425,6 +436,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case .notInstalled:
                 submenu.addItem(makeInfoItem("\(agent.displayName): not found"))
             case .connected:
+                let entry = makeItem("Disconnect \(agent.displayName)…", action: #selector(disconnectAgent(_:)))
+                entry.representedObject = agent.rawValue
+                entry.state = .on
+                submenu.addItem(entry)
+            case .outdated:
+                let update = makeItem("Update \(agent.displayName) Hooks…", action: #selector(connectAgent(_:)))
+                update.representedObject = agent.rawValue
+                update.toolTip = "Adds the hook that clears a prompt from the notch as soon as it is answered in the terminal"
+                submenu.addItem(update)
                 let entry = makeItem("Disconnect \(agent.displayName)…", action: #selector(disconnectAgent(_:)))
                 entry.representedObject = agent.rawValue
                 entry.state = .on

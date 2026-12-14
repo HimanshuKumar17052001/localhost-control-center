@@ -156,7 +156,8 @@ struct PanelView: View {
             }
             .frame(height: 22)
 
-            if let alert = alerts.current {
+            // An agent's prompt has its own card in Agents, with its buttons.
+            if let alert = alerts.current, alert.approvalID == nil {
                 Button {
                     state.jump(to: alert.targetTab)
                     alerts.dismissCurrent(acknowledge: true)

@@ -25,6 +25,8 @@ public enum AgentConnector {
         case notInstalled
         case notConnected
         case connected
+        /// Connected by an earlier version: Connect again adds the hooks added since.
+        case outdated
         case problem(String)
     }
 
@@ -83,19 +85,22 @@ public enum AgentConnector {
     /// 2.1.335 and later know (StopFailure, Interrupt); older versions might reject them.
     public static func entries(for agent: AgentKind, newerClaude: Bool = false) -> [Entry] {
         let permission = Entry(event: "PermissionRequest", matcher: "*", timeout: approvalWait + 30)
+        // After a tool runs: a prompt answered in the terminal leaves the notch at once.
+        let afterTool = Entry(event: "PostToolUse", matcher: "*", timeout: 10)
         switch agent {
         case .claude:
             var list = [
                 Entry(event: "SessionStart", matcher: nil, timeout: 10),
                 Entry(event: "UserPromptSubmit", matcher: nil, timeout: 10),
                 permission,
+                afterTool,
                 Entry(event: "Notification", matcher: "", timeout: 10),
                 Entry(event: "Stop", matcher: nil, timeout: 10),
                 Entry(event: "SessionEnd", matcher: nil, timeout: 5),
             ]
             if newerClaude {
-                list.insert(Entry(event: "StopFailure", matcher: nil, timeout: 10), at: 5)
-                list.insert(Entry(event: "Interrupt", matcher: nil, timeout: 5), at: 6)
+                list.insert(Entry(event: "StopFailure", matcher: nil, timeout: 10), at: 6)
+                list.insert(Entry(event: "Interrupt", matcher: nil, timeout: 5), at: 7)
             }
             return list
         case .codex:
@@ -103,6 +108,7 @@ public enum AgentConnector {
                 Entry(event: "SessionStart", matcher: nil, timeout: 10),
                 Entry(event: "UserPromptSubmit", matcher: nil, timeout: 10),
                 permission,
+                afterTool,
                 Entry(event: "Stop", matcher: nil, timeout: 10),
                 // Codex caps these two at 3 seconds.
                 Entry(event: "Interrupt", matcher: nil, timeout: 3),
@@ -113,6 +119,7 @@ public enum AgentConnector {
                 Entry(event: "SessionStart", matcher: nil, timeout: 10),
                 Entry(event: "UserPromptSubmit", matcher: nil, timeout: 10),
                 Entry(event: "PermissionRequest", matcher: nil, timeout: approvalWait + 30),
+                Entry(event: "PostToolUse", matcher: nil, timeout: 10),
                 Entry(event: "Stop", matcher: nil, timeout: 10),
                 Entry(event: "SessionEnd", matcher: nil, timeout: 5),
             ]
@@ -155,8 +162,16 @@ public enum AgentConnector {
         guard FileManager.default.fileExists(atPath: configDirectory(for: agent, home: home)) else { return .notInstalled }
         let path = configPath(for: agent, home: home)
         guard FileManager.default.fileExists(atPath: path) else { return .notConnected }
-        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return .problem("\(display(path, home: home)) could not be read.") }
-        return text.contains(marker) ? .connected : .notConnected
+        guard let raw = try? String(contentsOfFile: path, encoding: .utf8) else { return .problem("\(display(path, home: home)) could not be read.") }
+        // JSON may write "/" as "\/" (a tool that rewrote the file); read it either way.
+        let text = raw.replacingOccurrences(of: "\\/", with: "/")
+        guard text.contains(marker) else { return .notConnected }
+        // The PostToolUse hook came with 0.3.1; without it a prompt answered in the terminal
+        // stays in the notch until its time is up. The app's commands end in "<agent> <event>".
+        if [.claude, .codex, .kiro].contains(agent), !text.contains("\(agent.rawValue) PostToolUse") {
+            return .outdated
+        }
+        return .connected
     }
 
     // MARK: - Connect and disconnect

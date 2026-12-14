@@ -76,6 +76,8 @@ public struct FlashAction: Hashable, Sendable {
         case openAirPlaySettings
         /// Installs the newer version: `brew upgrade` in a terminal, or the release page.
         case installUpdate(version: String)
+        /// Answers a coding agent's permission prompt.
+        case answerApproval(id: UUID, decision: AgentDecision)
     }
 
     public var kind: Kind
@@ -95,8 +97,21 @@ public struct FlashAction: Hashable, Sendable {
     public var isStop: Bool {
         switch kind {
         case .stopProcess, .stopContainer: return true
+        case .answerApproval(_, let decision): return decision == .deny
         case .openAirPlaySettings, .installUpdate: return false
         }
+    }
+
+    /// An answer to an agent's prompt.
+    public var isApprovalAnswer: Bool {
+        if case .answerApproval = kind { return true }
+        return false
+    }
+
+    /// True for Allow on an agent's prompt (shown in the success color).
+    public var isAllow: Bool {
+        if case .answerApproval(_, let decision) = kind { return decision == .allowOnce || decision == .allowForSession }
+        return false
     }
 }
 
@@ -171,6 +186,19 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     /// One button on the toast, for the one obvious fix. It has its own click; the rest
     /// of the toast still opens the panel.
     public var action: FlashAction?
+    /// A second button, before the first: Deny next to Allow on an agent's prompt.
+    public var secondaryAction: FlashAction?
+    /// Quiet text at the end of the button line (an agent's project). Shown only with
+    /// toast details shown.
+    public var note: String?
+
+    /// The agent's prompt this toast answers, if it does.
+    public var approvalID: UUID? {
+        for candidate in [action, secondaryAction] {
+            if case .answerApproval(let id, _)? = candidate?.kind { return id }
+        }
+        return nil
+    }
 
     public init(
         kind: Kind,
@@ -183,7 +211,9 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         createdAt: Date = Date(),
         containerIDs: [String] = [],
         brief: FlashBrief? = nil,
-        action: FlashAction? = nil
+        action: FlashAction? = nil,
+        secondaryAction: FlashAction? = nil,
+        note: String? = nil
     ) {
         self.id = UUID()
         self.containerIDs = containerIDs
@@ -197,6 +227,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         self.createdAt = createdAt
         self.brief = brief
         self.action = action
+        self.secondaryAction = secondaryAction
+        self.note = note
     }
 
     /// What the toast draws: the brief text when details are hidden, everything otherwise.
@@ -461,6 +493,22 @@ public enum FlashAlertFactory {
                 kind: .port, severity: .info, title: "Opened System Settings",
                 subtitle: "Turn off AirPlay Receiver under AirDrop & Handoff.", targetTab: .ports, createdAt: now
             )
+        case .answerApproval(_, let decision):
+            if !succeeded {
+                return FlashAlert(
+                    kind: .agent, severity: .warning, title: "The agent stopped waiting",
+                    subtitle: message ?? "Answer in its terminal.", targetTab: .agents, createdAt: now
+                )
+            }
+            let title: String
+            switch decision {
+            case .allowOnce: title = "Allowed"
+            case .allowForSession: title = "Allowed for this session"
+            case .deny: title = "Denied"
+            case .answerInTerminal: title = "Answer in the terminal"
+            }
+            return FlashAlert(kind: .agent, severity: decision == .deny ? .info : .success, title: title,
+                              subtitle: message, targetTab: .agents, createdAt: now)
         case .installUpdate(let version):
             if !succeeded {
                 return FlashAlert(

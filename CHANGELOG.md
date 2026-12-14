@@ -4,9 +4,20 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- **Approve or deny an agent's prompt right in its toast.** Each prompt gets a toast saying what the agent wants and the command, with **Deny** and **Allow**. The buttons respond after the toast has been shown for a second. If the toast goes first, the prompt waits in the panel's Agents section.
+- **Update hooks**, in the Agents section and the menu, for agents connected with 0.3.0.
+
 ### Changed
 
 - The Homebrew cask updates itself. Every 30 minutes, the tap takes a new release once its download's build attestation and checksum verify, so `brew upgrade` and the app's Update get each release within half an hour. The Release workflow no longer needs a `HOMEBREW_TAP_TOKEN` secret.
+
+### Fixed
+
+- A prompt no longer stays in the notch after it was answered elsewhere. It leaves the toast and the panel at once when it's answered in the terminal (agents now report each tool that ran, through a `PostToolUse` hook), when Esc stops the turn, when the user sends a new message, when the turn ends, or when the agent's process goes away.
+- With the panel open, an agent's prompt no longer shows twice (an alert line above its card).
+- The app reads its hooks in an agent's config even when the file writes `/` as `\/`.
 
 ## [0.3.0] - 2026-12-15
 

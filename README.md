@@ -94,7 +94,12 @@ Toasts for long and failed commands, the port-taken toast and the production che
 
   A toast says when a session needs approval or input, fails or ends abruptly, and when a turn of 30 seconds or more finishes. With **Toast Details** hidden, a toast names only the agent and what it needs.
 
-  **Permission prompts from Claude Code, Codex and Kiro can be answered in the notch.** A card shows the tool and its command, with **Allow**, **Deny**, **Allow for this session** (only when the agent itself offers it for the session) and **Answer in Terminal**. Safety rules:
+  **Permission prompts from Claude Code, Codex and Kiro can be answered in the notch.**
+  - **In the toast:** each prompt gets one: what the agent wants (for example *Claude Code wants to run a command*), the command, and **Deny** and **Allow**. With **Toast Details** hidden, the toast shows only the program (`npm …`) or the file name.
+  - **In the panel:** if the toast goes before you answer, the prompt waits in Agents. A card there shows the tool and its command, with **Allow**, **Deny**, **Allow for this session** (only when the agent itself offers it for the session) and **Answer in Terminal**.
+  - **Answered anywhere:** a prompt leaves both the toast and the panel the moment it's settled anywhere. That covers the notch, the terminal (the tool ran), Esc, a new message to the agent, the end of the turn, or the agent's process ending.
+
+  Safety rules:
   - Nothing is ever allowed without your click on that card.
   - Allow and Deny respond only after the card has been shown for a second, so a click meant for something else can't land on it.
   - With no click within 60 seconds (`LCC_AGENT_WAIT`), the agent asks in its terminal as usual. **Answer in Terminal** hands over at once.
@@ -190,6 +195,8 @@ swift test
 Before a change, a copy of the file is saved as `<file>.lcc-backup-<date>` (mode 0600). The app's entries are never added twice, a file that isn't valid JSON is never overwritten, and **Disconnect** takes out only the app's entries. Every hook runs the app's helper, `~/Library/Application Support/LocalhostControlCenter/lcc-agent.zsh`, which passes the hook's JSON to the app over a socket only your user can open (`agents.sock`, mode 0600). When the app isn't running, the helper exits at once and prints nothing, so the agent goes on as usual.
 
 Cursor's command-line agent is listed when it runs, but isn't connected: its hooks are only partly supported yet.
+
+Agents connected with 0.3.0 lack the hook that clears a prompt answered in the terminal (`PostToolUse`). The Agents section and the menu then offer **Update hooks**, which connects again with the same dialog.
 
 ## zsh hook setup
 

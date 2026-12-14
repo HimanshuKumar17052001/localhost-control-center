@@ -74,7 +74,7 @@ struct ToastView: View {
     @MainActor
     static func size(for alert: FlashAlert, details: ToastDetails) -> CGSize {
         var size = measure(alert, details: details)
-        if let action = alert.action {
+        for action in [alert.secondaryAction, alert.action].compactMap({ $0 }) {
             for succeeded in [true, false] {
                 var message: String?
                 if succeeded, case .stopContainer(_, _, let port) = action.kind {
@@ -104,6 +104,12 @@ private struct ToastContent: View {
 
     private var text: ToastText { alert.toastText(details) }
 
+    /// An agent's prompt appears without warning, maybe under a click meant for
+    /// something else: its buttons respond after a second.
+    @State private var armed = false
+
+    private var buttons: [FlashAction] { [alert.secondaryAction, alert.action].compactMap { $0 } }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 8) {
@@ -112,7 +118,7 @@ private struct ToastContent: View {
                     .foregroundColor(NotchStyle.color(for: alert.severity))
                     .accessibilityLabel(AlertCenter.lead(for: alert.severity))
                 Text(text.title)
-                    .font(showsCode ? PanelFont.code.weight(.medium) : PanelFont.titleBold)
+                    .font(showsCode && alert.kind == .command ? PanelFont.code.weight(.medium) : PanelFont.titleBold)
                     .foregroundColor(NotchStyle.primaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -134,18 +140,38 @@ private struct ToastContent: View {
                     .truncationMode(.middle)
                     .padding(.leading, 20)
             }
-            if let action = alert.action {
-                ToastButton(action: action, isWorking: isWorking) { onAction(action) }
-                    .padding(.leading, 20)
-                    .frame(height: ToastView.actionLineHeight, alignment: .bottom)
+            if !buttons.isEmpty {
+                HStack(spacing: 6) {
+                    ForEach(buttons, id: \.self) { action in
+                        ToastButton(action: action, isWorking: isWorking) { onAction(action) }
+                            .disabled(alert.approvalID != nil && !armed)
+                            .opacity(alert.approvalID != nil && !armed ? 0.45 : 1)
+                    }
+                    if let note = alert.note, details == .show {
+                        Spacer(minLength: 12)
+                        Text(note)
+                            .font(PanelFont.detail)
+                            .foregroundColor(NotchStyle.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                }
+                .padding(.leading, 20)
+                .frame(height: ToastView.actionLineHeight, alignment: .bottom)
             }
+        }
+        .task(id: alert.id) {
+            guard alert.approvalID != nil else { return }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            armed = true
         }
     }
 
-    /// A command and its folder are set in the code font; a hidden command toast
-    /// ("npm failed", "after 43s") is plain text.
+    /// A command and its folder are set in the code font, and so is the command an
+    /// agent asks to run (its title stays prose); a hidden command toast ("npm failed",
+    /// "after 43s") is plain text.
     private var showsCode: Bool {
-        alert.kind == .command && (details == .show || alert.brief == nil)
+        (alert.kind == .command || alert.approvalID != nil) && (details == .show || alert.brief == nil)
     }
 }
 
@@ -158,7 +184,7 @@ private struct ToastButton: View {
     let perform: () -> Void
     @State private var isHovered = false
 
-    private var tint: Color { action.isStop ? NotchStyle.failure : NotchStyle.info }
+    private var tint: Color { action.isStop ? NotchStyle.failure : action.isAllow ? NotchStyle.success : NotchStyle.info }
 
     var body: some View {
         Button(action: perform) {
@@ -170,7 +196,7 @@ private struct ToastButton: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundColor(tint)
                 }
-                Text(isWorking && action.isStop ? "Stopping…" : action.label)
+                Text(isWorking && action.isStop && !action.isApprovalAnswer ? "Stopping…" : action.label)
                     .font(PanelFont.label)
                     .foregroundColor(NotchStyle.primaryText)
                     .lineLimit(1)
