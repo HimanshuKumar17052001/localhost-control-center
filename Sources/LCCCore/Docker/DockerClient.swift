@@ -103,6 +103,17 @@ public final class DockerClient: @unchecked Sendable {
         return try decode(ContainerInspectResponse.self, from: response.body).exit
     }
 
+    /// What the container's details show (`GET /containers/{id}/json`).
+    public func inspect(id: String) async throws -> ContainerDetails {
+        let id = try DockerClient.validatedID(id)
+        let response = try await request("GET", "/containers/\(id)/json")
+        do {
+            return try ContainerDetails.decode(response.body)
+        } catch {
+            throw DockerClientError.decoding(String(describing: error).prefix(300).description)
+        }
+    }
+
     /// Space Docker uses inside its disk image (`GET /system/df`): image layers,
     /// containers' writable layers, volumes and build cache. Docker computes it, so it
     /// can take seconds; asked only when the Disk section is open.

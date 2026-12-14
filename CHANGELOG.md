@@ -13,11 +13,24 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
   - is read from elsewhere, because `~/.zshenv` sets `ZDOTDIR`.
 
   A hook line in another form, such as one pasted with curly quotes, is shown and offered for replacement.
+- Containers can be stopped from their own row, next to **Restart**, not only from a port row.
+- An **(i)** button opens a container's details under its row, as `docker stats` and `docker inspect` would show them:
+  - state with health and uptime, or why and when it stopped;
+  - image and command;
+  - CPU, memory, network and disk I/O, and processes;
+  - ports, restarts with the restart policy, when it was created, and its ID.
+
+  The details refresh every 5 seconds while open.
+- A click on a container row opens the app that runs Docker: Docker Desktop, OrbStack or Rancher Desktop.
 
 ### Changed
 
 - `--diagnose` says whether `~/.zshrc` has the hook's line, a line in another form, or a problem.
 - The setup line in the Commands section is shown in full.
+
+### Fixed
+
+- A failed container action showed its message twice, in Ports and in Containers. It now shows only where the action started.
 
 ## [0.2.2] - 2026-12-14
 

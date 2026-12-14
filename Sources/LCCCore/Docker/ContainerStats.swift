@@ -58,6 +58,36 @@ public enum ContainerStats {
         )
     }
 
+    /// Bytes received and sent since the container started, over all its interfaces,
+    /// like the NET I/O column of `docker stats`.
+    public static func networkBytes(_ sample: DockerStatsSample) -> (received: UInt64, sent: UInt64)? {
+        guard let networks = sample.networks, !networks.isEmpty else { return nil }
+        return networks.values.reduce((received: UInt64(0), sent: UInt64(0))) { total, interface in
+            (total.received &+ (interface.rxBytes ?? 0), total.sent &+ (interface.txBytes ?? 0))
+        }
+    }
+
+    /// Bytes read from and written to block devices since the container started, like
+    /// the BLOCK I/O column of `docker stats`.
+    public static func blockBytes(_ sample: DockerStatsSample) -> (read: UInt64, written: UInt64)? {
+        guard let entries = sample.blkioStats?.ioServiceBytesRecursive else { return nil }
+        var read: UInt64 = 0
+        var written: UInt64 = 0
+        for entry in entries {
+            switch entry.op?.lowercased() {
+            case "read": read &+= entry.value ?? 0
+            case "write": written &+= entry.value ?? 0
+            default: break
+            }
+        }
+        return (read, written)
+    }
+
+    /// Processes and threads in the container, like the PIDS column of `docker stats`.
+    public static func processCount(_ sample: DockerStatsSample) -> UInt64? {
+        sample.pidsStats?.current
+    }
+
     static func onlineCPUs(_ sample: DockerStatsSample) -> Int? {
         if let online = sample.cpuStats?.onlineCPUs, online > 0 { return online }
         if let perCPU = sample.cpuStats?.cpuUsage?.percpuUsage, !perCPU.isEmpty { return perCPU.count }

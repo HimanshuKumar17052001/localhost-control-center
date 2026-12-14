@@ -44,7 +44,7 @@ struct PortsSection: View {
                 if let message = ports.actionMessage {
                     Banner(text: message, color: NotchStyle.warning) { ports.actionMessage = nil }
                 }
-                if let message = containers.actionMessage {
+                if containers.actionMessageFromPorts, let message = containers.actionMessage {
                     Banner(text: message) { containers.actionMessage = nil }
                 }
                 if let error = ports.lastError {
@@ -152,7 +152,7 @@ struct PortsSection: View {
             needsForce: ports.needsForce(entry.port),
             busyContainerIDs: containers.busyIDs,
             onKill: { force in ports.kill(entry.port, force: force) },
-            onStopContainer: { id in containers.stopContainer(id: id) },
+            onStopContainer: { id in containers.stopContainer(id: id, fromPorts: true) },
             onRename: { text in ports.setLabel(text, for: entry.port.port) }
         )
     }
