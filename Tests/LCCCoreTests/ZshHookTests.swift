@@ -423,6 +423,29 @@ final class ZshHookTests: XCTestCase {
         """, result.stderr)
     }
 
+    func testExplicitKubeconfigSelectsOneFileAndContextCanOverrideIt() throws {
+        let directory = try TestSupport.makeShortTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        try "current-context: dev\n".write(toFile: directory + "/default", atomically: true, encoding: .utf8)
+        try "current-context: production\n".write(toFile: directory + "/prod file:one", atomically: true, encoding: .utf8)
+        let script = #"""
+        source "$1"
+        cd "$2" || exit 1
+        for cmd in "kubectl apply -f fixture" "kubectl --kubeconfig '$2/prod file:one' apply -f fixture" \
+                   "helm upgrade fixture . --kubeconfig='prod file:one'" \
+                   'kubectl --kubeconfig ~/"prod file:one" delete pod fixture' \
+                   'kubectl --kubeconfig="${HOME}/prod file:one" apply -f fixture' \
+                   "kubectl --context=override --kubeconfig=missing apply -f fixture" \
+                   "kubectl --kubeconfig missing apply -f fixture" \
+                   "kubectl apply -f fixture && echo --context=unrelated"; do
+          _lcc_kube_context "$cmd" && print -r -- "$REPLY" || print missing
+        done
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook, directory],
+                                            environment: ["LCC_FORCE": "1", "HOME": directory, "KUBECONFIG": directory + "/default"])
+        XCTAssertEqual(result.stdout, "dev\nproduction\nproduction\nproduction\nproduction\noverride\nmissing\ndev\n", result.stderr)
+    }
+
     /// A production change the user confirmed is reported whatever its duration, with
     /// its context; outside zle (scripts, `zsh -c`) Enter is never wrapped.
     func testConfirmedProductionChangesAreAlwaysReported() throws {

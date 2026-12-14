@@ -6,6 +6,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Command history offers Copy instead of Re-run for `kubectl` and `helm` commands that change a cluster, anywhere in a list or pipeline, so you can check the active context in your terminal first.
+- The production check reads the context from a file named with `--kubeconfig` when the command line does not set `--context`.
+- Re-run and Restart launcher files that Terminal never started are removed after an hour, or at the next app launch.
+- Re-run and tunnel Restart stop with a message if the recorded folder was moved, deleted, or can no longer be entered.
 - After Docker stops a container from a port-conflict toast, the app checks the host port before suggesting a retry. The toast names a remaining listener or reports a failed scan.
 - Stop and Force Kill verify the selected listener’s port, owner, process start time and eligibility before signaling it. Force Kill becomes available only after that listener stays on the port following Stop. When a scan fails, the panel labels the last known rows.
 

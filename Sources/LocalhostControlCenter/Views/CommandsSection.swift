@@ -106,13 +106,13 @@ private struct CommandRow: View {
                     .accessibilityLabel("Production")
             }
 
-            // Re-run would run outside the terminal's production check, so a
-            // production row offers Copy only.
-            if isHovered, event.prodContext == nil {
+            if isHovered, !record.requiresTerminalReview {
                 IconButton(symbol: "arrow.clockwise", help: "Re-run in a new terminal window", action: onRerun)
             }
             if isHovered {
-                IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy command", tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
+                IconButton(symbol: copied ? "checkmark" : "doc.on.doc",
+                           help: record.requiresTerminalReview ? "Copy command to review the cluster in Terminal" : "Copy command",
+                           tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
                     Clipboard.copy(event.command)
                     copied = true
                 }

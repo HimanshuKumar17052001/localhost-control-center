@@ -1,8 +1,9 @@
 import Foundation
 
 /// Hides values that look like secrets in command lines before they are shown
-/// on screen (the notch stays visible during screen sharing). The original text
-/// is never written to disk by the app; only redacted text is displayed.
+/// on screen (the notch stays visible during screen sharing). Only redacted text
+/// is displayed. The original text is written to disk only in Re-run's short-lived,
+/// user-only launcher file.
 public enum Redactor {
     public static let mask = "•••"
 

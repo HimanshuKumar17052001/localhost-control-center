@@ -2,6 +2,29 @@ import XCTest
 @testable import LCCCore
 
 final class ShellCommandTests: XCTestCase {
+    func testClusterChangesRequireManualReviewAcrossCommandsAndPipelines() {
+        for command in [
+            "kubectl apply -f deployment.yaml", "kubectl delete pod example", "kubectl patch deployment example",
+            "kubectl scale deployment example", "kubectl drain node-1", "kubectl rollout --namespace dev restart deployment/example",
+            "helm upgrade example ./chart", "helm --kube-context dev uninstall example",
+            "KUBECONFIG=local /usr/bin/env /opt/homebrew/bin/kubectl -n dev apply -f fixture.yaml",
+            "cat fixture.yaml | kubectl --kubeconfig 'dev config' apply -f - | tee result",
+            "cd project && helm --kube-context=dev upgrade example . && echo done"
+        ] {
+            XCTAssertTrue(ShellCommand.containsClusterChange(command), command)
+        }
+    }
+
+    func testReadOnlyCommandsAndQuotedTextCanStillBeRerun() {
+        for command in [
+            "kubectl get pod delete", "kubectl --context dev rollout status deployment/example",
+            "helm list", "kubectl logs example | head", "echo 'kubectl delete pod example | helm upgrade'",
+            "cd project && swift test"
+        ] {
+            XCTAssertFalse(ShellCommand.containsClusterChange(command), command)
+        }
+    }
+
     func testProgramOfSimpleCommands() {
         XCTAssertEqual(ShellCommand.programName("npm run build"), "npm")
         XCTAssertEqual(ShellCommand.programName("./bin/rails server"), "rails")

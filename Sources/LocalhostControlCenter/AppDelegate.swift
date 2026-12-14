@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         hookInstallError = HookInstaller.install()
+        DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }
 
         containers.onAlerts = { [weak self] alerts, exits in
             self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts, exits: exits))

@@ -2,17 +2,18 @@ import Combine
 import Foundation
 import LCCCore
 
-/// One finished command. `display` is the redacted text shown on screen; the
-/// original stays in memory only (never written to disk) for Re-run and Copy.
+/// History is held in memory. Copy and Re-run use the original command.
 struct CommandRecord: Identifiable, Hashable {
     let event: CommandEvent
     let display: String
+    let requiresTerminalReview: Bool
 
     var id: UUID { event.id }
 
     init(event: CommandEvent) {
         self.event = event
         self.display = Redactor.redact(event.command)
+        self.requiresTerminalReview = event.prodContext != nil || ShellCommand.containsClusterChange(event.command)
     }
 }
 
@@ -82,6 +83,10 @@ final class CommandsStore: ObservableObject {
     }
 
     func rerun(_ record: CommandRecord) {
+        guard !record.requiresTerminalReview else {
+            actionMessage = "Copy this command and check the cluster in your terminal before running it."
+            return
+        }
         do {
             try TerminalLauncher.run(record.event.command, in: record.event.cwd)
         } catch {

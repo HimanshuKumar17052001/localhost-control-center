@@ -29,10 +29,12 @@ Start in [AppDelegate](../Sources/LocalhostControlCenter/AppDelegate.swift) and 
 
 ### 3. Preserve context and privacy on Re-run
 
-- [ ] If a recorded working directory has disappeared or cannot be entered, stop before running the command. Apply the same rule to tunnel Restart when it has a recorded directory.
-- [ ] For supported cluster-changing commands, let the developer review and submit the command in the terminal under the current context. Reuse the existing Copy action for the first version if that is the simplest handoff. Make the hook honor an explicitly selected kubeconfig file.
-- [ ] Correct the privacy wording to describe the temporary launcher file. Clean up abandoned files created by this launcher while allowing another pending launch to finish.
+- [x] If a recorded working directory has disappeared or cannot be entered, stop before running the command. Apply the same rule to tunnel Restart when it has a recorded directory.
+- [x] For supported cluster-changing commands, let the developer review and submit the command in the terminal under the current context. Reuse the existing Copy action for the first version if that is the simplest handoff. Make the hook honor an explicitly selected kubeconfig file.
+- [x] Correct the privacy wording to describe the temporary launcher file. Clean up abandoned files created by this launcher while allowing another pending launch to finish.
 - **Release check.** An ordinary command still runs in its recorded directory. A missing directory cannot redirect execution to the home directory. A change in cluster context after the original run cannot silently replay a cluster-changing command. Test context selection with local config fixtures. Check both successful and abandoned launcher-file cleanup.
+
+Verified with the test suite. Launcher tests run the generated script in a real zsh: a moved folder stops the command, a startup file that changes directory does not redirect it, and a started launcher deletes itself. Cleanup tests remove expired launchers and keep pending files, unrelated files, and links. Hook tests read the context from `--kubeconfig` fixtures. The hover-only Copy and Re-run buttons cannot be reached by the accessibility probe yet; check them in the bundled app once item 4 exposes row actions.
 
 Start in [TerminalLauncher](../Sources/LocalhostControlCenter/Models/TerminalLauncher.swift), [CommandsSection](../Sources/LocalhostControlCenter/Views/CommandsSection.swift), and [the zsh hook](../shell/lcc.zsh).
 
