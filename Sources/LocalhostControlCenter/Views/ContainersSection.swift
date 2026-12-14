@@ -152,6 +152,31 @@ private struct ContainerRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([container.displayName, container.composeLabel, container.status, isMuted ? "alerts muted" : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(accessibilityDetail)
+        .accessibilityActions {
+            if !isBusy {
+                if canMute { Button("Mute alerts", action: onMute) }
+                if container.canStart {
+                    Button("Start container", action: onStart)
+                } else {
+                    Button("Restart container", action: onRestart)
+                }
+            }
+        }
+    }
+
+    private var accessibilityDetail: String {
+        var parts = [container.state == .running ? container.image : stoppedDetail]
+        if container.state == .running {
+            if let cpu = usage?.cpuPercent, cpu.isFinite { parts.append("CPU \(Formatting.formatPercent(cpu))") }
+            if let used = usage?.memoryUsed { parts.append("memory \(Formatting.formatMemory(used: used, limit: usage?.memoryLimit))") }
+        }
+        if let ports = container.publishedPortsLabel { parts.append(ports) }
+        if isBusy { parts.append("working") }
+        return parts.joined(separator: ", ")
     }
 
     /// "Out of memory (reported by Docker), 5 minutes ago" once Docker has said why;

@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- VoiceOver can reach every row action without hovering: each row is one element with named actions (Copy, Re-run, Kill, Force kill, Stop container, Mute, Restart, Mark as production). A row never acts when it is only selected, and Force kill and Re-run appear only when their buttons would.
+
 ### Changed
 
 - The production check asks before every `kubectl`, `oc` and `helm` command except reads, instead of a fixed list of verbs. It now also catches `create`, `replace`, `edit`, `set`, `cordon`, `taint`, `exec`, `rollout undo`, plugins, and `helm install`, `rollback`, `delete` and `test`. It checks each command of the line (after `&&`, `;`, `|`, behind aliases, `sudo`, `env`, `xargs` and `watch`, inside `if` and `while`) against that command's own context, including a `KUBECONFIG=…` prefix.

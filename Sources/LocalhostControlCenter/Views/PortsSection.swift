@@ -265,8 +265,19 @@ private struct LeftRunningRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
-        .accessibilityElement(children: .contain)
+        .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(server.projectName), \(server.shortCommand), \(Formatting.formatAge(Date().timeIntervalSince(server.startedAt))), terminal is gone")
+        .accessibilityValue(isKilling ? "Stopping" : needsForce ? "Still running after 3 seconds" : ports.map { "port \(String($0))" }.joined(separator: ", "))
+        .accessibilityActions {
+            if !isKilling {
+                if needsForce {
+                    Button("Force kill with SIGKILL") { onStop(true) }
+                } else {
+                    Button("Stop with SIGTERM") { onStop(false) }
+                    Button("Keep, do not list again", action: onKeep)
+                }
+            }
+        }
     }
 }
 
@@ -301,6 +312,10 @@ private struct AirPlayRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("AirPlay Receiver")
+        .accessibilityValue(portsText)
+        .accessibilityAction(named: "Open Settings", onOpenSettings)
     }
 }
 
@@ -381,6 +396,63 @@ private struct PortRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        // While renaming, the text field must stay reachable.
+        .accessibilityElement(children: isEditing ? .contain : .ignore)
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityValue(accessibilityDetail)
+        .accessibilityActions {
+            if !isEditing {
+                switch action {
+                case .kill where port.stopTarget != nil && port.commandLine != nil && !isKilling:
+                    if needsForce {
+                        Button("Force kill with SIGKILL") { onKill(true) }
+                    } else {
+                        Button("Kill with SIGTERM") { onKill(false) }
+                    }
+                case .stopContainer(let id, let name) where !busyContainerIDs.contains(id):
+                    Button("Stop container \(name)") { onStopContainer(id) }
+                default:
+                    EmptyView()
+                }
+                Button(label == nil ? "Name this port" : "Rename this port") {
+                    draft = label ?? ""
+                    isEditing = true
+                }
+            }
+        }
+    }
+
+    private var accessibilityTitle: String {
+        var parts = ["Port \(String(port.port))"]
+        if let label { parts.append(label) }
+        parts.append(port.displayName)
+        if port.isExposedToNetwork { parts.append("reachable from your network") }
+        return parts.joined(separator: ", ")
+    }
+
+    private var accessibilityDetail: String {
+        var parts: [String] = []
+        switch action {
+        case .kill:
+            if port.stopTarget == nil || port.commandLine == nil {
+                parts.append("could not verify a listener owned by you")
+            } else if isKilling {
+                parts.append("stopping")
+            } else if needsForce {
+                parts.append("still running after SIGTERM")
+            }
+        case .stopContainer(let id, let name):
+            parts.append("container \(name)")
+            if busyContainerIDs.contains(id) { parts.append("stopping") }
+        case .managedByContainerRuntime:
+            parts.append("forwarded by the container runtime")
+        case .systemService(let label, let hint):
+            parts.append(label == "System" ? hint : "\(label), \(hint)")
+        case .protected:
+            parts.append("part of macOS or this app")
+        }
+        parts.append(path)
+        return parts.joined(separator: ", ")
     }
 
     /// Second line: the owning binary's path (or the version lsof saw) and the
@@ -491,6 +563,19 @@ private struct TunnelRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Port \(tunnel.ports.first.map { String($0) } ?? ""), tunnel to \(tunnel.target)")
+        .accessibilityValue([TunnelRow.detail(tunnel), !canStop ? "could not verify a tunnel you can stop" : isStopping ? "stopping"
+                             : needsForce ? "still running after SIGTERM" : nil].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityActions {
+            if canStop && !isStopping {
+                if needsForce {
+                    Button("Force kill with SIGKILL") { onStop(true) }
+                } else {
+                    Button("Stop with SIGTERM") { onStop(false) }
+                }
+            }
+        }
     }
 
     static func detail(_ tunnel: Tunnel) -> String {
@@ -532,5 +617,12 @@ private struct StoppedTunnelRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Port \(stopped.tunnel.ports.first.map { String($0) } ?? ""), tunnel to \(stopped.tunnel.target), stopped")
+        .accessibilityValue("\(stopped.tunnel.kindLabel) stopped \(Formatting.formatRelativeTime(stopped.stoppedAt))")
+        .accessibilityActions {
+            Button("Restart in a new terminal window", action: onRestart)
+            Button("Dismiss", action: onDismiss)
+        }
     }
 }

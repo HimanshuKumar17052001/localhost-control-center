@@ -110,12 +110,8 @@ private struct CommandRow: View {
                 IconButton(symbol: "arrow.clockwise", help: "Re-run in a new terminal window", action: onRerun)
             }
             if isHovered {
-                IconButton(symbol: copied ? "checkmark" : "doc.on.doc",
-                           help: record.requiresTerminalReview ? "Copy command to review the cluster in Terminal" : "Copy command",
-                           tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
-                    Clipboard.copy(event.command)
-                    copied = true
-                }
+                IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: copyHelp,
+                           tint: copied ? NotchStyle.success : NotchStyle.secondaryText, action: copy)
             }
 
             // A production row says exit and duration in its detail; at rest the Prod
@@ -136,11 +132,43 @@ private struct CommandRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        // One element per row. Its actions are named, so VoiceOver and other assistive
+        // apps reach them without hovering, and nothing runs on a plain activation.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(statusDescription), \(record.display)")
+        .accessibilityValue(accessibilityDetail)
+        .accessibilityActions {
+            if !record.requiresTerminalReview {
+                Button("Re-run in a new terminal window", action: onRerun)
+            }
+            Button(copyHelp, action: copy)
+        }
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             if !Task.isCancelled { copied = false }
         }
+    }
+
+    private var copyHelp: String {
+        record.requiresTerminalReview ? "Copy command to review the cluster in Terminal" : "Copy command"
+    }
+
+    private func copy() {
+        Clipboard.copy(event.command)
+        copied = true
+    }
+
+    private var accessibilityDetail: String {
+        if let prod = event.prodContext {
+            return "ran on \(KubeProduction.shortName(prod)), you confirmed, exit \(String(event.exitCode)), \(Formatting.formatDuration(event.durationSeconds)), \(timeLine)"
+        }
+        var parts: [String] = []
+        if event.wasInterrupted { parts.append("interrupted") }
+        if let cwd = event.cwd, !cwd.isEmpty { parts.append(Formatting.shortenPath(cwd)) }
+        if let term = event.termProgram, !term.isEmpty { parts.append(term.replacingOccurrences(of: ".app", with: "")) }
+        parts.append(failed ? timeLine : "\(Formatting.formatDuration(event.durationSeconds)), \(timeLine)")
+        return parts.joined(separator: ", ")
     }
 
     private var timeLine: String {

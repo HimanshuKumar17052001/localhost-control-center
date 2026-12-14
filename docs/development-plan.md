@@ -43,6 +43,8 @@ Start in [TerminalLauncher](../Sources/LocalhostControlCenter/Models/TerminalLau
 - [ ] Expose row actions on keyboard focus and through named accessibility actions. Preserve the compact appearance at rest.
 - **Release check.** With the pointer parked outside the panel, open it from the menu bar, find a command, copy it, and press Escape to return to the terminal. Repeat with VoiceOver. Verify Stop and Force Kill are distinguishable and keyboard navigation alone activates neither.
 
+Named actions are in place for every row in Commands, Ports, Containers and Context. They were checked in an isolated copy of the bundled app with an accessibility probe and hook events. `npm test` and `kubectl get pods` offered Copy and Re-run. `kubectl delete`, `helm rollback` and the alias `k delete` offered Copy only. A disposable listener's row offered Name and Kill, and Kill delivered SIGTERM to that listener alone. Still to do: show row actions on keyboard focus, then a VoiceOver and keyboard-only pass on a Mac.
+
 Start in [NotchStyle](../Sources/LocalhostControlCenter/Views/NotchStyle.swift) and [CommandsSection](../Sources/LocalhostControlCenter/Views/CommandsSection.swift).
 
 ### 5. Confirm shell setup on the first valid event
