@@ -79,6 +79,16 @@ private struct KubeRow: View {
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }
+        // The Switch button stays a child; marking production is a named action.
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("kubectl context \(KubeProduction.shortName(context.name))\(production ? ", production" : ""), namespace \(context.effectiveNamespace)")
+        .accessibilityActions {
+            if !kube.isSwitching {
+                Button(production ? "Stop treating as production" : "Mark as production") {
+                    kube.setProduction(context.name, !production)
+                }
+            }
+        }
     }
 }
 
