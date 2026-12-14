@@ -106,3 +106,124 @@ private struct CopyKeyModifier: ViewModifier {
         }
     }
 }
+
+/// One action of a row, by name. A row lists its actions once; VoiceOver's Actions
+/// menu and the menu Return or Space opens on a row focused from the keyboard both
+/// show that list, so they always agree with each other and with the row's buttons.
+struct RowCommand: Identifiable {
+    let title: String
+    /// Stops, kills, restarts, re-runs or switches something, or turns a safety check
+    /// off. Listed after the harmless actions, below a divider in the keyboard menu.
+    var risky = false
+    let action: () -> Void
+
+    var id: String { title }
+
+    static let copyDetailsTitle = "Copy details"
+
+    /// Harmless actions first, risky ones last. In an open menu Tab, like the down arrow,
+    /// highlights the first item, so a stray Tab then Return must never stop or change
+    /// anything. A row whose actions are all risky gets "Copy details" first, which
+    /// copies the row's title.
+    static func ordered(_ commands: [RowCommand], title: String) -> [RowCommand] {
+        let harmless = commands.filter { !$0.risky }
+        let risky = commands.filter(\.risky)
+        guard !risky.isEmpty, harmless.isEmpty else { return harmless + risky }
+        let copyDetails = RowCommand(title: copyDetailsTitle) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(title, forType: .string)
+        }
+        return [copyDetails] + risky
+    }
+
+    /// The keyboard menu's items in order, after `ordered`; nil is the divider above
+    /// the first risky item.
+    static func menuLayout(_ list: [RowCommand]) -> [RowCommand?] {
+        var layout: [RowCommand?] = []
+        for (index, command) in list.enumerated() {
+            if command.risky, index > 0, !list[index - 1].risky { layout.append(nil) }
+            layout.append(command)
+        }
+        return layout
+    }
+}
+
+extension View {
+    /// The row's actions, after its `accessibilityElement` modifiers. `title` heads the
+    /// keyboard menu so it is clear which row the actions belong to.
+    func rowCommands(_ title: String, _ commands: [RowCommand]) -> some View {
+        modifier(RowCommandsModifier(title: title, commands: commands))
+    }
+}
+
+private struct RowCommandsModifier: ViewModifier {
+    let title: String
+    let commands: [RowCommand]
+    @State private var anchor = RowAnchor()
+
+    func body(content: Content) -> some View {
+        let list = RowCommand.ordered(commands, title: title)
+        let named = content
+            .background(RowAnchorView(anchor: anchor))
+            .accessibilityActions {
+                // SwiftUI hands these to VoiceOver last first, so reversed here they read
+                // in the same order as the menu: harmless first.
+                ForEach(list.reversed()) { command in
+                    Button(command.title, action: command.action)
+                }
+            }
+        if #available(macOS 14, *) {
+            named.onKeyPress(keys: [.return, .space]) { _ in
+                // Only from Tab: the pointer has the buttons themselves.
+                guard KeyboardNavigation.shared.isActive, !list.isEmpty else { return .ignored }
+                showMenu(list)
+                return .handled
+            }
+        } else {
+            named
+        }
+    }
+
+    /// Below the row, so the row stays readable. Nothing runs until an item is chosen;
+    /// arrow keys and Tab only move the selection and Esc closes the menu. Risky items
+    /// come last, below a divider.
+    private func showMenu(_ list: [RowCommand]) {
+        guard let view = anchor.view, let window = view.window else { return }
+        let rect = window.convertToScreen(view.convert(view.bounds, to: nil))
+        let menu = ClosureMenu()
+        menu.addHeader(title)
+        for entry in RowCommand.menuLayout(list) {
+            if let command = entry {
+                menu.add(command.title, checked: false, enabled: true, action: command.action)
+            } else {
+                menu.addSeparator()
+            }
+        }
+        // After the key event is handled: the menu runs its own loop until it closes.
+        DispatchQueue.main.async {
+            menu.popUp(at: NSPoint(x: rect.minX + 28, y: rect.minY))
+            // Hand the keyboard back to the panel when the menu closes, so Tab, Return
+            // and Esc keep working. A closed panel refuses it.
+            if window.isVisible { window.makeKey() }
+        }
+    }
+}
+
+/// Where a row is on screen, read when its menu opens.
+private final class RowAnchor {
+    weak var view: NSView?
+}
+
+private struct RowAnchorView: NSViewRepresentable {
+    let anchor: RowAnchor
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        anchor.view = nsView
+    }
+}

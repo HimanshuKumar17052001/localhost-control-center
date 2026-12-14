@@ -163,17 +163,21 @@ private struct CommandRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(statusDescription), \(record.display)")
         .accessibilityValue(accessibilityDetail)
-        .accessibilityActions {
-            if !record.requiresTerminalReview {
-                Button("Re-run in a new terminal window", action: onRerun)
-            }
-            Button(copyHelp, action: copy)
-        }
+        .rowCommands(FlashAlertFactory.displayCommand(record.display, maxLength: 60), commands)
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
             if !Task.isCancelled { copied = false }
         }
+    }
+
+    private var commands: [RowCommand] {
+        var list: [RowCommand] = []
+        if !record.requiresTerminalReview {
+            list.append(RowCommand(title: "Re-run in a new terminal window", risky: true, action: onRerun))
+        }
+        list.append(RowCommand(title: copyHelp, action: copy))
+        return list
     }
 
     private var copyHelp: String {

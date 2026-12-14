@@ -87,16 +87,28 @@ private struct KubeRow: View {
         .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
         .rowFocus($focus)
-        // The Switch button stays a child; marking production is a named action.
+        // The Switch button stays a child; its contexts are named actions too.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("kubectl context \(KubeProduction.shortName(context.name))\(production ? ", production" : ""), namespace \(context.effectiveNamespace)")
-        .accessibilityActions {
-            if !kube.isSwitching {
-                Button(production ? "Stop treating as production" : "Mark as production") {
-                    kube.setProduction(context.name, !production)
-                }
-            }
+        .rowCommands("kubectl context \(KubeProduction.shortName(context.name))", commands(production: production))
+    }
+}
+
+extension KubeRow {
+    /// Marking production, and switching to each other context by name.
+    fileprivate func commands(production: Bool) -> [RowCommand] {
+        guard !kube.isSwitching else { return [] }
+        // Unmarking turns the terminal's y/N check off for this context: risky.
+        var list = [RowCommand(title: production ? "Stop treating as production" : "Mark as production", risky: production) {
+            kube.setProduction(context.name, !production)
+        }]
+        for item in kube.config?.contexts ?? [] where item.name != context.name {
+            let suffix = kube.isProduction(item.name) ? " (production)" : ""
+            list.append(RowCommand(title: "Switch to \(KubeProduction.shortName(item.name))\(suffix)", risky: true) {
+                kube.switchTo(item.name)
+            })
         }
+        return list
     }
 }
 
@@ -285,8 +297,13 @@ final class ClosureMenu: NSObject {
     }
 
     func popUpAtMouse() {
+        popUp(at: NSEvent.mouseLocation)
+    }
+
+    /// Opens with its top left at `point`, in screen coordinates.
+    func popUp(at point: NSPoint) {
         // Blocks until the menu closes, so `self` stays alive for the actions.
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        menu.popUp(positioning: nil, at: point, in: nil)
     }
 
     @objc private func run(_ sender: NSMenuItem) {

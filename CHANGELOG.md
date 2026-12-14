@@ -4,6 +4,18 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- Return or Space on a row focused with Tab opens its actions in a small menu below the row, by the names VoiceOver uses, so every action is reachable from the keyboard. Esc closes the menu, and the panel keeps the keyboard afterwards.
+
+### Changed
+
+- Row actions list harmless ones first and those that stop, kill, restart, re-run or switch something last: below a divider in the keyboard menu, and last in VoiceOver's Actions menu. In an open menu Tab and the down arrow highlight the first item, so a stray Tab then Return never stops anything. A row whose actions are all of that kind starts with **Copy details**, which copies the row's name.
+
+### Fixed
+
+- The README said that with Keyboard navigation on, Tab reaches a row's buttons. It does not; the row menu now gives the keyboard every action.
+
 ## [0.2.1] - 2026-12-14
 
 Fixes a 0.2.0 regression in the production check for `kubectl` aliases such as `tsh kubectl`, and keeps the panel and its menu reachable when a full menu bar hides the app's icon behind the notch.
