@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The Commands section stops showing hook setup as soon as a configured shell reports, at its first prompt, instead of after the first long or failed command. Its empty row says when the hook reported this launch, or that it reported on an earlier launch and no shell has since. The menu's Shell events line says the same.
+
 ## [0.2.0] - 2026-12-14
 
 Buttons that act on your Mac and your clusters check what they act on, and every row action is reachable without a pointer.

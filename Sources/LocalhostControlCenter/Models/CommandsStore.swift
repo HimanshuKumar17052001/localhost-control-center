@@ -33,10 +33,25 @@ final class CommandsStore: ObservableObject {
     @Published private(set) var latestEnv: ShellEnvEvent?
     @Published var actionMessage: String?
 
-    /// True once any command has ever arrived: the hook is set up, so the setup
-    /// text stays hidden (it moves behind the info button).
-    @Published private(set) var hookWorks = UserDefaults.standard.bool(forKey: CommandsStore.hookWorksKey)
+    /// What the app has seen of the zsh hook, for the Commands section's empty state.
+    enum HookStatus: Equatable {
+        /// No shell has ever reported: the section shows how to set the hook up.
+        case notSetUp
+        /// A shell reported since this launch, at its first prompt or with a command.
+        case connected(at: Date)
+        /// A shell reported on an earlier launch, and none has since this one started.
+        /// Shells that were already open report again only when a command finishes or
+        /// their AWS_PROFILE or KUBECONFIG changes; a new terminal tab reports at once.
+        case reportedBefore
+    }
+
+    @Published private(set) var hookStatus: HookStatus
+    /// Remembered across launches: once any shell has reported, the setup text stays
+    /// hidden (it moves behind the info button).
     nonisolated static let hookWorksKey = "hookHasReported"
+    private let defaults: UserDefaults
+
+    var hookWorks: Bool { hookStatus != .notSetUp }
 
     /// Called for every received event (the app forwards it to AlertCenter).
     var onEvent: ((CommandEvent) -> Void)?
@@ -44,8 +59,10 @@ final class CommandsStore: ObservableObject {
     let socketPath: String
     private var server: EventSocketServer?
 
-    init(socketPath: String = AppPaths.eventSocketPath) {
+    init(socketPath: String = AppPaths.eventSocketPath, defaults: UserDefaults = .standard) {
         self.socketPath = socketPath
+        self.defaults = defaults
+        hookStatus = defaults.bool(forKey: CommandsStore.hookWorksKey) ? .reportedBefore : .notSetUp
     }
 
     /// Starts the socket server. Failures (another instance, sandbox, path issues)
@@ -105,19 +122,35 @@ final class CommandsStore: ObservableObject {
         }
     }
 
-    private func receive(_ event: CommandEvent) {
-        if !hookWorks {
-            hookWorks = true
-            UserDefaults.standard.set(true, forKey: CommandsStore.hookWorksKey)
-        }
+    func receive(_ event: CommandEvent) {
+        noteHookReported()
         // A quick production change the user confirmed is listed (its row is the
         // record of it); a quick failure is listed only once it is a port clash.
         if !event.quick || event.prodContext != nil { record(event) }
         onEvent?(event)
     }
 
-    private func receive(_ env: ShellEnvEvent) {
+    /// A shell sends its environment at its first prompt, so a configured shell shows
+    /// the hook works before any long command has run.
+    func receive(_ env: ShellEnvEvent) {
+        noteHookReported()
         if env != latestEnv { latestEnv = env }
+    }
+
+    private func noteHookReported(now: Date = Date()) {
+        if case .connected = hookStatus { return }
+        hookStatus = .connected(at: now)
+        defaults.set(true, forKey: CommandsStore.hookWorksKey)
+    }
+
+    /// "listening, hook reported at 17:02" for the menu bar item's menu.
+    var statusLine: String {
+        guard isListening else { return "Shell events: not listening" }
+        switch hookStatus {
+        case .notSetUp: return "Shell events: listening, hook not set up"
+        case .connected(let at): return "Shell events: listening, hook reported at \(at.formatted(date: .omitted, time: .shortened))"
+        case .reportedBefore: return "Shell events: listening, no shell since launch"
+        }
     }
 
     nonisolated static func describe(_ error: Error) -> String {

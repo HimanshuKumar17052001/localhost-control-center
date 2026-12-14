@@ -277,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let status = aws.status {
             menu.addItem(makeInfoItem("AWS: \(status.profile)\(status.remainingLabel().map { " · \($0)" } ?? "")"))
         }
-        menu.addItem(makeInfoItem(commands.isListening ? "Shell events: listening" : "Shell events: not listening"))
+        menu.addItem(makeInfoItem(commands.statusLine))
         menu.addItem(.separator())
 
         let quit = makeItem("Quit Localhost Control Center", action: #selector(quit))
