@@ -99,6 +99,11 @@ private struct ContainerRow: View {
     let onStart: () -> Void
     let onMute: () -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -150,8 +155,9 @@ private struct ContainerRow: View {
             }
             actions
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([container.displayName, container.composeLabel, container.status, isMuted ? "alerts muted" : nil]
             .compactMap { $0 }.joined(separator: ", "))
@@ -199,12 +205,15 @@ private struct ContainerRow: View {
             ProgressView().controlSize(.small).frame(width: 20)
         } else {
             if canMute {
-                RowAction(symbol: "bell.slash", label: "Mute", help: "No more alerts for \(container.displayName) until it recovers", rowHovered: isHovered, action: onMute)
+                RowAction(symbol: "bell.slash", label: "Mute", help: "No more alerts for \(container.displayName) until it recovers", rowHovered: revealed, action: onMute)
+                    .focused($focus, equals: .action(0))
             }
             if container.canStart {
-                RowAction(symbol: "play.fill", label: "Start", tint: NotchStyle.success, help: "docker start \(container.displayName)", rowHovered: isHovered, action: onStart)
+                RowAction(symbol: "play.fill", label: "Start", tint: NotchStyle.success, help: "docker start \(container.displayName)", rowHovered: revealed, action: onStart)
+                    .focused($focus, equals: .action(1))
             } else {
-                RowAction(symbol: "arrow.clockwise", label: "Restart", help: "docker restart \(container.displayName)", rowHovered: isHovered, action: onRestart)
+                RowAction(symbol: "arrow.clockwise", label: "Restart", help: "docker restart \(container.displayName)", rowHovered: revealed, action: onRestart)
+                    .focused($focus, equals: .action(1))
             }
         }
     }

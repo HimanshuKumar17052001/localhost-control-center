@@ -66,10 +66,15 @@ private struct CommandRow: View {
     let now: Date
     let onRerun: () -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
     @State private var copied = false
 
     private var event: CommandEvent { record.event }
     private var failed: Bool { !event.succeeded && !event.wasInterrupted }
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -101,37 +106,41 @@ private struct CommandRow: View {
 
             Spacer(minLength: 4)
 
-            if event.prodContext != nil && !isHovered {
+            if event.prodContext != nil && !revealed {
                 Badge(text: "Prod", color: NotchStyle.failure, help: "Ran on a production context after you confirmed it in the terminal")
                     .accessibilityLabel("Production")
             }
 
-            if isHovered, !record.requiresTerminalReview {
+            if revealed, !record.requiresTerminalReview {
                 IconButton(symbol: "arrow.clockwise", help: "Re-run in a new terminal window", action: onRerun)
+                    .focused($focus, equals: .action(0))
             }
-            if isHovered {
+            if revealed {
                 IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: copyHelp,
                            tint: copied ? NotchStyle.success : NotchStyle.secondaryText, action: copy)
+                    .focused($focus, equals: .action(1))
             }
 
             // A production row says exit and duration in its detail; at rest the Prod
             // badge stands in for this column, which still gives the time on hover.
-            if event.prodContext == nil || isHovered {
+            if event.prodContext == nil || revealed {
             VStack(alignment: .trailing, spacing: 0) {
                 // A failure shows its exit code beside the red glyph, so it does not
                 // rely on color alone.
                 Text(failed ? "exit \(String(event.exitCode))" : Formatting.formatDuration(event.durationSeconds))
                     .font(PanelFont.number)
                     .foregroundColor(failed ? NotchStyle.failure : NotchStyle.primaryText)
-                Text(isHovered ? CommandRow.absolute(event.finishedAt) : timeLine)
+                Text(revealed ? CommandRow.absolute(event.finishedAt) : timeLine)
                     .font(PanelFont.detail)
                     .foregroundColor(NotchStyle.secondaryText)
             }
             .lineLimit(1)
             }
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
+        .onCopyKey(copy)
         // One element per row. Its actions are named, so VoiceOver and other assistive
         // apps reach them without hovering, and nothing runs on a plain activation.
         .accessibilityElement(children: .ignore)

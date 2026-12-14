@@ -35,6 +35,11 @@ private struct KubeRow: View {
     @ObservedObject var kube: KubeStore
     let context: KubeContext
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         let production = kube.isProduction
@@ -70,15 +75,18 @@ private struct KubeRow: View {
                     label: production ? "Not prod" : "Mark prod",
                     tint: production ? NotchStyle.primaryText : NotchStyle.failure,
                     help: production ? "Stop treating this context as production" : "Treat this context as production: red in the notch and here",
-                    rowHovered: isHovered
+                    rowHovered: revealed
                 ) {
                     kube.setProduction(context.name, !production)
                 }
+                .focused($focus, equals: .action(0))
                 SwitchButton(kube: kube, current: context)
+                    .focused($focus, equals: .action(1))
             }
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         // The Switch button stays a child; marking production is a named action.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("kubectl context \(KubeProduction.shortName(context.name))\(production ? ", production" : ""), namespace \(context.effectiveNamespace)")

@@ -6,6 +6,7 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Added
 
+- Keyboard access to rows (macOS 14 and later): after Tab, the focused row shows its actions as on hover, Command-C copies a focused command, and with Keyboard navigation on Tab reaches the row's buttons. The pointer works as before.
 - VoiceOver can reach every row action without hovering: each row is one element with named actions (Copy, Re-run, Kill, Force kill, Stop container, Mute, Restart, Mark as production). A row never acts when it is only selected, and Force kill and Re-run appear only when their buttons would.
 
 ### Changed

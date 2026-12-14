@@ -231,6 +231,11 @@ private struct LeftRunningRow: View {
     let onStop: (Bool) -> Void
     let onKeep: () -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -251,11 +256,14 @@ private struct LeftRunningRow: View {
                 Text("Stopping…").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText)
             } else if needsForce {
                 RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(server.pid)", rowHovered: true) { onStop(true) }
-            } else if isHovered {
+                    .focused($focus, equals: .action(0))
+            } else if revealed {
                 RowAction(symbol: "stop.fill", label: "Stop", tint: NotchStyle.failure,
                           help: "Stop \(server.shortCommand). Sends a polite stop request.", rowHovered: true) { onStop(false) }
                     .accessibilityLabel("Stop \(server.shortCommand) in \(server.projectName), process \(server.pid)")
+                    .focused($focus, equals: .action(0))
                 IconButton(symbol: "eye.slash", help: "Keep. Do not list this server again", action: onKeep)
+                    .focused($focus, equals: .action(1))
             } else {
                 Text(ports.map { ":\(String($0))" }.joined(separator: " "))
                     .font(PanelFont.number)
@@ -263,8 +271,9 @@ private struct LeftRunningRow: View {
                     .lineLimit(1)
             }
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(server.projectName), \(server.shortCommand), \(Formatting.formatAge(Date().timeIntervalSince(server.startedAt))), terminal is gone")
         .accessibilityValue(isKilling ? "Stopping" : needsForce ? "Still running after 3 seconds" : ports.map { "port \(String($0))" }.joined(separator: ", "))
@@ -287,12 +296,17 @@ private struct AirPlayRow: View {
     let ports: [UInt16]
     let onOpenSettings: () -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
 
     private var portsText: String {
         let numbers = ports.map { String($0) }
         let list = numbers.count > 1 ? "\(numbers.dropLast().joined(separator: ", ")) and \(numbers.last ?? "")" : numbers.first ?? ""
         return "\(numbers.count > 1 ? "Ports" : "Port") \(list), used by macOS, not your app"
     }
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -307,11 +321,13 @@ private struct AirPlayRow: View {
             RowAction(
                 symbol: "gearshape", label: "Open Settings", tint: NotchStyle.info,
                 help: "Turn off AirPlay Receiver in System Settings > General > AirDrop & Handoff to free the port",
-                rowHovered: isHovered, action: onOpenSettings
+                rowHovered: revealed, action: onOpenSettings
             )
+            .focused($focus, equals: .action(0))
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("AirPlay Receiver")
         .accessibilityValue(portsText)
@@ -333,9 +349,14 @@ private struct PortRow: View {
     let onStopContainer: (String) -> Void
     let onRename: (String) -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
     @State private var isEditing = false
     @State private var draft = ""
     @FocusState private var fieldFocused: Bool
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -386,16 +407,18 @@ private struct PortRow: View {
             .padding(.leading, inGroup ? 8 : 0)
 
             Spacer(minLength: 4)
-            if isHovered && !isEditing {
+            if revealed && !isEditing {
                 IconButton(symbol: "tag", help: label == nil ? "Name this port" : "Rename this port") {
                     draft = label ?? ""
                     isEditing = true
                 }
+                .focused($focus, equals: .action(0))
             }
             trailing
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         // While renaming, the text field must stay reachable.
         .accessibilityElement(children: isEditing ? .contain : .ignore)
         .accessibilityLabel(accessibilityTitle)
@@ -483,14 +506,17 @@ private struct PortRow: View {
                 ProgressView().controlSize(.small).frame(width: 20)
             } else if needsForce {
                 RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(port.pid)", rowHovered: true) { onKill(true) }
+                    .focused($focus, equals: .action(1))
             } else {
-                RowAction(symbol: "xmark", label: "Kill", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(port.pid)", rowHovered: isHovered) { onKill(false) }
+                RowAction(symbol: "xmark", label: "Kill", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(port.pid)", rowHovered: revealed) { onKill(false) }
+                    .focused($focus, equals: .action(1))
             }
         case .stopContainer(let id, let name):
             if busyContainerIDs.contains(id) {
                 ProgressView().controlSize(.small).frame(width: 20)
             } else {
-                RowAction(symbol: "stop.fill", label: "Stop container", tint: NotchStyle.warning, help: "docker stop \(name)", rowHovered: isHovered) { onStopContainer(id) }
+                RowAction(symbol: "stop.fill", label: "Stop container", tint: NotchStyle.warning, help: "docker stop \(name)", rowHovered: revealed) { onStopContainer(id) }
+                    .focused($focus, equals: .action(1))
             }
         case .managedByContainerRuntime:
             RowStatusGlyph(symbol: "lock.fill", help: "Forwarded by the container runtime. Killing it would break every container.")
@@ -534,6 +560,11 @@ private struct TunnelRow: View {
     let needsForce: Bool
     let onStop: (Bool) -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -557,12 +588,15 @@ private struct TunnelRow: View {
                 ProgressView().controlSize(.small)
             } else if needsForce {
                 RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(tunnel.pid)", rowHovered: true) { onStop(true) }
+                    .focused($focus, equals: .action(0))
             } else {
-                RowAction(symbol: "xmark", label: "Stop", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(tunnel.pid)", rowHovered: isHovered) { onStop(false) }
+                RowAction(symbol: "xmark", label: "Stop", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(tunnel.pid)", rowHovered: revealed) { onStop(false) }
+                    .focused($focus, equals: .action(0))
             }
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Port \(tunnel.ports.first.map { String($0) } ?? ""), tunnel to \(tunnel.target)")
         .accessibilityValue([TunnelRow.detail(tunnel), !canStop ? "could not verify a tunnel you can stop" : isStopping ? "stopping"
@@ -592,6 +626,11 @@ private struct StoppedTunnelRow: View {
     let onRestart: () -> Void
     let onDismiss: () -> Void
     @State private var isHovered = false
+    @FocusState private var focus: RowFocus?
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    /// Hovered, or focused from the keyboard: the row shows its actions.
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -610,13 +649,16 @@ private struct StoppedTunnelRow: View {
             }
             .help(Redactor.redact(stopped.tunnel.commandLine))
             Spacer(minLength: 4)
-            if isHovered {
+            if revealed {
                 IconButton(symbol: "xmark", help: "Dismiss", action: onDismiss)
+                    .focused($focus, equals: .action(0))
             }
             RowAction(symbol: "arrow.clockwise", label: "Restart", tint: NotchStyle.success, help: "Run it again in a new terminal window", rowHovered: true, action: onRestart)
+                .focused($focus, equals: .action(1))
         }
-        .panelRow(hovered: isHovered)
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
+        .rowFocus($focus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Port \(stopped.tunnel.ports.first.map { String($0) } ?? ""), tunnel to \(stopped.tunnel.target), stopped")
         .accessibilityValue("\(stopped.tunnel.kindLabel) stopped \(Formatting.formatRelativeTime(stopped.stoppedAt))")
