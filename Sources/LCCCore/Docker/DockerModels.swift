@@ -177,10 +177,46 @@ public struct DockerContainer: Hashable, Sendable, Identifiable, Decodable {
 public struct DockerStatsSample: Hashable, Sendable, Decodable {
     public var cpuStats: CPUStats?
     public var memoryStats: MemoryStats?
+    /// Per interface, such as eth0. Absent with network mode none or host.
+    public var networks: [String: NetworkStats]?
+    public var blkioStats: BlkioStats?
+    public var pidsStats: PidsStats?
 
     enum CodingKeys: String, CodingKey {
         case cpuStats = "cpu_stats"
         case memoryStats = "memory_stats"
+        case networks
+        case blkioStats = "blkio_stats"
+        case pidsStats = "pids_stats"
+    }
+
+    public struct NetworkStats: Hashable, Sendable, Decodable {
+        public var rxBytes: UInt64?
+        public var txBytes: UInt64?
+
+        enum CodingKeys: String, CodingKey {
+            case rxBytes = "rx_bytes"
+            case txBytes = "tx_bytes"
+        }
+    }
+
+    public struct BlkioStats: Hashable, Sendable, Decodable {
+        /// One entry per device and operation; Docker sends null when there are none.
+        public var ioServiceBytesRecursive: [BlkioEntry]?
+
+        enum CodingKeys: String, CodingKey {
+            case ioServiceBytesRecursive = "io_service_bytes_recursive"
+        }
+    }
+
+    public struct BlkioEntry: Hashable, Sendable, Decodable {
+        /// "read" and "write" with cgroup v2, "Read" and "Write" with v1.
+        public var op: String?
+        public var value: UInt64?
+    }
+
+    public struct PidsStats: Hashable, Sendable, Decodable {
+        public var current: UInt64?
     }
 
     public struct CPUStats: Hashable, Sendable, Decodable {
@@ -226,8 +262,12 @@ public struct DockerStatsSample: Hashable, Sendable, Decodable {
         }
     }
 
-    public init(cpuStats: CPUStats? = nil, memoryStats: MemoryStats? = nil) {
+    public init(cpuStats: CPUStats? = nil, memoryStats: MemoryStats? = nil, networks: [String: NetworkStats]? = nil,
+                blkioStats: BlkioStats? = nil, pidsStats: PidsStats? = nil) {
         self.cpuStats = cpuStats
         self.memoryStats = memoryStats
+        self.networks = networks
+        self.blkioStats = blkioStats
+        self.pidsStats = pidsStats
     }
 }

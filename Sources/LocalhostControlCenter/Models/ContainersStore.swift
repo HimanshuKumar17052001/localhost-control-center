@@ -1,6 +1,21 @@
+import AppKit
 import Combine
 import Foundation
 import LCCCore
+
+/// The details of one container with the figures of a fresh stats sample.
+struct ContainerInfo: Equatable {
+    var details: ContainerDetails
+    var network: (received: UInt64, sent: UInt64)?
+    var disk: (read: UInt64, written: UInt64)?
+    var processes: UInt64?
+
+    static func == (lhs: ContainerInfo, rhs: ContainerInfo) -> Bool {
+        lhs.details == rhs.details && lhs.processes == rhs.processes
+            && lhs.network?.received == rhs.network?.received && lhs.network?.sent == rhs.network?.sent
+            && lhs.disk?.read == rhs.disk?.read && lhs.disk?.written == rhs.disk?.written
+    }
+}
 
 /// State of the connection to the Docker Engine API socket.
 enum DockerConnection: Equatable {
@@ -49,6 +64,11 @@ final class ContainersStore: ObservableObject {
     /// Muted by the user until they recover.
     @Published private(set) var acknowledgedIDs: Set<String> = []
     @Published var actionMessage: String?
+    /// The message is about a stop started from a port row: Ports shows it, Containers does not.
+    @Published private(set) var actionMessageFromPorts = false
+    /// The app that runs the engine the app is connected to (Docker Desktop, OrbStack,
+    /// Rancher Desktop), opened by a click on a container. Nil for Colima and others.
+    @Published private(set) var dockerApp: DockerApp?
 
     /// Receives the alerts of each poll, with Docker's reason for each container that answered.
     var onAlerts: (([ContainerAlert], [String: ContainerExit]) -> Void)?
@@ -199,6 +219,9 @@ final class ContainersStore: ObservableObject {
         case .success(let (client, list)):
             self.client = client
             setConnection(.connected(socketPath: outcome.candidate.path))
+            let resolved = URL(fileURLWithPath: outcome.candidate.path).resolvingSymlinksInPath().path
+            let app = DockerApp.behind(source: outcome.candidate.source, path: outcome.candidate.path, resolvedPath: resolved)
+            if app != dockerApp { dockerApp = app }
             let alerts = apply(list)
             if !alerts.isEmpty {
                 // Ask Docker why, for at most a second, so the toast can say it.
@@ -240,6 +263,34 @@ final class ContainersStore: ObservableObject {
         perform("start", on: container) { client, id in try await client.start(id: id) }
     }
 
+    /// Everything the container's details show, asked when they open and while they
+    /// stay open. Nil when Docker does not answer.
+    func info(for container: DockerContainer) async -> ContainerInfo? {
+        guard let client else { return nil }
+        let id = container.id
+        async let details = try? client.inspect(id: id)
+        async let sample = container.state == .running ? try? client.stats(id: id) : nil
+        guard let found = await details else { return nil }
+        let stats = await sample
+        return ContainerInfo(
+            details: found,
+            network: stats.flatMap(ContainerStats.networkBytes),
+            disk: stats.flatMap(ContainerStats.blockBytes),
+            processes: stats.flatMap(ContainerStats.processCount)
+        )
+    }
+
+    /// Opens Docker Desktop, OrbStack or Rancher Desktop, whichever runs the engine.
+    func openDockerApp() {
+        guard let app = dockerApp else { return }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleIdentifier) else {
+            actionMessageFromPorts = false
+            actionMessage = "\(app.name) is not installed in Applications."
+            return
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
     /// What Docker says it uses on disk (images, containers, volumes, build cache), for
     /// the Disk section. Nil without a running engine or when it does not answer.
     func diskUsage() async -> Int64? {
@@ -249,12 +300,12 @@ final class ContainersStore: ObservableObject {
 
     /// Stops the container with this id (used by the Ports tab and the port toast).
     /// `done` gets nil once it stopped, or what went wrong.
-    func stopContainer(id: String, done: ((String?) -> Void)? = nil) {
+    func stopContainer(id: String, fromPorts: Bool = false, done: ((String?) -> Void)? = nil) {
         guard let container = containers.first(where: { $0.id == id }) else {
             done?("Docker no longer lists it.")
             return
         }
-        perform("stop", on: container, done: done) { client, id in try await client.stop(id: id) }
+        perform("stop", on: container, fromPorts: fromPorts, done: done) { client, id in try await client.stop(id: id) }
     }
 
     // MARK: - Private
@@ -357,6 +408,7 @@ final class ContainersStore: ObservableObject {
     private func perform(
         _ verb: String,
         on container: DockerContainer,
+        fromPorts: Bool = false,
         done: ((String?) -> Void)? = nil,
         _ action: @escaping @Sendable (DockerClient, String) async throws -> Void
     ) {
@@ -386,7 +438,10 @@ final class ContainersStore: ObservableObject {
             self.suppress(id)
             self.busyIDs.remove(id)
             // A toast shows its own result; the panel banner is for the panel's buttons.
-            if done == nil { self.actionMessage = failure }
+            if done == nil {
+                self.actionMessageFromPorts = fromPorts
+                self.actionMessage = failure
+            }
             await self.poll()
             done?(reason)
         }
