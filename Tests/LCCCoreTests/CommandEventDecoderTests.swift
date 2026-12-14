@@ -100,6 +100,11 @@ final class CommandEventDecoderTests: XCTestCase {
         XCTAssertEqual(CommandEventDecoder.decode(line: prodLine)?.prodContext, "prod-eks")
         XCTAssertNil(CommandEventDecoder.decode(line: prodLine.replacingOccurrences(of: "prod-eks", with: ""))?.prodContext)
         XCTAssertNil(CommandEventDecoder.decode(line: line)?.prodContext)
+        XCTAssertEqual(CommandEventDecoder.decode(line: line)?.clusterChange, false)
+        let clusterLine = #"{"type":"command_finished","command":"k delete pod x","exit_code":0,"duration":12,"cluster_change":true}"#
+        XCTAssertEqual(CommandEventDecoder.decode(line: clusterLine)?.clusterChange, true)
+        let change = CommandEvent(command: "k delete pod x", exitCode: 0, durationSeconds: 12, clusterChange: true)
+        XCTAssertEqual(CommandEventDecoder.decode(data: try JSONEncoder().encode(change))?.clusterChange, true)
         let prod = CommandEvent(command: "kubectl delete pod x", exitCode: 0, durationSeconds: 0.2, quick: true, prodContext: "prod-eks")
         XCTAssertEqual(CommandEventDecoder.decode(data: try JSONEncoder().encode(prod))?.prodContext, "prod-eks")
 

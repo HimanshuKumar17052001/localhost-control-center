@@ -17,10 +17,10 @@
 #   LCC_PROD_FILE    the app's list of production contexts (written while the check
 #                    is turned on in the app)
 #
-# Production check, off until turned on in the app: Enter on a kubectl or helm
-# command that changes a cluster (apply, delete, patch, scale, drain, rollout
-# restart; helm upgrade, uninstall) whose context is marked production asks
-# "Run it? [y/N]" first. y runs it, Enter or n does not, any other key leaves it on
+# Production check, off until turned on in the app: Enter on a line with a kubectl,
+# oc or helm command that may change a cluster (any subcommand except reads such as
+# get, describe, logs, rollout status; helm list, status, template), aliases
+# included, whose context is marked production asks "Run it? [y/N]" first. y runs it, Enter or n does not, any other key leaves it on
 # the line. It reads two small files with zsh builtins and lets the command run on
 # any problem, or when the check takes over 50 ms.
 #
@@ -37,6 +37,7 @@
 
 zmodload zsh/datetime 2>/dev/null || return 0
 zmodload zsh/net/socket 2>/dev/null || return 0
+zmodload zsh/parameter 2>/dev/null
 
 : ${LCC_MIN_SECONDS:=10}
 : ${LCC_MIN_FAIL_SECONDS:=2}
@@ -67,8 +68,9 @@ _lcc_json_escape() {
 }
 
 # Builds the event line. Args: command, exit code, duration, 1 for a quick failure
-# sent only because it may be a port clash, and the production context the user
-# confirmed the command for. Result in $REPLY.
+# sent only because it may be a port clash, the production context the user
+# confirmed the command for, and 1 when the command may change a cluster. Result
+# in $REPLY.
 _lcc_event_json() {
   emulate -L zsh
   local cmd cwd term=null extra=""
@@ -78,62 +80,147 @@ _lcc_event_json() {
     _lcc_json_escape "$TERM_PROGRAM"; term="\"$REPLY\""
   fi
   (( ${4:-0} )) && extra=",\"quick\":true"
+  (( ${6:-0} )) && extra+=",\"cluster_change\":true"
   if [[ -n ${5:-} ]]; then
     _lcc_json_escape "$5"; extra+=",\"prod_context\":\"$REPLY\""
   fi
   REPLY="{\"type\":\"command_finished\",\"command\":\"$cmd\",\"exit_code\":$2,\"duration\":$3,\"cwd\":\"$cwd\",\"term_program\":$term,\"shell_pid\":$$,\"finished_at\":$EPOCHREALTIME$extra}"
 }
 
-# True when the line runs kubectl or helm with a verb that changes the cluster.
-_lcc_prod_changes() {
+# True when $1 (kube, oc or helm) with subcommand words $2 and $3 only reads a
+# cluster or changes local files (kubeconfig, chart repositories). Every other
+# subcommand, plugins included, may change a cluster. Keep in step with
+# ShellCommand.clusterReads in the app.
+_lcc_read_only() {
   emulate -L zsh
-  setopt extendedglob
-  local -a words positional
-  words=(${(z)1})
-  local i=1 w prog
-  while (( i <= ${#words} )) && [[ ${words[i]} == [[:alpha:]_][[:alnum:]_]#=* ]]; do (( i++ )); done
-  prog=${${(Q)words[i]:-}:t}
-  [[ $prog == kubectl || $prog == helm ]] || return 1
-  local -a takes_value=(-n --namespace --context --kube-context --kubeconfig --cluster --user -l --selector -o --output -c --container -s --server --token --as)
-  for (( i++; i <= ${#words}; i++ )); do
-    w=${(Q)words[i]}
-    if [[ $w == -* ]]; then
-      [[ $w != *=* ]] && (( ${takes_value[(Ie)$w]} )) && (( i++ ))
-      continue
-    fi
-    positional+=$w
-    (( ${#positional} >= 2 )) && break
-  done
-  if [[ $prog == kubectl ]]; then
-    [[ ${positional[1]-} == (apply|delete|patch|scale|drain) ]] && return 0
-    [[ ${positional[1]-} == rollout && ${positional[2]-} == restart ]] && return 0
-  else
-    [[ ${positional[1]-} == (upgrade|uninstall) ]] && return 0
+  local tool=$1 verb=${2-} sub=${3-}
+  local -a reads
+  [[ -z $verb ]] && return 0
+  if [[ $tool == helm ]]; then
+    reads=(list ls status history hist get show inspect search template lint version env
+      repo dependency dep package pull fetch create plugin completion verify registry diff help)
+    (( ${reads[(Ie)$verb]} ))
+    return
   fi
+  reads=(get describe logs top explain api-resources api-versions version cluster-info diff
+    wait events port-forward proxy config completion kustomize options plugin help)
+  [[ $tool == oc ]] && reads+=(login logout project projects whoami status)
+  (( ${reads[(Ie)$verb]} )) && return 0
+  [[ $verb == rollout && $sub == (|status|history) ]] && return 0
+  [[ $verb == auth && $sub == (|can-i|whoami) ]] && return 0
   return 1
 }
 
-# The kubectl context the line will use: --context (helm: --kube-context) on the line,
-# else current-context from --kubeconfig, or the first configured file that sets it. Result in
+# True when the line may change a Kubernetes cluster: some command in it, in any
+# part of a list or pipeline, runs kubectl, kubecolor, oc or helm with a subcommand
+# that is not read-only. Aliases are expanded; shell keywords, VAR=value and
+# wrappers such as sudo, env, xargs, watch and microk8s are skipped. Those commands
+# go to $reply, one per element, so their contexts can be checked.
+_lcc_prod_changes() {
+  emulate -L zsh
+  setopt extendedglob
+  local -a words seg positional expanded
+  local -a keywords=('!' '{' '}' '(' ')' if then else elif fi do done while until esac coproc nocorrect)
+  local -A wrappers=(sudo '-u -g -C -h -p -U -r -t' env '-u -C -S -P' time '' nohup '' exec '-a'
+    command '' builtin '' noglob '' nice '-n' caffeinate '-t -w' xargs '-E -I -J -L -n -P -R -S -s'
+    watch '-n' microk8s '' k3s '' minikube '')
+  local -a takes_value=(-n --namespace --context --kube-context --kubeconfig --cluster --user
+    -l --selector -o --output -c --container -s --server --token --as --as-group --as-uid
+    --request-timeout --certificate-authority --client-certificate --client-key --cache-dir
+    --tls-server-name -v --v --kube-apiserver --kube-token --kube-as-user --kube-as-group
+    --kube-ca-file --kube-tls-server-name --registry-config --repository-config --repository-cache)
+  words=(${(z)1})
+  reply=()
+  local i=1 n=${#words} w name tool="" wrapper="" skip=0 expansions=0
+  while (( i <= n + 1 )); do
+    w=${words[i]-}
+    if (( i > n )) || [[ $w == (';'|'&&'|'||'|'|'|'|&'|'&'|'&|'|'&!'|';;'|';&'|';|') ]]; then
+      if [[ $tool == (kube|oc|helm) ]] && ! _lcc_read_only $tool "${positional[@]}"; then
+        reply+=("${(j: :)seg}")
+      fi
+      seg=() positional=() expanded=() tool="" wrapper="" skip=0
+      (( i++ ))
+      continue
+    fi
+    if [[ -z $tool ]]; then
+      # Before the program: assignments, keywords, wrappers and their options.
+      if (( skip )); then
+        skip=0
+      elif [[ -n $wrapper && $w == -?* ]]; then
+        (( ${${=wrappers[$wrapper]}[(Ie)$w]} )) && skip=1
+      elif (( expansions < 16 && ${+aliases[$w]} && ! ${expanded[(Ie)$w]} )); then
+        # Expand the alias in place and read the same position again.
+        expanded+=$w
+        (( expansions++ ))
+        words[i,i]=(${(z)aliases[$w]})
+        n=${#words}
+        continue
+      else
+        wrapper=""
+        name=${(Q)w}
+        while [[ $name == [\(\{]* ]]; do name=${name[2,-1]}; done
+        name=${name:t}
+        if [[ -z $name || $w == [[:alpha:]_][[:alnum:]_]#=* ]] || (( ${keywords[(Ie)$name]} )); then
+          :
+        elif (( ${+wrappers[$name]} )); then
+          wrapper=$name
+        else
+          case $name in
+            kubectl|kubectl.*|kubecolor) tool=kube ;;
+            oc) tool=oc ;;
+            helm|helm3) tool=helm ;;
+            *) tool=other ;;
+          esac
+        fi
+      fi
+      seg+=$w
+      (( i++ ))
+      continue
+    fi
+    seg+=$w
+    if [[ $tool != other ]] && (( ${#positional} < 2 )); then
+      if (( skip )); then
+        skip=0
+      elif [[ $w == -* ]]; then
+        [[ $w != *=* ]] && (( ${takes_value[(Ie)${(Q)w}]} )) && skip=1
+      else
+        positional+=${(Q)w}
+      fi
+    fi
+    (( i++ ))
+  done
+  (( ${#reply} ))
+}
+
+# A path as written on the command line, after quote removal, without evaluating
+# it: a leading ~/, $HOME/ or ${HOME}/ becomes the home folder. Result in $REPLY.
+_lcc_home_path() {
+  case $1 in
+    '~/'*) REPLY=$HOME/${1#\~/} ;;
+    '$HOME/'*|'${HOME}/'*) REPLY=$HOME/${1#*/} ;;
+    *) REPLY=$1 ;;
+  esac
+}
+
+# The kubectl context the command will use: --context (helm: --kube-context) on the
+# line, else current-context from the --kubeconfig file, else from the first file
+# of a KUBECONFIG=... prefix, $KUBECONFIG or ~/.kube/config that sets one. Result in
 # $REPLY; returns 1 when it is not known.
 _lcc_kube_context() {
   emulate -L zsh
   setopt extendedglob
   local -a words files
   words=(${(z)1})
-  local i w file content context raw_file kube_file
+  local i w file content context raw_file env_files
   for (( i = 1; i <= ${#words}; i++ )); do
     case ${words[i]} in '--'|'&&'|'||'|';'|'|'|'&') break ;; esac
     w=${(Q)words[i]}
     case $w in
       --context=*|--kube-context=*) context=${w#*=} ;;
       --context|--kube-context) (( i++ )); context=${(Q)words[i]-} ;;
-      --kubeconfig=*) raw_file=${words[i]#*=} ;;
-      --kubeconfig)
-        (( i++ ))
-        raw_file=${words[i]-}
-        [[ $raw_file == '~/'* ]] && raw_file=${(q)HOME}/${raw_file#\~/}
-        ;;
+      --kubeconfig=*) raw_file=${w#*=} ;;
+      --kubeconfig) (( i++ )); raw_file=${(Q)words[i]-} ;;
+      KUBECONFIG=*) env_files=${w#*=} ;;
     esac
   done
   if [[ -n $context ]]; then
@@ -141,12 +228,13 @@ _lcc_kube_context() {
     return 0
   fi
   if [[ -n $raw_file ]]; then
-    # Resolve common home-relative paths without evaluating the command line.
-    kube_file=${(Q)raw_file}
-    case $raw_file in
-      '$HOME/'*|'"$HOME/'*|'${HOME}/'*|'"${HOME}/'*) kube_file=$HOME/${kube_file#*/} ;;
-    esac
-    files=("$kube_file")
+    _lcc_home_path "$raw_file"
+    files=("$REPLY")
+  elif [[ -n $env_files ]]; then
+    for file in ${(s.:.)env_files}; do
+      _lcc_home_path "$file"
+      files+=("$REPLY")
+    done
   else
     files=(${(s.:.)${KUBECONFIG:-$HOME/.kube/config}})
   fi
@@ -172,33 +260,50 @@ _lcc_prod_marked() {
   (( ${lines[2,-1][(Ie)$1]} ))
 }
 
+# The production context that a command of line $1 may change, in $REPLY. Each
+# command that may change a cluster is checked against its own context. Returns 1
+# when none targets production, or when finding out takes over 50 ms (a huge
+# kubeconfig): the line then runs as typed.
+_lcc_prod_target() {
+  emulate -L zsh
+  local start=$EPOCHREALTIME change
+  local -a changes reply
+  _lcc_prod_changes "$1" || return 1
+  changes=("${reply[@]}")
+  for change in "${changes[@]}"; do
+    (( EPOCHREALTIME - start < 0.05 )) || return 1
+    if _lcc_kube_context "$change" && _lcc_prod_marked "$REPLY"; then
+      (( EPOCHREALTIME - start < 0.05 ))
+      return
+    fi
+  done
+  return 1
+}
+
 # Enter: asks before a production change, then runs the line as usual.
 _lcc_prod_accept_line() {
   emulate -L zsh
-  local start=$EPOCHREALTIME context key
+  local context key
   typeset -g _lcc_prod_confirmed=""
-  if [[ ${LCC_PROD_CHECK:-} != off ]] && _lcc_prod_changes "$BUFFER" && _lcc_kube_context "$BUFFER"; then
+  if [[ ${LCC_PROD_CHECK:-} != off ]] && _lcc_prod_target "$BUFFER"; then
     context=$REPLY
-    # Too slow (a huge kubeconfig) or not production: run it as typed.
-    if (( EPOCHREALTIME - start < 0.05 )) && _lcc_prod_marked "$context" && (( EPOCHREALTIME - start < 0.05 )); then
-      zle -I
-      print -r -- "LCC: this changes production (context: $context)."
-      print -rn -- "Run it? [y/N] "
-      read -k 1 key
-      print
-      case $key in
-        [yY])
-          typeset -g _lcc_prod_confirmed=$context ;;
-        $'\n'|$'\r'|[nN])
-          print -r -- "Not run."
-          BUFFER=""
-          zle .accept-line
-          return 0 ;;
-        *)
-          zle reset-prompt
-          return 0 ;;
-      esac
-    fi
+    zle -I
+    print -r -- "LCC: this changes production (context: $context)."
+    print -rn -- "Run it? [y/N] "
+    read -k 1 key
+    print
+    case $key in
+      [yY])
+        typeset -g _lcc_prod_confirmed=$context ;;
+      $'\n'|$'\r'|[nN])
+        print -r -- "Not run."
+        BUFFER=""
+        zle .accept-line
+        return 0 ;;
+      *)
+        zle reset-prompt
+        return 0 ;;
+    esac
   fi
   zle _lcc_prod_next_accept_line
 }
@@ -321,8 +426,12 @@ _lcc_precmd() {
     quick=1
   fi
   _lcc_is_ignored "$cmd" && return $ec
+  # Tells the app to offer Copy, not Re-run. Only this shell knows its aliases.
+  local cluster=0
+  local -a reply
+  _lcc_prod_changes "$cmd" && cluster=1
 
-  _lcc_event_json "$cmd" "$ec" "$duration" "$quick" "$prod"
+  _lcc_event_json "$cmd" "$ec" "$duration" "$quick" "$prod" "$cluster"
   _lcc_send "$REPLY" "$sock"
 
   return $ec

@@ -4,6 +4,7 @@ import Foundation
 /// JSON shape (one line, sent by shell/lcc.zsh):
 /// `{"type":"command_finished","command":"npm test","exit_code":0,"duration":134.2,
 ///   "cwd":"/Users/me/app","term_program":"iTerm.app","shell_pid":4242,"finished_at":1733900000.5}`
+/// Optional: `"quick":true`, `"prod_context":"prod-eks"`, `"cluster_change":true`.
 public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     public static let finishedType = "command_finished"
 
@@ -25,6 +26,9 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     /// The production kubectl context the user said y to in the terminal (the hook's
     /// production check), nil for every other command.
     public var prodContext: String?
+    /// The hook found that the command may change a Kubernetes cluster, aliases
+    /// expanded. The app then offers Copy instead of Re-run.
+    public var clusterChange: Bool
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -37,6 +41,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         case finishedAt = "finished_at"
         case quick
         case prodContext = "prod_context"
+        case clusterChange = "cluster_change"
     }
 
     public init(
@@ -49,7 +54,8 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         shellPID: Int? = nil,
         finishedAt: Date = Date(),
         quick: Bool = false,
-        prodContext: String? = nil
+        prodContext: String? = nil,
+        clusterChange: Bool = false
     ) {
         self.id = UUID()
         self.type = type
@@ -62,6 +68,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         self.finishedAt = finishedAt
         self.quick = quick
         self.prodContext = prodContext
+        self.clusterChange = clusterChange
     }
 
     public init(from decoder: Decoder) throws {
@@ -82,6 +89,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         quick = (try? container.decodeIfPresent(Bool.self, forKey: .quick)) ?? false
         let context = (try? container.decodeIfPresent(String.self, forKey: .prodContext)) ?? nil
         prodContext = context.flatMap { $0.isEmpty ? nil : String($0.prefix(512)) }
+        clusterChange = (try? container.decodeIfPresent(Bool.self, forKey: .clusterChange)) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -96,6 +104,7 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
         try container.encode(finishedAt.timeIntervalSince1970, forKey: .finishedAt)
         if quick { try container.encode(true, forKey: .quick) }
         try container.encodeIfPresent(prodContext, forKey: .prodContext)
+        if clusterChange { try container.encode(true, forKey: .clusterChange) }
     }
 
     public var succeeded: Bool { exitCode == 0 }

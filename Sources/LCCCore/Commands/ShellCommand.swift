@@ -41,27 +41,86 @@ public enum ShellCommand {
         main(command)?.program
     }
 
-    /// Inspect each command in a list or pipeline. Re-run opens a new shell,
-    /// whose current Kubernetes context may differ from the original shell's.
+    /// True when some command in the line, in any part of a list or pipeline, runs
+    /// kubectl, kubecolor, oc or helm with a subcommand that is not read-only. Re-run
+    /// opens a new shell, whose current context may differ from the original shell's,
+    /// and skips the terminal's production check, so such a line is copied instead.
+    /// Unknown subcommands and plugins count as changes. Aliases are not visible here:
+    /// the hook expands them and sends `cluster_change`. Mirrors `_lcc_prod_changes`
+    /// in shell/lcc.zsh.
     public static func containsClusterChange(_ command: String) -> Bool {
-        simpleCommands(command, includePipelineStages: true).contains { simple in
-            guard simple.program == "kubectl" || simple.program == "helm" else { return false }
-            var arguments = simple.arguments.makeIterator()
-            func nextPositional() -> String? {
-                while let word = arguments.next() {
-                    if !word.hasPrefix("-") { return word }
-                    if clusterOptionsWithValue.contains(word) { _ = arguments.next() }
+        simpleCommands(command, includePipelineStages: true).contains { changesCluster($0.words) }
+    }
+
+    /// kubectl subcommands that only read a cluster or change local files (kubeconfig).
+    static let kubeReads: Set<String> = [
+        "get", "describe", "logs", "top", "explain", "api-resources", "api-versions", "version",
+        "cluster-info", "diff", "wait", "events", "port-forward", "proxy", "config", "completion",
+        "kustomize", "options", "plugin", "help"
+    ]
+    /// oc adds these to kubectl's.
+    static let ocReads: Set<String> = ["login", "logout", "project", "projects", "whoami", "status"]
+    /// kubectl subcommands that read only with these second words (or none).
+    static let kubeReadPairs: [String: Set<String>] = ["rollout": ["status", "history"], "auth": ["can-i", "whoami"]]
+    /// helm subcommands that only read a cluster or work on local charts and repositories.
+    static let helmReads: Set<String> = [
+        "list", "ls", "status", "history", "hist", "get", "show", "inspect", "search", "template",
+        "lint", "version", "env", "repo", "dependency", "dep", "package", "pull", "fetch", "create",
+        "plugin", "completion", "verify", "registry", "diff", "help"
+    ]
+    /// Shell keywords that may come before a command.
+    static let keywords: Set<String> = [
+        "!", "{", "}", "(", ")", "if", "then", "else", "elif", "fi", "do", "done", "while", "until",
+        "esac", "coproc", "nocorrect"
+    ]
+    /// Wrappers that run a Kubernetes tool, besides `wrappers`, with flags that take an argument.
+    static let clusterWrappers: [String: Set<String>] = [
+        "xargs": ["-E", "-I", "-J", "-L", "-n", "-P", "-R", "-S", "-s"],
+        "watch": ["-n"],
+        "microk8s": [],
+        "k3s": [],
+        "minikube": []
+    ]
+
+    static func changesCluster(_ words: [String]) -> Bool {
+        var rest = words[...]
+        var tool: String?
+        while let first = rest.first {
+            let word = String(first.drop { $0 == "(" || $0 == "{" })
+            let name = (word as NSString).lastPathComponent
+            rest = rest.dropFirst()
+            if word.isEmpty || keywords.contains(word) || assignment(word) != nil { continue }
+            if let flags = wrappers[name] ?? clusterWrappers[name] {
+                while let flag = rest.first, flag.hasPrefix("-"), flag != "-" {
+                    rest = rest.dropFirst()
+                    if flags.contains(flag), !rest.isEmpty { rest = rest.dropFirst() }
                 }
-                return nil
+                continue
             }
-            let verb = nextPositional()
-            if simple.program == "helm" { return verb == "upgrade" || verb == "uninstall" }
-            switch verb {
-            case "apply", "delete", "patch", "scale", "drain": return true
-            case "rollout": return nextPositional() == "restart"
-            default: return false
-            }
+            tool = name
+            break
         }
+        guard let tool else { return false }
+        let isKube = tool == "kubectl" || tool.hasPrefix("kubectl.") || tool == "kubecolor" || tool == "oc"
+        let isHelm = tool == "helm" || tool == "helm3"
+        guard isKube || isHelm else { return false }
+
+        var arguments = rest.makeIterator()
+        func nextPositional() -> String? {
+            while let word = arguments.next() {
+                if !word.hasPrefix("-") { return word }
+                if clusterOptionsWithValue.contains(word) { _ = arguments.next() }
+            }
+            return nil
+        }
+        guard let verb = nextPositional() else { return false }
+        if isHelm { return !helmReads.contains(verb) }
+        if kubeReads.contains(verb) || (tool == "oc" && ocReads.contains(verb)) { return false }
+        if let reads = kubeReadPairs[verb] {
+            guard let second = nextPositional() else { return false }
+            return !reads.contains(second)
+        }
+        return true
     }
 
     private static let clusterOptionsWithValue: Set<String> = [

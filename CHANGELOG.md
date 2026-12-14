@@ -4,6 +4,11 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The production check asks before every `kubectl`, `oc` and `helm` command except reads, instead of a fixed list of verbs. It now also catches `create`, `replace`, `edit`, `set`, `cordon`, `taint`, `exec`, `rollout undo`, plugins, and `helm install`, `rollback`, `delete` and `test`. It checks each command of the line (after `&&`, `;`, `|`, behind aliases, `sudo`, `env`, `xargs` and `watch`, inside `if` and `while`) against that command's own context, including a `KUBECONFIG=…` prefix.
+- Command history uses the same rule to offer Copy instead of Re-run. The hook marks commands it found through an alias, which the app cannot see.
+
 ### Fixed
 
 - Command history offers Copy instead of Re-run for `kubectl` and `helm` commands that change a cluster, anywhere in a list or pipeline, so you can check the active context in your terminal first.
