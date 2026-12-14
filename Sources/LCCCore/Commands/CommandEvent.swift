@@ -29,6 +29,9 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     /// The hook found that the command may change a Kubernetes cluster, aliases
     /// expanded. The app then offers Copy instead of Re-run.
     public var clusterChange: Bool
+    /// Set by the app, never sent by the hook: the command ended because the app stopped
+    /// one of its processes (Stop or Kill). Listed as stopped, without a failure toast.
+    public var stoppedByApp = false
 
     enum CodingKeys: String, CodingKey {
         case type
@@ -108,6 +111,9 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     }
 
     public var succeeded: Bool { exitCode == 0 }
+
+    /// Stopped on purpose, with Ctrl-C or from the app: listed in gray, no toast or sound.
+    public var endedOnPurpose: Bool { wasInterrupted || stoppedByApp }
 
     /// Exit 130 (128 + SIGINT): stopped with Ctrl-C, usually on purpose (dev servers,
     /// watchers, port-forwards). Listed as interrupted rather than failed.

@@ -166,7 +166,7 @@ What gets reported:
 
 - The full command line is sent to the app and shown in the notch and the Commands tab, and it stays on screen during screen sharing. Start a command with a space to keep it private: commands typed with a leading space are never reported. This is the same convention as zsh's `setopt histignorespace`, which keeps them out of history.
 - Jobs suspended with Ctrl-Z (exit 146) are not reported. Resuming one with `fg` reports `fg` when it finishes.
-- Commands stopped with Ctrl-C (exit 130) are listed as interrupted but raise no toast or sound.
+- Commands stopped with Ctrl-C (exit 130) are listed as interrupted but raise no toast or sound. So are commands whose server you stopped with Stop or Kill in the panel or a toast (`you stopped it`, usually exit 143): the app notes the stopped process and the shell above it, and a report from that shell within 15 seconds is put down to the stop. A failure in another shell, such as the command that found the port taken, is still a failure.
 
 ### Production check
 

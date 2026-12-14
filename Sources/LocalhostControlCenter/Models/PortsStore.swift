@@ -77,6 +77,9 @@ final class PortsStore: ObservableObject {
     private var isScanning = false
     private var cwds: [Int32: String] = [:]
     private var recentInterrupts: [(command: String, at: Date)] = []
+    /// Processes this app stopped in the last minute, with their parents, so the shell
+    /// that reports their command ending can be told the app stopped it.
+    private var recentStops: [StopRecord] = []
     private var workspaceObservers: [NSObjectProtocol] = []
     private var lastSave = Date()
 
@@ -173,6 +176,13 @@ final class PortsStore: ObservableObject {
 
     /// The hook reported a command stopped with Ctrl-C. If it was a tunnel, its
     /// disappearance is on purpose and raises nothing.
+    /// True when `event` reports a command that ended because this app stopped one of
+    /// its processes.
+    func stopExplains(_ event: CommandEvent, now: Date = Date()) -> Bool {
+        recentStops.removeAll { now.timeIntervalSince($0.at) > 60 }
+        return StopAttribution.explains(event, stops: recentStops)
+    }
+
     func noteInterrupted(command: String) {
         let key = PortsStore.normalize(command)
         recentInterrupts.append((key, Date()))
@@ -297,11 +307,16 @@ final class PortsStore: ObservableObject {
         guard !force || stubbornTargets.contains(target) else {
             return .failed("Force Kill is no longer available for this listener.")
         }
+        // Read before the signal: once the process exits, its parents cannot be read.
+        let lineage = StopRecord.lineage(of: target.pid, info: ProcessInfoReader.bsdInfo(of:))
         switch ProcessControl.terminate(target, listeners: before, containers: containers.containers, force: force) {
         case .failure(let error):
             stubbornTargets.remove(target)
             return .failed(error.localizedDescription)
         case .success:
+            // Recorded in the same main-actor turn as the signal, before the shell can
+            // report the command ending.
+            recentStops.append(StopRecord(pid: target.pid, lineage: lineage, at: Date()))
             if let tunnelCommand { noteInterrupted(command: tunnelCommand) }
         }
 

@@ -66,6 +66,53 @@ final class ListenerStopTests: XCTestCase {
         }
     }
 
+    /// End to end: a server started from a real shell is stopped here. That shell's
+    /// report of its command ending (exit 143) is put down to the stop; a failure in
+    /// another shell is not.
+    @MainActor
+    func testTheShellOfAServerStoppedHereIsToldApartFromOtherShells() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = PortsStore(containers: ContainersStore(), bookPath: directory.appendingPathComponent("ports.json").path)
+        let input = Pipe()
+        let output = Pipe()
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        // The print after python keeps zsh as the server's parent, as in a terminal tab.
+        shell.arguments = ["-f", "-c", #"/usr/bin/python3 -I -S -c "$1"; print -r -- "status:$?""#, "zsh", """
+            import signal, socket, sys
+            signal.alarm(30)
+            with socket.socket() as listener:
+                listener.bind(("127.0.0.1", 0))
+                listener.listen()
+                print(listener.getsockname()[1], flush=True)
+                sys.stdin.read(1)
+            """]
+        shell.standardInput = input
+        shell.standardOutput = output
+        try shell.run()
+        defer {
+            try? input.fileHandleForWriting.close()
+            shell.waitUntilExit()
+        }
+        let line = String(decoding: output.fileHandleForReading.availableData, as: UTF8.self)
+        let port = try XCTUnwrap(UInt16(line.trimmingCharacters(in: .whitespacesAndNewlines)))
+        await store.refresh()
+        let row = try XCTUnwrap(store.ports.first { $0.port == port })
+        XCTAssertNotEqual(row.pid, shell.processIdentifier, "the server runs under the shell")
+
+        let stopped = await store.stopHolder(try XCTUnwrap(row.stopTarget))
+        XCTAssertEqual(stopped, .stopped(stillHeldBy: nil))
+        let rest = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        XCTAssertTrue(rest.contains("status:143"), rest)
+
+        let shellPID = Int(shell.processIdentifier)
+        XCTAssertTrue(store.stopExplains(CommandEvent(command: "python3 server", exitCode: 143, durationSeconds: 3, shellPID: shellPID)))
+        XCTAssertFalse(store.stopExplains(CommandEvent(command: "python3 server", exitCode: 1, durationSeconds: 0.2, shellPID: 999_999)))
+        XCTAssertFalse(store.stopExplains(CommandEvent(command: "python3 server", exitCode: 143, durationSeconds: 3, shellPID: shellPID,
+                                                       finishedAt: Date().addingTimeInterval(30))))
+    }
+
     /// A child owned by this test binds a kernel-assigned loopback port. Closing
     /// stdin releases it even when the test fails and the child ignores SIGTERM.
     @MainActor

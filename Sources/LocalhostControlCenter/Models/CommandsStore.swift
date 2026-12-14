@@ -55,6 +55,8 @@ final class CommandsStore: ObservableObject {
 
     /// Called for every received event (the app forwards it to AlertCenter).
     var onEvent: ((CommandEvent) -> Void)?
+    /// True when the app itself stopped the command's process (Stop or Kill).
+    var attributesStop: ((CommandEvent) -> Bool)?
 
     let socketPath: String
     private var server: EventSocketServer?
@@ -124,6 +126,8 @@ final class CommandsStore: ObservableObject {
 
     func receive(_ event: CommandEvent) {
         noteHookReported()
+        var event = event
+        if !event.succeeded, !event.wasInterrupted, attributesStop?(event) == true { event.stoppedByApp = true }
         // A quick production change the user confirmed is listed (its row is the
         // record of it); a quick failure is listed only once it is a port clash.
         if !event.quick || event.prodContext != nil { record(event) }
