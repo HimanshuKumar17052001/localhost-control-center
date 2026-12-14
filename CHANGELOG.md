@@ -23,6 +23,12 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
   The details refresh every 5 seconds while open.
 - A click on a container row opens the app that runs Docker: Docker Desktop, OrbStack or Rancher Desktop.
 - **Bookmarks**, a section below Commands for commands you run often, such as a port-forward or a dev server. **Bookmark** on a command row (a button on hover, and an action in the row's menu) opens a form with the command and its folder filled in; **Add** in the section header types one in. Each bookmark can be copied or run in a new terminal window in its folder, with the same launcher and rules as Re-run: a command that may change a cluster is Copy only, and a missing folder stops it with a message. Bookmarks can be edited, moved up or down, and deleted, and imported or exported as JSON from the section header's menu (import skips ones you already have). They are kept in `bookmarks.json` in the app's Application Support folder, readable by your user only; a file that cannot be read is kept aside as `bookmarks.json.corrupt-<date>`, never overwritten.
+- **Agents** at the top of the panel: Claude Code, Codex, Kiro and Gemini CLI sessions with their state (working, waiting for you, needs approval, paused, finished, failed, interrupted, ended, ended abruptly), and a toast when one needs you.
+- **Permission prompts answered in the notch** for Claude Code, Codex and Kiro: Allow, Deny, Allow for this session (where the agent offers it) and Answer in Terminal.
+  - Nothing is allowed without a click on that card.
+  - Allow and Deny respond only after the card has been shown for a second.
+  - With no click within 60 seconds, the terminal asks as usual.
+- **Connect Agents** in the menu adds the app's hooks to an agent's config, after showing the change and saving a copy. Disconnect removes only the app's entries.
 
 ### Changed
 
@@ -32,6 +38,7 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 ### Fixed
 
 - A failed container action showed its message twice, in Ports and in Containers. It now shows only where the action started.
+- Row actions for VoiceOver and the keyboard menu are now plain accessibility actions. The hidden buttons they used were seen firing on their own when an animation finished.
 
 ## [0.2.2] - 2026-12-14
 

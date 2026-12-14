@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let kube = KubeStore()
     private let aws = AWSStore()
     private let disk = DiskStore()
+    private let agents = AgentsStore()
 
     private var notchController: NotchWindowController?
     private var statusItem: NSStatusItem?
@@ -26,6 +27,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hookInstallError = HookInstaller.install()
         DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }
 
+        agents.onAttention = { [weak self] transition in
+            guard let alert = FlashAlertFactory.agentAlert(for: transition) else { return }
+            self?.alertCenter.post(alert)
+        }
         containers.onAlerts = { [weak self] alerts, exits in
             self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts, exits: exits))
         }
@@ -81,6 +86,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         kube.start()
         aws.start()
         disk.start()
+        agents.start()
 
         let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
             CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk)
@@ -96,7 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, onHeightChange: onHeight,
+                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, onHeightChange: onHeight,
                 onShowMenu: { [unowned self] in self.showMenuFromPanel() }
             )
         }
@@ -235,6 +241,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         kube.stop()
         aws.stop()
         disk.stop()
+        // Waiting agents get no decision, so they ask in their terminals.
+        agents.stop()
     }
 
     // MARK: - Status item
@@ -275,6 +283,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(makeItem("Set Up zsh Hook…", action: #selector(setUpZshHook)))
         }
         menu.addItem(makeItem("Copy zsh Hook Setup", action: #selector(copyHookSetup)))
+        menu.addItem(makeAgentsItem())
         if let hookInstallError {
             menu.addItem(makeInfoItem("Hook not installed: \(hookInstallError)"))
         }
@@ -384,6 +393,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         item.isEnabled = false
         return item
+    }
+
+    /// Connect or disconnect each agent found on this Mac.
+    private func makeAgentsItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Connect Agents", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        for agent in AgentConnector.connectable {
+            switch AgentConnector.state(of: agent) {
+            case .notInstalled:
+                submenu.addItem(makeInfoItem("\(agent.displayName): not found"))
+            case .connected:
+                let entry = makeItem("Disconnect \(agent.displayName)…", action: #selector(disconnectAgent(_:)))
+                entry.representedObject = agent.rawValue
+                entry.state = .on
+                submenu.addItem(entry)
+            case .notConnected:
+                let entry = makeItem("Connect \(agent.displayName)…", action: #selector(connectAgent(_:)))
+                entry.representedObject = agent.rawValue
+                submenu.addItem(entry)
+            case .problem(let reason):
+                submenu.addItem(makeInfoItem("\(agent.displayName): \(reason)"))
+            }
+        }
+        submenu.addItem(.separator())
+        submenu.addItem(makeInfoItem("Prompts wait \(AgentConnector.approvalWait) s in the notch, then the terminal asks"))
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func connectAgent(_ sender: NSMenuItem) {
+        guard let agent = (sender.representedObject as? String).flatMap(AgentKind.init(rawValue:)) else { return }
+        AgentConnectFlow.connect(agent)
+        agents.refreshConnections()
+    }
+
+    @objc private func disconnectAgent(_ sender: NSMenuItem) {
+        guard let agent = (sender.representedObject as? String).flatMap(AgentKind.init(rawValue:)) else { return }
+        AgentConnectFlow.disconnect(agent)
+        agents.refreshConnections()
     }
 
     private func makeLaunchAtLoginItem() -> NSMenuItem {
