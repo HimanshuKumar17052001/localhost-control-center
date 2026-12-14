@@ -30,7 +30,7 @@ struct PortsSection: View {
             Entry(port: port, action: PortContainerMatcher.action(for: port, containers: containers.containers, ownPID: getpid()))
         }
         // Dev servers whose terminal is gone get their own group, one row per server.
-        let leftEntries = entries.filter { !$0.isSystem && $0.action == .kill && ports.leftRunning[$0.port.pid] != nil }
+        let leftEntries = entries.filter { !$0.isSystem && $0.action == .kill && $0.port.stopTarget != nil && ports.leftRunning[$0.port.pid] != nil }
         let leftPIDs = Set(leftEntries.map(\.port.pid))
         let left = leftPIDs.compactMap { pid -> (server: LeftRunningServer, ports: [ListeningPort])? in
             guard let server = ports.leftRunning[pid] else { return nil }
@@ -47,18 +47,27 @@ struct PortsSection: View {
                 if let message = containers.actionMessage {
                     Banner(text: message) { containers.actionMessage = nil }
                 }
-                ForEach(ports.stoppedTunnels) { stopped in
-                    StoppedTunnelRow(stopped: stopped, onRestart: { ports.restart(stopped) }, onDismiss: { ports.dismiss(stopped) })
-                }
-                ForEach(ports.tunnels) { tunnel in
-                    TunnelRow(tunnel: tunnel) { ports.stopTunnel(tunnel) }
-                }
-                if let error = ports.lastError, ports.ports.isEmpty {
-                    CompactNote(symbol: "exclamationmark.triangle", text: "Could not list ports", detail: error, tint: NotchStyle.warning)
+                if let error = ports.lastError {
+                    CompactNote(symbol: "exclamationmark.triangle", text: ports.ports.isEmpty ? "Could not list ports" : "Showing last known ports", detail: error, tint: NotchStyle.warning)
                 } else if !ports.hasLoaded {
                     CompactNote(symbol: "network", text: "Scanning…")
                 } else if entries.isEmpty && ports.tunnels.isEmpty {
                     CompactNote(symbol: "network.slash", text: "Nothing is listening")
+                }
+                ForEach(ports.stoppedTunnels) { stopped in
+                    StoppedTunnelRow(stopped: stopped, onRestart: { ports.restart(stopped) }, onDismiss: { ports.dismiss(stopped) })
+                }
+                ForEach(ports.tunnels) { tunnel in
+                    let listeners = ports.ports.filter { $0.pid == tunnel.pid }
+                    let stubborn = listeners.first(where: ports.needsForce)
+                    let port = stubborn ?? listeners.first { $0.port == tunnel.ports.first }
+                    let canStop = port.map {
+                        $0.stopTarget != nil && PortContainerMatcher.action(for: $0, containers: containers.containers) == .kill
+                    } ?? false
+                    TunnelRow(tunnel: tunnel, canStop: canStop, isStopping: ports.stoppingPIDs.contains(tunnel.pid),
+                              needsForce: stubborn != nil) { force in
+                        if let port { ports.kill(port, force: force, tunnelCommand: tunnel.commandLine) }
+                    }
                 }
                 if !left.isEmpty {
                     Group_(
@@ -69,13 +78,13 @@ struct PortsSection: View {
                         accessibility: "Left running, \(left.count) \(left.count == 1 ? "server" : "servers")"
                     ) {
                         ForEach(left, id: \.server.pid) { item in
-                            let first = item.ports[0]
+                            let stubborn = item.ports.first(where: ports.needsForce)
                             LeftRunningRow(
                                 server: item.server,
                                 ports: item.ports.map(\.port),
-                                isKilling: item.ports.contains { ports.killingIDs.contains($0.id) },
-                                needsForce: ports.stubbornPIDs.contains(item.server.pid),
-                                onStop: { force in ports.kill(first, force: force) },
+                                isKilling: ports.stoppingPIDs.contains(item.server.pid),
+                                needsForce: stubborn != nil,
+                                onStop: { force in ports.kill(stubborn ?? item.ports[0], force: force) },
                                 onKeep: { ports.keep(item.server) }
                             )
                         }
@@ -139,8 +148,8 @@ struct PortsSection: View {
             label: ports.label(for: entry.port.port),
             inGroup: inGroup,
             action: entry.action,
-            isKilling: ports.killingIDs.contains(entry.port.id),
-            needsForce: ports.stubbornPIDs.contains(entry.port.pid),
+            isKilling: ports.stoppingPIDs.contains(entry.port.pid),
+            needsForce: ports.needsForce(entry.port),
             busyContainerIDs: containers.busyIDs,
             onKill: { force in ports.kill(entry.port, force: force) },
             onStopContainer: { id in containers.stopContainer(id: id) },
@@ -396,7 +405,9 @@ private struct PortRow: View {
     private var trailing: some View {
         switch action {
         case .kill:
-            if isKilling {
+            if port.stopTarget == nil || port.commandLine == nil {
+                RowStatusGlyph(symbol: "lock.fill", help: "Could not verify a listener owned by you")
+            } else if isKilling {
                 ProgressView().controlSize(.small).frame(width: 20)
             } else if needsForce {
                 RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(port.pid)", rowHovered: true) { onKill(true) }
@@ -446,7 +457,10 @@ private struct FreedRow: View {
 
 private struct TunnelRow: View {
     let tunnel: Tunnel
-    let onStop: () -> Void
+    let canStop: Bool
+    let isStopping: Bool
+    let needsForce: Bool
+    let onStop: (Bool) -> Void
     @State private var isHovered = false
 
     var body: some View {
@@ -465,7 +479,15 @@ private struct TunnelRow: View {
             }
             .help(Redactor.redact(tunnel.commandLine))
             Spacer(minLength: 4)
-            RowAction(symbol: "xmark", label: "Stop", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(tunnel.pid)", rowHovered: isHovered, action: onStop)
+            if !canStop {
+                RowStatusGlyph(symbol: "lock.fill", help: "Could not verify a tunnel you can stop")
+            } else if isStopping {
+                ProgressView().controlSize(.small)
+            } else if needsForce {
+                RowAction(symbol: "bolt.fill", label: "Force kill", tint: NotchStyle.failure, help: "Send SIGKILL to pid \(tunnel.pid)", rowHovered: true) { onStop(true) }
+            } else {
+                RowAction(symbol: "xmark", label: "Stop", tint: NotchStyle.failure, help: "Send SIGTERM to pid \(tunnel.pid)", rowHovered: isHovered) { onStop(false) }
+            }
         }
         .panelRow(hovered: isHovered)
         .onHover { isHovered = $0 }

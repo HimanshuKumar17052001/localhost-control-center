@@ -48,8 +48,7 @@ public enum PortClashFinder {
         return nil
     }
 
-    /// True when `pid` still listens on `port` and started at `startedAt` (to the
-    /// second), so a Stop can never reach a process that reused the pid.
+    /// Both timestamps come from the kernel and retain its subsecond precision.
     public static func stillHolds(
         pid: Int32,
         port: UInt16,
@@ -58,8 +57,7 @@ public enum PortClashFinder {
         info: (Int32) -> ProcessBSDInfo? = ProcessInfoReader.bsdInfo(of:)
     ) -> Bool {
         guard listeners.contains(where: { $0.pid == pid && $0.port == port }) else { return false }
-        guard let startedAt else { return true }
-        guard let now = info(pid)?.startedAt else { return false }
-        return abs(now.timeIntervalSince(startedAt)) < 1
+        guard let startedAt else { return false }
+        return info(pid)?.startedAt == startedAt
     }
 }

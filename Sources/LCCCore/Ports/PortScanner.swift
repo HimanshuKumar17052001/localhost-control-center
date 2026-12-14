@@ -63,18 +63,23 @@ public struct PortScanner: Sendable {
             throw PortScanError.launchFailed(error.localizedDescription)
         }
 
-        // lsof exits 1 when no file matches the selection. It can also exit 1
-        // with partial output after non-fatal warnings, so parse whatever came back.
-        guard result.status == 0 || result.status == 1 else {
-            throw PortScanError.failed(status: result.status, message: result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
-        }
-
-        var ports = LsofParser.parse(result.stdout)
+        var ports = try Self.listeners(from: result)
         guard !ports.isEmpty else { return [] }
 
         let commandLines = fetchCommandLines(pids: Set(ports.map(\.pid)))
         for index in ports.indices {
             ports[index].commandLine = commandLines[ports[index].pid]
+        }
+        return ports
+    }
+
+    static func listeners(from result: ProcessRunner.Output) throws -> [ListeningPort] {
+        let message = result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ports = LsofParser.parse(result.stdout)
+        // lsof exits 1 for a clean no-match as well as for errors. Keep partial
+        // listeners, but a diagnostic with no rows cannot establish a free port.
+        guard result.status == 0 || (result.status == 1 && (!ports.isEmpty || message.isEmpty)) else {
+            throw PortScanError.failed(status: result.status, message: message)
         }
         return ports
     }

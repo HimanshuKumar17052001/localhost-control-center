@@ -10,6 +10,8 @@ public enum ProcessControlError: Error, Equatable, LocalizedError {
     case alreadyGone
     /// EPERM: the process belongs to another user or is protected by the system.
     case notPermitted
+    case listenerChanged
+    case cannotVerify
     case unexpected(errno: Int32)
 
     public var errorDescription: String? {
@@ -22,6 +24,10 @@ public enum ProcessControlError: Error, Equatable, LocalizedError {
             return "The process has already exited"
         case .notPermitted:
             return "Not permitted to signal this process (owned by another user or protected)"
+        case .listenerChanged:
+            return "The listening process changed. Check the refreshed Ports list."
+        case .cannotVerify:
+            return "Could not verify the listening process. Check the Ports list."
         case .unexpected(let code):
             return "kill failed: \(String(cString: strerror(code)))"
         }
@@ -29,6 +35,52 @@ public enum ProcessControlError: Error, Equatable, LocalizedError {
 }
 
 public enum ProcessControl {
+    /// Check the selected listener against a fresh scan and the current process metadata.
+    public static func refusal(
+        toStop target: ListenerTarget, listeners: [ListeningPort], containers: [DockerContainer],
+        info: (Int32) -> ProcessBSDInfo? = ProcessInfoReader.bsdInfo(of:), ownUID: uid_t = getuid()
+    ) -> ProcessControlError? {
+        if let refusal = refusal(for: target.pid) { return refusal }
+        guard let row = listeners.first(where: { $0.pid == target.pid && $0.port == target.port }) else {
+            return .listenerChanged
+        }
+        guard let process = info(target.pid), let command = row.commandLine, !command.isEmpty else {
+            return .cannotVerify
+        }
+        guard process.uid == ownUID, PortContainerMatcher.action(for: row, containers: containers) == .kill else {
+            return .notPermitted
+        }
+        return PortClashFinder.stillHolds(pid: target.pid, port: target.port, startedAt: target.startedAt,
+                                         listeners: listeners, info: { _ in process }) ? nil : .listenerChanged
+    }
+
+    /// Acquire the kernel token before checking the start time. Sending to that token
+    /// binds the signal to this process generation even if it exits after the check.
+    public static func terminate(
+        _ target: ListenerTarget, listeners: [ListeningPort], containers: [DockerContainer], force: Bool
+    ) -> Result<Void, ProcessControlError> {
+        if let refusal = refusal(for: target.pid) { return .failure(refusal) }
+        guard var token = auditToken(for: target.pid) else { return .failure(.cannotVerify) }
+        if let error = refusal(toStop: target, listeners: listeners, containers: containers) { return .failure(error) }
+        let error = proc_signal_with_audittoken(&token, force ? SIGKILL : SIGTERM)
+        return error == 0 ? .success(()) : .failure(mapErrno(error))
+    }
+
+    private static func auditToken(for pid: Int32) -> audit_token_t? {
+        var task: mach_port_name_t = 0
+        guard task_name_for_pid(mach_task_self_, pid, &task) == KERN_SUCCESS else { return nil }
+        defer { mach_port_deallocate(mach_task_self_, task) }
+        var token = audit_token_t()
+        let words = MemoryLayout<audit_token_t>.size / MemoryLayout<integer_t>.size
+        var count = mach_msg_type_number_t(words)
+        let status = withUnsafeMutablePointer(to: &token) { pointer in
+            pointer.withMemoryRebound(to: integer_t.self, capacity: words) {
+                task_info(task, task_flavor_t(TASK_AUDIT_TOKEN), $0, &count)
+            }
+        }
+        return status == KERN_SUCCESS && count == words ? token : nil
+    }
+
     /// Sends SIGTERM, or SIGKILL when `force` is true.
     @discardableResult
     public static func terminate(pid: Int32, force: Bool = false) -> Result<Void, ProcessControlError> {

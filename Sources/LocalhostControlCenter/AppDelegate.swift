@@ -7,7 +7,7 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let state = NotchState()
     private let alertCenter = AlertCenter()
-    private let ports = PortsStore()
+    private lazy var ports = PortsStore(containers: containers)
     private let containers = ContainersStore()
     private let commands = CommandsStore()
     private let kube = KubeStore()
@@ -160,13 +160,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .stopProcess(let pid, let startedAt, let port, _):
             Task { [weak self] in
                 guard let self else { return }
-                switch await self.ports.stopHolder(pid: pid, startedAt: startedAt, port: port) {
+                guard let startedAt else {
+                    finish(false, ProcessControlError.cannotVerify.localizedDescription)
+                    return
+                }
+                let target = ListenerTarget(pid: pid, port: port, startedAt: startedAt)
+                switch await self.ports.stopHolder(target) {
                 case .stopped(let other):
                     finish(true, other.map { "\($0) also holds port \(port)." })
                 case .stillRunning:
                     finish(false, nil)
-                case .changed:
-                    finish(false, "It no longer holds port \(port).")
                 case .failed(let reason):
                     finish(false, reason)
                 }

@@ -1,5 +1,18 @@
 import Foundation
 
+/// The listener selected by the user. A process that reuses its PID gets a new start time.
+public struct ListenerTarget: Hashable, Sendable {
+    public let pid: Int32
+    public let port: UInt16
+    public let startedAt: Date
+
+    public init(pid: Int32, port: UInt16, startedAt: Date) {
+        self.pid = pid
+        self.port = port
+        self.startedAt = startedAt
+    }
+}
+
 /// A TCP port in the LISTEN state together with the process that owns it.
 /// One value per (pid, port): IPv4 and IPv6 listeners of the same process are merged.
 public struct ListeningPort: Identifiable, Hashable, Sendable {
@@ -11,6 +24,11 @@ public struct ListeningPort: Identifiable, Hashable, Sendable {
     public var addresses: [String]
     /// Full command line from ps, when available.
     public var commandLine: String?
+    /// Captured when the panel scans a listener owned by the current user.
+    public var ownedProcessStart: Date?
+    public var stopTarget: ListenerTarget? {
+        ownedProcessStart.map { ListenerTarget(pid: pid, port: port, startedAt: $0) }
+    }
 
     public var id: String { "\(pid):\(port)" }
 
