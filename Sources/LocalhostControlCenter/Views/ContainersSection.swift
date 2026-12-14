@@ -162,16 +162,16 @@ private struct ContainerRow: View {
         .accessibilityLabel([container.displayName, container.composeLabel, container.status, isMuted ? "alerts muted" : nil]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue(accessibilityDetail)
-        .accessibilityActions {
-            if !isBusy {
-                if canMute { Button("Mute alerts", action: onMute) }
-                if container.canStart {
-                    Button("Start container", action: onStart)
-                } else {
-                    Button("Restart container", action: onRestart)
-                }
-            }
-        }
+        .rowCommands(container.displayName, commands)
+    }
+
+    private var commands: [RowCommand] {
+        guard !isBusy else { return [] }
+        var list: [RowCommand] = []
+        if canMute { list.append(RowCommand(title: "Mute alerts", action: onMute)) }
+        list.append(container.canStart ? RowCommand(title: "Start container", risky: true, action: onStart)
+                                       : RowCommand(title: "Restart container", risky: true, action: onRestart))
+        return list
     }
 
     private var accessibilityDetail: String {

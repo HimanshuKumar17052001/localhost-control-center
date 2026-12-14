@@ -93,6 +93,6 @@ private struct DiskFolderRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(folder.title), \(folder.sizeLabel)")
         .accessibilityValue(isGone ? "Folder is gone" : folder.detail)
-        .accessibilityAction(named: "Reveal in Finder") { if !isGone, folder.revealPath != nil { onReveal() } }
+        .rowCommands(folder.title, !isGone && folder.revealPath != nil ? [RowCommand(title: "Reveal in Finder", action: onReveal)] : [])
     }
 }

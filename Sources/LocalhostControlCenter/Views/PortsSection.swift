@@ -277,16 +277,10 @@ private struct LeftRunningRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(server.projectName), \(server.shortCommand), \(Formatting.formatAge(Date().timeIntervalSince(server.startedAt))), terminal is gone")
         .accessibilityValue(isKilling ? "Stopping" : needsForce ? "Still running after 3 seconds" : ports.map { "port \(String($0))" }.joined(separator: ", "))
-        .accessibilityActions {
-            if !isKilling {
-                if needsForce {
-                    Button("Force kill with SIGKILL") { onStop(true) }
-                } else {
-                    Button("Stop with SIGTERM") { onStop(false) }
-                    Button("Keep, do not list again", action: onKeep)
-                }
-            }
-        }
+        .rowCommands("\(server.projectName), \(server.shortCommand)", isKilling ? [] : needsForce
+            ? [RowCommand(title: "Force kill with SIGKILL", risky: true) { onStop(true) }]
+            : [RowCommand(title: "Stop with SIGTERM", risky: true) { onStop(false) },
+               RowCommand(title: "Keep, do not list again", action: onKeep)])
     }
 }
 
@@ -331,7 +325,7 @@ private struct AirPlayRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("AirPlay Receiver")
         .accessibilityValue(portsText)
-        .accessibilityAction(named: "Open Settings", onOpenSettings)
+        .rowCommands("AirPlay Receiver", [RowCommand(title: "Open Settings", action: onOpenSettings)])
     }
 }
 
@@ -423,26 +417,26 @@ private struct PortRow: View {
         .accessibilityElement(children: isEditing ? .contain : .ignore)
         .accessibilityLabel(accessibilityTitle)
         .accessibilityValue(accessibilityDetail)
-        .accessibilityActions {
-            if !isEditing {
-                switch action {
-                case .kill where port.stopTarget != nil && port.commandLine != nil && !isKilling:
-                    if needsForce {
-                        Button("Force kill with SIGKILL") { onKill(true) }
-                    } else {
-                        Button("Kill with SIGTERM") { onKill(false) }
-                    }
-                case .stopContainer(let id, let name) where !busyContainerIDs.contains(id):
-                    Button("Stop container \(name)") { onStopContainer(id) }
-                default:
-                    EmptyView()
-                }
-                Button(label == nil ? "Name this port" : "Rename this port") {
-                    draft = label ?? ""
-                    isEditing = true
-                }
-            }
+        .rowCommands(accessibilityTitle, commands)
+    }
+
+    private var commands: [RowCommand] {
+        guard !isEditing else { return [] }
+        var list: [RowCommand] = []
+        switch action {
+        case .kill where port.stopTarget != nil && port.commandLine != nil && !isKilling:
+            list.append(needsForce ? RowCommand(title: "Force kill with SIGKILL", risky: true) { onKill(true) }
+                                   : RowCommand(title: "Kill with SIGTERM", risky: true) { onKill(false) })
+        case .stopContainer(let id, let name) where !busyContainerIDs.contains(id):
+            list.append(RowCommand(title: "Stop container \(name)", risky: true) { onStopContainer(id) })
+        default:
+            break
         }
+        list.append(RowCommand(title: label == nil ? "Name this port" : "Rename this port") {
+            draft = label ?? ""
+            isEditing = true
+        })
+        return list
     }
 
     private var accessibilityTitle: String {
@@ -601,15 +595,9 @@ private struct TunnelRow: View {
         .accessibilityLabel("Port \(tunnel.ports.first.map { String($0) } ?? ""), tunnel to \(tunnel.target)")
         .accessibilityValue([TunnelRow.detail(tunnel), !canStop ? "could not verify a tunnel you can stop" : isStopping ? "stopping"
                              : needsForce ? "still running after SIGTERM" : nil].compactMap { $0 }.joined(separator: ", "))
-        .accessibilityActions {
-            if canStop && !isStopping {
-                if needsForce {
-                    Button("Force kill with SIGKILL") { onStop(true) }
-                } else {
-                    Button("Stop with SIGTERM") { onStop(false) }
-                }
-            }
-        }
+        .rowCommands("Tunnel to \(tunnel.target)", !canStop || isStopping ? [] : needsForce
+            ? [RowCommand(title: "Force kill with SIGKILL", risky: true) { onStop(true) }]
+            : [RowCommand(title: "Stop with SIGTERM", risky: true) { onStop(false) }])
     }
 
     static func detail(_ tunnel: Tunnel) -> String {
@@ -662,9 +650,9 @@ private struct StoppedTunnelRow: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Port \(stopped.tunnel.ports.first.map { String($0) } ?? ""), tunnel to \(stopped.tunnel.target), stopped")
         .accessibilityValue("\(stopped.tunnel.kindLabel) stopped \(Formatting.formatRelativeTime(stopped.stoppedAt))")
-        .accessibilityActions {
-            Button("Restart in a new terminal window", action: onRestart)
-            Button("Dismiss", action: onDismiss)
-        }
+        .rowCommands("Tunnel to \(stopped.tunnel.target), stopped", [
+            RowCommand(title: "Restart in a new terminal window", risky: true, action: onRestart),
+            RowCommand(title: "Dismiss", action: onDismiss)
+        ])
     }
 }
