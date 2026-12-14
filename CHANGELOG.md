@@ -6,6 +6,7 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Fixed
 
+- Tab scrolls the panel to the row it focuses, so a row below the visible part ("2 more below") no longer takes focus unseen.
 - A server stopped with Stop or Kill in the panel or a toast no longer shows up as a failed command (exit 143) with a red toast and alert bar. Its row says `you stopped it`, in gray like a command stopped with Ctrl-C.
 - The production check missed `kubectl` commands in a shell where `kubectl` is an alias for another command, such as Teleport's `kubectl='tsh kubectl'`, a regression in 0.2.0. `tsh kubectl` now counts as kubectl, and the hook reads each line both with aliases expanded and as typed, so an alias never hides a change.
 

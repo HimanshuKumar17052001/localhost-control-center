@@ -26,6 +26,25 @@ final class KeyboardNavigation: ObservableObject {
     }
 }
 
+/// Scrolls the panel to a row that keyboard focus moved to, so a row below the
+/// visible part ("2 more below") does not take focus unseen. The panel sets `scroll`
+/// once; the rows call it. A class, so handing it down never re-renders the rows.
+@MainActor
+final class RowRevealer {
+    var scroll: ((AnyHashable) -> Void)?
+}
+
+private struct RowRevealerKey: EnvironmentKey {
+    static let defaultValue: RowRevealer? = nil
+}
+
+extension EnvironmentValues {
+    var rowRevealer: RowRevealer? {
+        get { self[RowRevealerKey.self] }
+        set { self[RowRevealerKey.self] = newValue }
+    }
+}
+
 /// Where keyboard focus is in a row: on the row itself, or on one of its revealed
 /// buttons (reachable with Tab when Keyboard navigation is on in System Settings).
 enum RowFocus: Hashable {
@@ -49,6 +68,9 @@ extension View {
 
 private struct RowFocusModifier: ViewModifier {
     let focus: FocusState<RowFocus?>.Binding
+    @Environment(\.rowRevealer) private var revealer
+    /// The row's id for scrolling, stable for its lifetime.
+    @State private var scrollID = UUID()
 
     func body(content: Content) -> some View {
         // Without focusEffectDisabled a ring would circle a row whenever the panel
@@ -58,6 +80,11 @@ private struct RowFocusModifier: ViewModifier {
                 .focusable()
                 .focused(focus, equals: .row)
                 .focusEffectDisabled()
+                .id(scrollID)
+                .onChange(of: focus.wrappedValue) { _, now in
+                    // Only Tab scrolls: the pointer already shows where it is.
+                    if now != nil, KeyboardNavigation.shared.isActive { revealer?.scroll?(scrollID) }
+                }
         } else {
             content
         }
