@@ -87,7 +87,7 @@ private struct CommandRow: View {
     @State private var copied = false
 
     private var event: CommandEvent { record.event }
-    private var failed: Bool { !event.succeeded && !event.wasInterrupted }
+    private var failed: Bool { !event.succeeded && !event.endedOnPurpose }
 
     /// Hovered, or focused from the keyboard: the row shows its actions.
     private var revealed: Bool { isHovered || keyboard.reveals(focus) }
@@ -111,6 +111,7 @@ private struct CommandRow: View {
                         .accessibilityLabel("Ran on production, you confirmed")
                 } else {
                     if event.wasInterrupted { Text("interrupted") }
+                    if event.stoppedByApp { Text("you stopped it") }
                     if let cwd = event.cwd, !cwd.isEmpty {
                         Text(Formatting.shortenPath(cwd)).font(PanelFont.detailCode).truncationMode(.middle)
                     }
@@ -190,6 +191,7 @@ private struct CommandRow: View {
         }
         var parts: [String] = []
         if event.wasInterrupted { parts.append("interrupted") }
+        if event.stoppedByApp { parts.append("you stopped it") }
         if let cwd = event.cwd, !cwd.isEmpty { parts.append(Formatting.shortenPath(cwd)) }
         if let term = event.termProgram, !term.isEmpty { parts.append(term.replacingOccurrences(of: ".app", with: "")) }
         parts.append(failed ? timeLine : "\(Formatting.formatDuration(event.durationSeconds)), \(timeLine)")
@@ -202,17 +204,18 @@ private struct CommandRow: View {
     }
 
     private var symbolName: String {
-        if event.wasInterrupted { return "stop.circle.fill" }
+        if event.endedOnPurpose { return "stop.circle.fill" }
         return event.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill"
     }
 
     private var symbolColor: Color {
-        if event.wasInterrupted { return NotchStyle.secondaryText }
+        if event.endedOnPurpose { return NotchStyle.secondaryText }
         return event.succeeded ? NotchStyle.success : NotchStyle.failure
     }
 
     private var statusDescription: String {
         if event.wasInterrupted { return "Interrupted" }
+        if event.stoppedByApp { return "Stopped by you" }
         return event.succeeded ? "Succeeded" : "Failed with exit code \(event.exitCode)"
     }
 

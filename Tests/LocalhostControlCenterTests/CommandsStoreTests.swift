@@ -88,4 +88,27 @@ final class CommandsStoreTests: XCTestCase {
         XCTAssertTrue(store.statusLine.hasPrefix("Shell events: listening, hook reported at "), store.statusLine)
         XCTAssertTrue(defaults.bool(forKey: CommandsStore.hookWorksKey))
     }
+
+    /// A command whose process the app stopped is listed in gray, without a toast; a
+    /// failure in another shell (the one that found the port taken) stays a failure.
+    @MainActor
+    func testACommandTheAppStoppedIsListedAsStoppedWithoutAToast() throws {
+        let suite = "lcc-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = CommandsStore(socketPath: "/nonexistent", defaults: defaults)
+        var forwarded: [CommandEvent] = []
+        store.onEvent = { forwarded.append($0) }
+        store.attributesStop = { $0.shellPID == 4242 }
+
+        store.receive(CommandEvent(command: "python3 -m http.server 8765", exitCode: 143, durationSeconds: 70, shellPID: 4242))
+        store.receive(CommandEvent(command: "python3 -m http.server 8765", exitCode: 1, durationSeconds: 2, shellPID: 5151))
+        store.receive(CommandEvent(command: "npm test", exitCode: 0, durationSeconds: 12, shellPID: 4242))
+
+        XCTAssertEqual(forwarded.map(\.stoppedByApp), [true, false, false])
+        let stopped = try XCTUnwrap(store.records.last?.event)
+        XCTAssertTrue(stopped.endedOnPurpose)
+        XCTAssertNil(FlashAlertFactory.alert(for: stopped))
+        XCTAssertNotNil(FlashAlertFactory.alert(for: store.records[1].event), "a real failure still alerts")
+    }
 }

@@ -26,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         containers.onAlerts = { [weak self] alerts, exits in
             self?.alertCenter.post(FlashAlertFactory.alerts(for: alerts, exits: exits))
         }
+        commands.attributesStop = { [weak self] event in
+            self?.ports.stopExplains(event) ?? false
+        }
         commands.onEvent = { [weak self] event in
             // A Ctrl-C'd tunnel went away on purpose.
             if event.wasInterrupted { self?.ports.noteInterrupted(command: event.command) }
@@ -132,8 +135,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A production change sent only because the user confirmed it: its Commands
         // row is the whole trace, no toast.
         if event.prodContext != nil && event.quick { return }
-        // Commands stopped with Ctrl-C are listed but do not flash.
-        guard !event.succeeded, !event.wasInterrupted else {
+        // Commands stopped on purpose (Ctrl-C, or Stop and Kill here) are listed but
+        // do not flash.
+        guard !event.succeeded, !event.endedOnPurpose else {
             if !event.quick, let alert = FlashAlertFactory.alert(for: event) { alertCenter.post(alert) }
             return
         }

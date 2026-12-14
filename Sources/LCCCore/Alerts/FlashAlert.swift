@@ -240,11 +240,11 @@ public enum FlashAlertFactory {
     public static let maxSeparateContainerAlerts = 2
 
     /// "npm test · 2m 14s" on success, "exit 1 · terraform apply" on failure.
-    /// Nil for commands stopped with Ctrl-C (exit 130): the user was at the keyboard
-    /// and stopped it on purpose, so neither a flash nor the failure sound helps.
-    /// They are still listed in the Commands tab.
+    /// Nil for commands stopped on purpose, with Ctrl-C (exit 130) or from the app's
+    /// Stop or Kill: neither a flash nor the failure sound helps. They are still listed
+    /// in the Commands tab.
     public static func alert(for event: CommandEvent, home: String = NSHomeDirectory()) -> FlashAlert? {
-        guard !event.wasInterrupted else { return nil }
+        guard !event.endedOnPurpose else { return nil }
         let command = displayCommand(Redactor.redact(event.command), maxLength: maxCommandLength)
         let duration = Formatting.formatDuration(event.durationSeconds)
         let cwd = event.cwd.flatMap { $0.isEmpty ? nil : Formatting.shortenPath($0, home: home) }
