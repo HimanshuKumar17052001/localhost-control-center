@@ -1,12 +1,85 @@
 # Localhost Control Center development plan
 
-The next release should help a developer trust the button they are about to press. Start with stopping a listener and rerunning a command, since each can affect work outside the app. Then address keyboard access and shell setup. Keep the existing notch layout and Swift package structure while doing this work.
+0.3.0 makes the app easy to install on a new Mac without touching anything in the terminal by hand. It adds coding agents to the notch: their state at a glance, and answers to their approval prompts. It also completes container controls and adds command bookmarks. Every change keeps the rules of 0.2: nothing destructive runs without a deliberate click, nothing on a cluster changes without the production check, and the user's terminal setup is never disturbed.
 
-This plan follows the review of commit `16cc1a9`. At that revision, 324 tests passed and the zsh hook passed its syntax check. The UI review used source and screenshots. Live accessibility, power use, and multi-display behavior need testing on a Mac.
+## Next release: 0.3.0
 
-## Next release
+Each item is one or more pull requests. Check an item when its PR is merged and its acceptance cases pass.
 
-Each item is sized as a pull request. PRs 1 and 2 share the same port-rescan work. PRs 3–5 can proceed independently. Check an item after its acceptance cases pass.
+### 1. Install, set up and update without manual steps
+
+- [ ] **Set Up zsh Hook (PR #4).** The app adds its one line to `~/.zshrc` itself, after showing it, with a backup. It never adds the line twice, and Remove takes it out. It refuses a `~/.zshrc` that appends to itself (the loop a pasted `pbpaste >> ~/.zshrc` instruction caused on another Mac), one over 1 MB, one that is not text, and a `ZDOTDIR` setup.
+- [ ] **First launch.** The panel opens once with a short welcome. Its steps are Set Up zsh Hook, Launch at Login and, when agents are found, Connect for each. Each step shows its change first, and nothing changes without a click. Skipping is always possible, and the menu offers the same steps later.
+- [ ] **Signing.** Decide between notarizing with a Developer ID and keeping ad hoc signing (see Decisions). With notarization, the Homebrew install and the DMG open without a Gatekeeper prompt.
+- [ ] **Updates.** **Check for Updates** in the menu compares the running version with the latest GitHub release and says how to update: `brew upgrade --cask localhost-control-center`, or the DMG. The Release workflow updates the Homebrew cask's version and checksum itself, so a release is one tag.
+- [ ] **The cask's caveat** points to Set Up zsh Hook instead of a line to paste.
+
+**Acceptance.** On a clean macOS user account, `brew install --cask HimanshuKumar17052001/tap/localhost-control-center` followed by the welcome steps reports a `sleep 11` in a new tab. `~/.zshrc` differs from before by one comment and one line, and a backup exists. Uninstalling with Remove zsh Hook and `brew uninstall` restores it.
+
+### 2. Containers: stop, details, open Docker (PR #5)
+
+- [ ] Stop next to Restart on a running container's row, and Start on a stopped one. Both are risky row actions.
+- [ ] An (i) button with the details `docker stats` and `docker inspect` show, refreshed while open.
+- [ ] A click on the row opens Docker Desktop, OrbStack or Rancher Desktop, whichever runs the engine.
+
+### 3. Coding agents in the notch
+
+One row per agent session: the agent, its project folder, its state and for how long. The states are:
+
+- working;
+- waiting for input;
+- needs approval;
+- paused;
+- finished;
+- failed;
+- ended abruptly.
+
+A toast appears when a session needs approval or input, fails, or ends abruptly.
+
+- [ ] **Event sources.** A small helper (`lcc-agent`, shipped in the app) is called by each agent's own hooks and passes their JSON to the app over the existing socket (mode 0600):
+  - **Claude Code:** `SessionStart`, `UserPromptSubmit`, `PermissionRequest`, `Notification` (`permission_prompt`, `idle_prompt`), `Stop`, `StopFailure`, `Interrupt` and `SessionEnd`.
+  - **Codex CLI 0.124+:** `PermissionRequest`, `Stop`, `Interrupt`, `SessionStart` and `SessionEnd`.
+  - **Kiro (CLI 3.4+, IDE 1.4.236+):** `PermissionRequest`, `Stop` and `SessionStart`/`SessionEnd`.
+  - **Gemini CLI:** `Notification` with `ToolPermission`, `AfterAgent` and session events. These report status only.
+  - **Cursor:** `stop` and session events. These report status only.
+- [ ] **Process watching**, for any known agent binary even without hooks. It finds a session that started or ended without a hook (abrupt start, a crash or `kill -9`), and one that is paused (stopped with Ctrl-Z, process state T).
+- [ ] **Approvals from the notch.** For agents whose hooks can decide (Claude Code, Codex, Kiro), an approval card shows the tool and its command or change. Its buttons are the agent's own options: Allow once, Allow for this session where the agent offers it, and Deny with an optional reason.
+  - The helper waits for the click for a set time. When nothing is clicked, it leaves the decision to the agent, which shows its usual prompt in the terminal. **Answer in Terminal** hands over at once.
+  - Nothing is ever approved without a click on that request.
+  - The app never changes an agent's permission mode or allow-list.
+- [ ] **Jump to the terminal** where the session runs:
+  - Terminal.app and iTerm2 by the session's tty;
+  - Ghostty by working directory;
+  - tmux by pane;
+  - any other terminal by bringing its app to the front.
+
+  macOS asks once for Automation permission per terminal app.
+- [ ] **Type from the notch.** For iTerm2, Ghostty and tmux, the notch can send a line of input to the session, after the user presses Send. In other terminals the notch offers the jump instead. macOS does not let an app inject keystrokes into another terminal.
+- [ ] **Connect each agent** from the menu or the welcome. Like Set Up zsh Hook, the app shows the hook entries it adds to the agent's config: `~/.claude/settings.json`, `~/.codex/hooks.json` or `~/.kiro/hooks/`. It saves a backup, never adds them twice, and Disconnect takes them out. Codex then asks the user to trust the hook once, in Codex itself.
+
+**Acceptance.**
+- Each agent's hook runs against an isolated config (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, a fake home). Recorded payloads drive every state.
+- An approval clicked in the notch reaches the agent as its native decision.
+- With no click, the agent's own prompt appears.
+- Killing an agent process shows "ended abruptly".
+- The development Mac's real agent configs are never changed by tests.
+
+### 4. Command bookmarks
+
+- [ ] A Bookmarks section of saved commands: port-forwards, dev servers and other commands run often. Each has a name and, optionally, a folder to run it in.
+- [ ] Add one from a Commands row (**Bookmark**) or by typing it. Edit, delete and reorder.
+- [ ] **Copy**, and **Run in a new terminal window** with the same launcher and rules as Re-run. A command that may change a cluster is Copy only, so the production check applies in the terminal.
+- [ ] Bookmarks are stored in `~/Library/Application Support/LocalhostControlCenter/bookmarks.json` (mode 0600), with import and export as JSON.
+
+### Decisions
+
+- **Signing.**
+  - A Developer ID from the Apple Developer Program (paid, yearly) allows notarization, so installs open without a Gatekeeper prompt.
+  - Without it, the first launch still needs **Open Anyway** in System Settings once, or an installer step the user runs to clear the quarantine flag.
+
+## Done in 0.2
+
+These shipped in 0.2.0 to 0.2.2. They followed the review of commit `16cc1a9`, when 324 tests passed.
 
 ### 1. Stop the listener the developer selected
 
