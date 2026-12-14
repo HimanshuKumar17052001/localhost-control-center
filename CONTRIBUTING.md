@@ -54,9 +54,20 @@ There are no third-party dependencies, and new ones need a strong reason.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `feat:`, `fix:`, `docs:`, `test:`, `refactor:`, `perf:`, `build:`, `ci:`. The subject says what a user sees, in plain words, for example `fix: show disk sizes with one decimal (51.1 GB, not 51.07 GB)`.
 - Contributions are licensed under the [MIT License](LICENSE), like the rest of the project.
 
+## Branch rules
+
+- `main` changes only through pull requests: nobody pushes to it directly, and it can't be force-pushed or deleted.
+- A pull request needs one approval and a passing **Build and test** check. The repository admin can merge one without them, but only through the pull request.
+- Only the admin can create, move or delete `v*` tags.
+- A commit that reaches `main` without a merged pull request is not built by CI. A tag on such a commit, or on a commit that isn't on `main`, is not built or released.
+
 ## Releasing (maintainer)
 
-1. Set `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, and move the **Unreleased** notes in CHANGELOG.md under the new version.
-2. Commit, then tag and push the tag: `git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0`.
-3. The [Release workflow](.github/workflows/release.yml) checks that the tag matches Info.plist, runs the tests, runs `scripts/package-release.sh` (a universal build signed ad hoc), attests the files' build provenance and publishes the DMG, the zip and `SHA256SUMS` with the changelog section as notes.
+1. Open a pull request (`build: release 0.x.y`) that sets `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and moves the **Unreleased** notes in CHANGELOG.md under the new version. Merge it.
+2. Tag the merged commit on `main` and push the tag: `git fetch origin && git tag -a v0.x.y origin/main -m "v0.x.y" && git push origin v0.x.y`.
+3. The [Release workflow](.github/workflows/release.yml) checks the tag first:
+   - it points to a commit on `main` that was merged from a pull request;
+   - it matches Info.plist.
+
+   It then runs the tests and `scripts/package-release.sh` (a universal build signed ad hoc), attests the files' build provenance, and publishes the DMG, the zip and `SHA256SUMS`, with the changelog section as notes.
 4. The same workflow updates `version` and `sha256` in [homebrew-tap](https://github.com/HimanshuKumar17052001/homebrew-tap)'s `Casks/localhost-control-center.rb`, so `brew upgrade` and the app's Update get the release at once. This step needs the `HOMEBREW_TAP_TOKEN` repository secret: a fine-grained token with Contents read and write on homebrew-tap only. Without the secret the step is skipped, and the two lines are edited by hand.

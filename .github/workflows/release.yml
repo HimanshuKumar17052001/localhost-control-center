@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write          # create the release and upload its files
+  pull-requests: read      # check that the tagged commit came from a pull request
   id-token: write          # sign the build provenance attestation
   attestations: write
   artifact-metadata: write
@@ -20,6 +21,24 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 45
     steps:
+      # Only a commit on main that was merged from a pull request is released. A tag
+      # on anything else (a direct push, another branch) builds and publishes nothing.
+      - name: Release only what was merged into main from a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status="$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$GITHUB_SHA" --jq '.status')"
+          if [[ "$status" != "identical" && "$status" != "behind" ]]; then
+            echo "::error::$GITHUB_REF_NAME points to $GITHUB_SHA, which is not on main. Nothing is built or released."
+            exit 1
+          fi
+          merged="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length')"
+          if [[ "$merged" == "0" ]]; then
+            echo "::error::$GITHUB_SHA reached main without a merged pull request. Nothing is built or released."
+            exit 1
+          fi
+
       - uses: actions/checkout@v7
 
       - name: Check that the tag matches Info.plist
