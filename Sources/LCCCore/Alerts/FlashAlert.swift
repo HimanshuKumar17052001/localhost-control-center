@@ -74,6 +74,8 @@ public struct FlashAction: Hashable, Sendable {
         case stopContainer(id: String, name: String, port: UInt16)
         /// System Settings > General > AirDrop & Handoff, where AirPlay Receiver is turned off.
         case openAirPlaySettings
+        /// Installs the newer version: `brew upgrade` in a terminal, or the release page.
+        case installUpdate(version: String)
     }
 
     public var kind: Kind
@@ -93,7 +95,7 @@ public struct FlashAction: Hashable, Sendable {
     public var isStop: Bool {
         switch kind {
         case .stopProcess, .stopContainer: return true
-        case .openAirPlaySettings: return false
+        case .openAirPlaySettings, .installUpdate: return false
         }
     }
 }
@@ -142,6 +144,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case disk
         /// A coding agent needs approval or input, failed, or ended abruptly.
         case agent
+        /// A newer version of the app is out.
+        case update
     }
 
     public let id: UUID
@@ -221,6 +225,7 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case (.agent, .error): return "xmark.octagon.fill"
         case (.agent, .success): return "checkmark.circle.fill"
         case (.agent, _): return "hand.raised.fill"
+        case (.update, _): return "arrow.down.circle.fill"
         }
     }
 
@@ -234,6 +239,7 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case .port: return "network"
         case .disk: return "internaldrive"
         case .agent: return "sparkles"
+        case .update: return "arrow.down.app"
         }
     }
 
@@ -454,6 +460,17 @@ public enum FlashAlertFactory {
             return FlashAlert(
                 kind: .port, severity: .info, title: "Opened System Settings",
                 subtitle: "Turn off AirPlay Receiver under AirDrop & Handoff.", targetTab: .ports, createdAt: now
+            )
+        case .installUpdate(let version):
+            if !succeeded {
+                return FlashAlert(
+                    kind: .update, severity: .error, title: "Could not start the update to \(version)",
+                    subtitle: message ?? "Choose Check for Updates in the menu to try again.", targetTab: .ports, createdAt: now
+                )
+            }
+            return FlashAlert(
+                kind: .update, severity: .info, title: "Updating to \(version)",
+                subtitle: message ?? "Follow the terminal window.", targetTab: .ports, createdAt: now
             )
         }
     }

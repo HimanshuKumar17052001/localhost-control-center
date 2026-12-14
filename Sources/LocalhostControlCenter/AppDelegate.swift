@@ -15,6 +15,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let aws = AWSStore()
     private let disk = DiskStore()
     private let agents = AgentsStore()
+    private let updates = UpdatesStore()
 
     private var notchController: NotchWindowController?
     private var statusItem: NSStatusItem?
@@ -27,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hookInstallError = HookInstaller.install()
         DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }
 
+        updates.onAvailable = { [weak self] release in
+            self?.alertCenter.post(FlashAlertFactory.updateAlert(for: release))
+        }
         agents.onAttention = { [weak self] transition in
             guard let alert = FlashAlertFactory.agentAlert(for: transition) else { return }
             self?.alertCenter.post(alert)
@@ -87,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         aws.start()
         disk.start()
         agents.start()
+        updates.start()
 
         let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
             CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk)
@@ -102,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, onHeightChange: onHeight,
+                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, updates: self.updates, onHeightChange: onHeight,
                 onShowMenu: { [unowned self] in self.showMenuFromPanel() }
             )
         }
@@ -211,6 +216,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .openAirPlaySettings:
             let opened = SystemSettings.openAirPlayReceiver()
             finish(opened, opened ? nil : "System Settings did not open.")
+        case .installUpdate:
+            let problem = updates.install()
+            finish(problem == nil, problem)
         }
     }
 
@@ -243,6 +251,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         disk.stop()
         // Waiting agents get no decision, so they ask in their terminals.
         agents.stop()
+        updates.stop()
     }
 
     // MARK: - Status item
@@ -276,6 +285,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalent = PanelHotKey.keyEquivalent
             open.keyEquivalentModifierMask = PanelHotKey.modifiers
         }
+        if let release = updates.available {
+            let update = makeItem("Update to \(release.version)…", action: #selector(installUpdateFromMenu))
+            update.toolTip = release.summary
+            menu.addItem(update)
+            menu.addItem(.separator())
+        }
         menu.addItem(open)
         if ZshrcEditor.state(of: ZshrcSetupFlow.zshrcPath) == .setUp {
             menu.addItem(makeItem("Remove zsh Hook from ~/.zshrc…", action: #selector(removeZshHook)))
@@ -284,6 +299,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(makeItem("Copy zsh Hook Setup", action: #selector(copyHookSetup)))
         menu.addItem(makeAgentsItem())
+        menu.addItem(makeItem("Check for Updates…", action: #selector(checkForUpdates)))
+        let automatic = makeItem("Check for Updates Automatically", action: #selector(toggleAutomaticUpdates))
+        automatic.state = updates.automatic ? .on : .off
+        automatic.toolTip = "Asks GitHub for the newest version a minute after launch and every 6 hours. Nothing about you or your Mac is sent."
+        menu.addItem(automatic)
         if let hookInstallError {
             menu.addItem(makeInfoItem("Hook not installed: \(hookInstallError)"))
         }
@@ -421,6 +441,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         submenu.addItem(makeInfoItem("Prompts wait \(AgentConnector.approvalWait) s in the notch, then the terminal asks"))
         item.submenu = submenu
         return item
+    }
+
+    @objc private func checkForUpdates() {
+        updates.checkFromMenu()
+    }
+
+    @objc private func toggleAutomaticUpdates() {
+        updates.automatic.toggle()
+    }
+
+    @objc private func installUpdateFromMenu() {
+        if let problem = updates.install() {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = "Could not start the update"
+            alert.informativeText = problem
+            alert.runModal()
+        }
     }
 
     @objc private func connectAgent(_ sender: NSMenuItem) {

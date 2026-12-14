@@ -20,6 +20,7 @@ struct PanelView: View {
     @ObservedObject var aws: AWSStore
     @ObservedObject var disk: DiskStore
     @ObservedObject var agents: AgentsStore
+    @ObservedObject var updates: UpdatesStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
     /// Opens the menu bar item's menu from the panel, for when macOS hides the item
@@ -73,6 +74,9 @@ struct PanelView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
+                        if let release = updates.available {
+                            UpdateNote(release: release, current: updates.currentText) { _ = updates.install() }
+                        }
                         if showsAgents {
                             AgentsSection(agents: agents).id(PanelTab.agents)
                         }
@@ -370,4 +374,24 @@ private struct HeaderHeightKey: PreferenceKey {
 private struct ContentHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// A newer version is out: what it is, and Update.
+private struct UpdateNote: View {
+    let release: ReleaseInfo
+    let current: String
+    let onUpdate: () -> Void
+
+    var body: some View {
+        CompactNote(symbol: "arrow.down.circle", text: "Version \(release.version) is available",
+                    detail: release.summary ?? "You have \(current).", tint: NotchStyle.info) {
+            HStack(spacing: 6) {
+                Button("Notes") { NSWorkspace.shared.open(release.pageURL) }
+                    .buttonStyle(QuietButtonStyle())
+                    .help("Open the release page")
+                RowAction(symbol: "arrow.down.circle", label: "Update", tint: NotchStyle.info,
+                          help: "Install version \(release.version)", rowHovered: true, action: onUpdate)
+            }
+        }
+    }
 }

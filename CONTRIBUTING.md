@@ -33,7 +33,7 @@ There are no third-party dependencies, and new ones need a strong reason.
 
 ## Rules the code keeps
 
-- Nothing leaves the Mac. The only connections are local Unix sockets (Docker and the hook's event socket).
+- Nothing about the user leaves the Mac. The only connections are local Unix sockets (Docker, the hook's event socket, the agents' socket) and the update check's one HTTPS request to `api.github.com`, which the user can turn off. Nothing installs without the user's click on Update.
 - The app never reads in folders macOS guards with a permission prompt (`ProtectedFolders`), so it never raises one.
 - Nothing is stopped or killed unless the user picked it. VM port forwarders, macOS services and other users' processes get no Kill.
 - Polls run off the main thread and publish only what changed, so an idle app costs almost nothing.
@@ -59,4 +59,4 @@ There are no third-party dependencies, and new ones need a strong reason.
 1. Set `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist`, and move the **Unreleased** notes in CHANGELOG.md under the new version.
 2. Commit, then tag and push the tag: `git tag -a v0.2.0 -m "v0.2.0" && git push origin v0.2.0`.
 3. The [Release workflow](.github/workflows/release.yml) checks that the tag matches Info.plist, runs the tests, runs `scripts/package-release.sh` (a universal build signed ad hoc), attests the files' build provenance and publishes the DMG, the zip and `SHA256SUMS` with the changelog section as notes.
-4. In [homebrew-tap](https://github.com/HimanshuKumar17052001/homebrew-tap), set `version` and the DMG's `sha256` (from `SHA256SUMS`) in `Casks/localhost-control-center.rb`.
+4. The same workflow updates `version` and `sha256` in [homebrew-tap](https://github.com/HimanshuKumar17052001/homebrew-tap)'s `Casks/localhost-control-center.rb`, so `brew upgrade` and the app's Update get the release at once. This step needs the `HOMEBREW_TAP_TOKEN` repository secret: a fine-grained token with Contents read and write on homebrew-tap only. Without the secret the step is skipped, and the two lines are edited by hand.
