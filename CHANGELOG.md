@@ -6,6 +6,13 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Added
 
+- **Updates reach you on time.** The app checks GitHub for a newer release a minute after launch and every 6 hours. When one is out, it says so:
+  - with a toast, once per version;
+  - at the top of the menu (**Update to 0.x.y…**);
+  - in the panel.
+
+  **Update** runs `brew upgrade` in a Terminal window for a Homebrew install, or opens the release page. Nothing installs without that click. **Check for Updates…** checks now, and **Check for Updates Automatically** turns the regular check off. The check is the app's only network request: one HTTPS GET to `api.github.com`, with nothing about you in it.
+- The Release workflow updates the Homebrew cask itself when the `HOMEBREW_TAP_TOKEN` secret is set, so `brew upgrade` sees a release right away.
 - **Set Up zsh Hook…** in the menu bar item, and **Add to ~/.zshrc…** in the Commands section, add the hook's line to `~/.zshrc` for you. Nobody has to paste the line any more, which went wrong when a chat app turned its quotes curly or a changed clipboard pasted something else. The app shows the line first, and changes nothing until you click **Add Line**. It saves a copy of the file first, never adds the line twice, and keeps a symlinked `~/.zshrc` a link. **Remove zsh Hook from ~/.zshrc…** takes it out again.
 - The app leaves `~/.zshrc` alone, and says why, when the file:
   - has a line that adds text to `~/.zshrc` itself each time a terminal starts, which can repeat without end;

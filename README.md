@@ -14,7 +14,7 @@ A small native macOS app that lives in the notch and shows what is silently wron
 
 The open panel with demo data, at its top and scrolled to the end. It opens when the pointer reaches the notch.
 
-It is free and open source under the MIT License, written in Swift with AppKit and SwiftUI, with no third-party dependencies. Nothing leaves your Mac: the app makes no network connections and collects no analytics.
+It is free and open source under the MIT License, written in Swift with AppKit and SwiftUI, with no third-party dependencies. Nothing about you leaves your Mac. The only network request is a check for a newer version on GitHub, which you can turn off ([Updates](#updates)), and there are no analytics.
 
 ## Install
 
@@ -47,6 +47,23 @@ gh attestation verify LocalhostControlCenter-0.2.2.dmg --repo HimanshuKumar17052
 ```
 
 To run only code you built yourself, see [Build and run](#build-and-run).
+
+### Updates
+
+The app checks for a newer release a minute after it starts and every 6 hours. When one is out:
+
+- a toast says so once per version, with **Update**;
+- **Update to 0.x.y…** appears at the top of the menu bar item's menu;
+- a line at the top of the panel says so too.
+
+Nothing installs until you click **Update**:
+
+- **Homebrew install:** Update runs `brew upgrade --cask localhost-control-center` in a Terminal window you can watch, then opens the new version. Homebrew checks the download against the checksum pinned in the tap. Since the app isn't notarized, macOS asks once to open the new version (see above).
+- **DMG install:** Update opens the release page to download it.
+
+**Check for Updates…** in the menu checks now. **Check for Updates Automatically** turns the regular check off (or `defaults write dev.localhostcontrolcenter.app checkForUpdates -bool NO`).
+
+The check is one HTTPS request: `GET https://api.github.com/repos/HimanshuKumar17052001/localhost-control-center/releases/latest`, with `LocalhostControlCenter/<version>` as its User-Agent. GitHub sees your IP address, as with any request. Nothing else is sent.
 
 ### Optional: the zsh hook
 
