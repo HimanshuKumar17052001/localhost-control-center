@@ -113,25 +113,6 @@ jobs:
               --verify-tag
           fi
 
-      # Homebrew users (and the app's Update) see a release only once the cask points
-      # at it. Needs the HOMEBREW_TAP_TOKEN secret: a fine-grained token with Contents
-      # read and write on homebrew-tap only. Without it this is skipped.
-      - name: Check for the tap token
-        id: tap
-        env:
-          TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: echo "present=$([[ -n "$TOKEN" ]] && echo yes || echo no)" >> "$GITHUB_OUTPUT"
-
-      - name: Update the Homebrew tap
-        if: steps.tap.outputs.present == 'yes'
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          sha="$(shasum -a 256 "build/release/LocalhostControlCenter-$VERSION.dmg" | cut -d' ' -f1)"
-          git clone --depth 1 "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/HimanshuKumar17052001/homebrew-tap.git" tap
-          cask=tap/Casks/localhost-control-center.rb
-          sed -i '' -E -e "s/^  version \".*\"$/  version \"$VERSION\"/" -e "s/^  sha256 \"[0-9a-f]{64}\"$/  sha256 \"$sha\"/" "$cask"
-          grep -q "version \"$VERSION\"" "$cask" && grep -q "sha256 \"$sha\"" "$cask" || { echo "::error::The cask was not updated"; exit 1; }
-          git -C tap -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -am "localhost-control-center $VERSION"
-          git -C tap push
+      # The Homebrew cask is not updated from here: homebrew-tap's own "Update the
+      # cask" workflow checks for a new release every 30 minutes and takes it once its
+      # DMG's build provenance attestation and checksum verify. No token is needed.

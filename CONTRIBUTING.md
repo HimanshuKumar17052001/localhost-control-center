@@ -70,4 +70,9 @@ There are no third-party dependencies, and new ones need a strong reason.
    - it matches Info.plist.
 
    It then runs the tests and `scripts/package-release.sh` (a universal build signed ad hoc), attests the files' build provenance, and publishes the DMG, the zip and `SHA256SUMS`, with the changelog section as notes.
-4. The same workflow updates `version` and `sha256` in [homebrew-tap](https://github.com/HimanshuKumar17052001/homebrew-tap)'s `Casks/localhost-control-center.rb`, so `brew upgrade` and the app's Update get the release at once. This step needs the `HOMEBREW_TAP_TOKEN` repository secret: a fine-grained token with Contents read and write on homebrew-tap only. Without the secret the step is skipped, and the two lines are edited by hand.
+4. Within 30 minutes, [homebrew-tap](https://github.com/HimanshuKumar17052001/homebrew-tap)'s **Update the cask** workflow takes the release, so `brew upgrade` and the app's Update get it. The workflow:
+   - checks that the DMG has a build provenance attestation from this repository's Release workflow and matches `SHA256SUMS`;
+   - sets `version` and `sha256` in `Casks/localhost-control-center.rb`;
+   - commits with its own token and runs **Test casks**.
+
+   To take a release at once, run the workflow by hand from homebrew-tap's Actions tab. GitHub pauses scheduled workflows in a repository with no activity for 60 days; a run by hand, or the next release, starts them again.
