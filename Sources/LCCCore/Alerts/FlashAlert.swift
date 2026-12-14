@@ -400,10 +400,27 @@ public enum FlashAlertFactory {
         }
     }
 
+    /// Only a successful scan with no listener on the selected port confirms its release.
+    public static func portStatusAfterStop(port: UInt16, listeners: [ListeningPort]?) -> String {
+        guard let listeners else { return "Could not check port \(port)." }
+        if let holder = listeners.first(where: { $0.port == port }) {
+            return "\(Formatting.truncateMiddle(holder.displayName, maxLength: 24)) still holds port \(port)."
+        }
+        return "Port \(port) is free. Run your command again."
+    }
+
     /// What a toast's button did, shown in place of the toast for a few seconds.
     public static func alert(forActionResult action: FlashAction, succeeded: Bool, message: String? = nil, now: Date = Date()) -> FlashAlert {
         switch action.kind {
-        case .stopProcess(_, _, let port, let name), .stopContainer(_, let name, let port):
+        case .stopContainer(_, let name, let port):
+            let shown = Formatting.truncateMiddle(name, maxLength: 24)
+            return FlashAlert(
+                kind: .port, severity: succeeded ? .success : .error,
+                title: succeeded ? "Stopped \(shown)" : "Could not stop \(shown)",
+                subtitle: message ?? (succeeded ? "Could not check port \(port)." : "Check the container in the panel."),
+                targetTab: .ports, createdAt: now
+            )
+        case .stopProcess(_, _, let port, let name):
             let shown = Formatting.truncateMiddle(name, maxLength: 24)
             if succeeded {
                 return FlashAlert(

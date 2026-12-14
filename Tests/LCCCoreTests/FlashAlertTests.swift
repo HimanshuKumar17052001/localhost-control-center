@@ -336,6 +336,28 @@ final class FlashAlertTests: XCTestCase {
         XCTAssertEqual(FlashAlertFactory.alert(forActionResult: settings, succeeded: false).title, "Could not open System Settings")
     }
 
+    func testContainerStopReportsDockerAndHostPortIndependently() {
+        let action = FlashAction(kind: .stopContainer(id: "db", name: "db", port: 5432), label: "Stop db", symbol: "stop.fill")
+        let remaining = ListeningPort(pid: 12, processName: "postgres", port: 5432, addresses: ["127.0.0.1"])
+        let elsewhere = ListeningPort(pid: 13, processName: "node", port: 3000, addresses: ["*"])
+        let cases: [([ListeningPort]?, String)] = [
+            ([elsewhere], "Port 5432 is free. Run your command again."),
+            ([elsewhere, remaining], "postgres still holds port 5432."),
+            (nil, "Could not check port 5432.")
+        ]
+        for (listeners, expected) in cases {
+            let message = FlashAlertFactory.portStatusAfterStop(port: 5432, listeners: listeners)
+            let result = FlashAlertFactory.alert(forActionResult: action, succeeded: true, message: message)
+            XCTAssertEqual(result.title, "Stopped db")
+            XCTAssertEqual(result.toastText(.hide).subtitle, expected)
+        }
+        XCTAssertEqual(FlashAlertFactory.alert(forActionResult: action, succeeded: true).subtitle, "Could not check port 5432.")
+        let failed = FlashAlertFactory.alert(forActionResult: action, succeeded: false, message: "Docker is not connected.")
+        XCTAssertEqual(failed.severity, .error)
+        XCTAssertEqual(failed.title, "Could not stop db")
+        XCTAssertEqual(failed.subtitle, "Docker is not connected.")
+    }
+
     func testPanelTabTitles() {
         XCTAssertEqual(PanelTab.allCases.map(\.title), ["Context", "Ports", "Containers", "Commands", "Disk"])
     }

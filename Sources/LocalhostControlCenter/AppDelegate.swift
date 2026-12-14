@@ -174,8 +174,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     finish(false, reason)
                 }
             }
-        case .stopContainer(let id, _, _):
-            containers.stopContainer(id: id) { reason in finish(reason == nil, reason) }
+        case .stopContainer(let id, _, let port):
+            containers.stopContainer(id: id) { [weak self] reason in
+                if let reason {
+                    finish(false, reason)
+                } else if let self {
+                    Task {
+                        let listeners = await self.ports.scan(port: port)
+                        finish(true, FlashAlertFactory.portStatusAfterStop(port: port, listeners: listeners))
+                    }
+                }
+            }
         case .openAirPlaySettings:
             let opened = SystemSettings.openAirPlayReceiver()
             finish(opened, opened ? nil : "System Settings did not open.")

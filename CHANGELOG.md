@@ -6,6 +6,7 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Fixed
 
+- After Docker stops a container from a port-conflict toast, the app checks the host port before suggesting a retry. The toast names a remaining listener or reports a failed scan.
 - Stop and Force Kill verify the selected listener’s port, owner, process start time and eligibility before signaling it. Force Kill becomes available only after that listener stays on the port following Stop. When a scan fails, the panel labels the last known rows.
 
 ## [0.1.0] - 2026-12-13
