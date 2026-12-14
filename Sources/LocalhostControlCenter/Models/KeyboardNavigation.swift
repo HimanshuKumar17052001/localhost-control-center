@@ -163,15 +163,11 @@ private struct RowCommandsModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         let list = RowCommand.ordered(commands, title: title)
+        // Plain named actions, not Buttons inside accessibilityActions: SwiftUI was seen
+        // firing such hidden Buttons on its own when an animation finished.
         let named = content
             .background(RowAnchorView(anchor: anchor))
-            .accessibilityActions {
-                // SwiftUI hands these to VoiceOver last first, so reversed here they read
-                // in the same order as the menu: harmless first.
-                ForEach(list.reversed()) { command in
-                    Button(command.title, action: command.action)
-                }
-            }
+            .modifier(NamedActions(commands: ArraySlice(list.reversed())))
         if #available(macOS 14, *) {
             named.onKeyPress(keys: [.return, .space]) { _ in
                 // Only from Tab: the pointer has the buttons themselves.
@@ -205,6 +201,22 @@ private struct RowCommandsModifier: ViewModifier {
             // Hand the keyboard back to the panel when the menu closes, so Tab, Return
             // and Esc keep working. A closed panel refuses it.
             if window.isVisible { window.makeKey() }
+        }
+    }
+}
+
+/// Each command as an accessibility action with its name. VoiceOver lists the last one
+/// added first, so they are added in reverse to read harmless first. Nothing runs
+/// unless an action is performed by name.
+private struct NamedActions: ViewModifier {
+    let commands: ArraySlice<RowCommand>
+
+    func body(content: Content) -> some View {
+        if let first = commands.first {
+            AnyView(content.accessibilityAction(named: Text(first.title), first.action)
+                .modifier(NamedActions(commands: commands.dropFirst())))
+        } else {
+            AnyView(content)
         }
     }
 }
