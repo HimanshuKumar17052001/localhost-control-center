@@ -48,9 +48,14 @@ private struct ApprovalCard: View {
     /// Allow and Deny respond after the card has been shown for a moment.
     @State private var armed = false
 
+    /// "Claude Code wants to run a command", the same words as its toast.
     private var title: String {
-        let place = approval.projectName.map { " · \($0)" } ?? ""
-        return "\(approval.agent.displayName) wants to use \(approval.request.toolName)\(place)"
+        "\(approval.agent.displayName) wants to \(FlashAlertFactory.approvalVerb(tool: approval.request.toolName))"
+    }
+
+    /// For VoiceOver and the keyboard menu: the title with the project.
+    private var fullTitle: String {
+        [title, approval.projectName.map { "in \($0)" }].compactMap { $0 }.joined(separator: " ")
     }
 
     var body: some View {
@@ -65,17 +70,20 @@ private struct ApprovalCard: View {
                     .font(PanelFont.titleBold)
                     .foregroundColor(NotchStyle.primaryText)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
                 Spacer(minLength: 4)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = max(0, Int(approval.deadline.timeIntervalSince(context.date).rounded()))
-                    Text("terminal in \(left)s")
-                        .font(PanelFont.labelNumber)
-                        .foregroundColor(NotchStyle.secondaryText)
-                        .help("After this the agent asks in its terminal as usual")
+                    HStack(spacing: 3) {
+                        Image(systemName: "timer").font(.system(size: 9.5, weight: .semibold))
+                        Text("\(left)s").font(PanelFont.labelNumber)
+                    }
+                    .foregroundColor(NotchStyle.secondaryText)
+                    .help("Waits \(left) more seconds for you here; then the agent asks in its terminal")
+                    .accessibilityLabel("\(left) seconds left, then the terminal asks")
                 }
             }
-            Text(approval.request.summary)
+            Text(Redactor.redact(approval.request.summary))
                 .font(PanelFont.detailCode)
                 .foregroundColor(NotchStyle.primaryText)
                 .lineLimit(3)
@@ -84,10 +92,18 @@ private struct ApprovalCard: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 22)
             HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                Button("Answer in Terminal") { decide(.answerInTerminal) }
+                if let project = approval.projectName {
+                    Text(project)
+                        .font(PanelFont.detail)
+                        .foregroundColor(NotchStyle.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 22)
+                }
+                Spacer(minLength: 4)
+                Button("In Terminal") { decide(.answerInTerminal) }
                     .buttonStyle(QuietButtonStyle())
-                    .help("No answer from here: the agent asks in its terminal now")
+                    .help("Answer in the terminal: the agent asks there now")
                 Group {
                     RowAction(symbol: "xmark", label: "Deny", tint: NotchStyle.failure,
                               help: "Deny this request. The agent is told you denied it.", rowHovered: true) { decide(.deny) }
@@ -116,9 +132,9 @@ private struct ApprovalCard: View {
         }
         .rowFocus($focus)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(approval.request.summary)
-        .rowCommands(title, commands)
+        .accessibilityLabel(fullTitle)
+        .accessibilityValue(Redactor.redact(approval.request.summary))
+        .rowCommands(fullTitle, commands)
     }
 
     /// Allowing is the risky choice: last, below the divider, never what a stray key picks.
@@ -152,9 +168,12 @@ private struct AgentRow: View {
         }
     }
 
+    /// "Working", "Working · 3 min", "Ended 5 min ago": seconds are noise here.
     private var stateText: String {
-        let age = Formatting.formatAge(Date().timeIntervalSince(session.since))
-        return session.state.isOver ? "\(session.state.label) \(age) ago" : "\(session.state.label) · \(age)"
+        let seconds = Date().timeIntervalSince(session.since)
+        let age = Formatting.formatAge(seconds)
+        if session.state.isOver { return seconds < 60 ? "\(session.state.label) just now" : "\(session.state.label) \(age) ago" }
+        return seconds < 60 ? session.state.label : "\(session.state.label) · \(age)"
     }
 
     var body: some View {

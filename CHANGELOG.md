@@ -11,6 +11,11 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Changed
 
+- **Easier to read:**
+  - **Header:** the links no longer run into the **⋯** button. A section that needs you shows its count in a tinted badge instead of a dot next to the separator.
+  - **Approval cards:** the full request (*Claude Code wants to run a command*), a timer showing how long the notch waits before the terminal asks, and the project on the button line.
+  - **Agent rows:** times show only from one minute up (no "· 0 s").
+- **Bookmarks:** no Add buttons. The section header has only **⋯** (New Bookmark…, Import…, Export…); the empty list has a **+**, and a list with bookmarks ends with one.
 - The Homebrew cask updates itself. Every 30 minutes, the tap takes a new release once its download's build attestation and checksum verify, so `brew upgrade` and the app's Update get each release within half an hour. The Release workflow no longer needs a `HOMEBREW_TAP_TOKEN` secret.
 
 ### Fixed

@@ -144,9 +144,9 @@ struct PanelView: View {
                 links(gap: 5, bookmarks: .hidden)
                 links(gap: 3, bookmarks: .hidden)
             }
-            // Room for the menu button on the right, the same on the left so the links
-            // stay centered under the notch.
-            .padding(.horizontal, onShowMenu == nil ? 0 : 22)
+            // Room for the menu button on the right (20pt, 4pt from the edge, 6pt apart from
+            // the links), the same on the left so the links stay centered under the notch.
+            .padding(.horizontal, onShowMenu == nil ? 0 : 30)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
                 if let onShowMenu {
@@ -297,6 +297,11 @@ private struct JumpLink: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
+                // A section that needs you: its count in a tinted badge, or a dot before
+                // the title when it has no count (Context on a production cluster).
+                if let dot, count == nil {
+                    Circle().fill(dot).frame(width: 6, height: 6)
+                }
                 if let symbol {
                     Image(systemName: symbol)
                         .font(.system(size: 10, weight: .semibold))
@@ -309,11 +314,18 @@ private struct JumpLink: View {
                         .underline(isHovered)
                 }
                 if let count {
-                    Text(count)
-                        .font(PanelFont.labelNumber)
-                        .foregroundColor(NotchStyle.secondaryText)
+                    if let dot {
+                        Text(count)
+                            .font(PanelFont.labelNumber)
+                            .foregroundColor(dot)
+                            .padding(.horizontal, 5)
+                            .background(Capsule().fill(dot.opacity(0.2)))
+                    } else {
+                        Text(count)
+                            .font(PanelFont.labelNumber)
+                            .foregroundColor(NotchStyle.secondaryText)
+                    }
                 }
-                if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
             }
             .contentShape(Rectangle())
         }

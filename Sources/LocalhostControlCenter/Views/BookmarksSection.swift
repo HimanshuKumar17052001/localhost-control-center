@@ -14,12 +14,7 @@ struct BookmarksSection: View {
 
     var body: some View {
         PanelSection(title: "Bookmarks", count: String(bookmarks.bookmarks.count)) {
-            HStack(spacing: 8) {
-                Button("Add") { startAdding() }
-                    .buttonStyle(QuietButtonStyle())
-                    .help("Add a bookmark")
-                IconButton(symbol: "ellipsis", help: "Import or export bookmarks", action: showFileMenu)
-            }
+            IconButton(symbol: "ellipsis", help: "New bookmark, import or export", action: showFileMenu)
         } content: {
             VStack(spacing: 0) {
                 if let message = bookmarks.fileNotice {
@@ -53,6 +48,10 @@ struct BookmarksSection: View {
                             }
                         )
                     }
+                }
+                if !bookmarks.bookmarks.isEmpty && form == nil {
+                    // Adding lives in the list as a plain +, after the last bookmark.
+                    AddBookmarkRow(onAdd: startAdding)
                 }
             }
         }
@@ -93,6 +92,8 @@ struct BookmarksSection: View {
     private func showFileMenu() {
         let menu = ClosureMenu()
         menu.addHeader("Bookmarks")
+        menu.add("New Bookmark…", checked: false, enabled: true, action: startAdding)
+        menu.addSeparator()
         menu.add("Import…", checked: false, enabled: true, action: importFile)
         menu.add("Export…", checked: false, enabled: !bookmarks.bookmarks.isEmpty, action: exportFile)
         menu.popUpAtMouse()
@@ -372,22 +373,19 @@ private struct EmptyBookmarksRow: View {
     @FocusState private var focus: RowFocus?
     @ObservedObject private var keyboard = KeyboardNavigation.shared
 
-    private static let hint = "Bookmark a command from its row, or add one here"
+    private static let hint = "Bookmark a command from its row, or press + to add one"
 
     var body: some View {
         HStack(spacing: 8) {
             RowIcon(symbol: "bookmark")
-            // Add sits on the title line, so the hint has the row's full width.
             RowText {
                 Text("No bookmarks").font(PanelFont.title).foregroundColor(NotchStyle.secondaryText)
-                Spacer(minLength: 4)
-                Button("Add", action: onAdd)
-                    .buttonStyle(QuietButtonStyle())
-                    .help("Add a bookmark")
-                    .focused($focus, equals: .action(0))
             } detail: {
                 Text(EmptyBookmarksRow.hint).truncationMode(.tail)
             }
+            Spacer(minLength: 4)
+            IconButton(symbol: "plus", help: "New bookmark", action: onAdd)
+                .focused($focus, equals: .action(0))
         }
         .panelRow(hovered: isHovered || keyboard.reveals(focus))
         .onHover { isHovered = $0 }
@@ -399,5 +397,35 @@ private struct EmptyBookmarksRow: View {
             RowCommand(title: "Add a bookmark", action: onAdd),
             RowCommand(title: "Import bookmarks…", action: onImport),
         ])
+    }
+}
+
+/// After the last bookmark: a + that opens the form for a new one.
+private struct AddBookmarkRow: View {
+    let onAdd: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: onAdd) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
+                    .frame(width: 16)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 22)
+            .background(
+                RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
+                    .fill(Color.white.opacity(isHovered ? 0.06 : 0))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("New bookmark")
+        .accessibilityLabel("New bookmark")
+        .reportsRowFrame()
     }
 }
