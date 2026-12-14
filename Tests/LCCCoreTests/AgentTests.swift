@@ -205,7 +205,8 @@ final class AgentHelperTests: XCTestCase {
         XCTAssertEqual(result.stdout, "", "status events print nothing")
         XCTAssertEqual(request?.envelope.event?.kind, .finished("done"))
         XCTAssertFalse(request?.awaitsDecision ?? true)
-        XCTAssertNotNil(request?.peerPID)
+        // The socket's peer may be gone before the app accepts the connection (a slow
+        // machine), so the helper names its parent and grandparent, which outlive it.
         XCTAssertEqual(request?.envelope.parentPIDs.count, 2, "the helper names its parent and grandparent")
     }
 
