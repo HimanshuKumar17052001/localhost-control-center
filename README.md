@@ -135,7 +135,23 @@ swift test
 
 ## zsh hook setup
 
-On every launch the app copies its hook to `~/Library/Application Support/LocalhostControlCenter/lcc.zsh`. It never edits `~/.zshrc` for you. Add this line to `~/.zshrc` (the menu bar item **Copy zsh Hook Setup** puts it on the clipboard):
+On every launch the app copies its hook to `~/Library/Application Support/LocalhostControlCenter/lcc.zsh`. `~/.zshrc` needs one line that loads it.
+
+The simplest way: choose **Set Up zsh Hook…** in the menu bar item (or **Add to ~/.zshrc…** in the Commands section). The app shows the line, and only after you click **Add Line** does it:
+
+- save a copy of the file as `~/.zshrc.lcc-backup-<date>` (readable only by you);
+- add a comment and the line at the end.
+
+It never adds the line twice. A `~/.zshrc` that links into a dotfiles repository stays a link; the change goes to the file it points to. **Remove zsh Hook from ~/.zshrc…** takes out the comment and the line, nothing else, again after a copy.
+
+The app leaves `~/.zshrc` alone, and says why, if:
+
+- the file already has a line that mentions the hook in another form, such as one pasted with curly quotes. Here it offers to replace that line, after showing it.
+- a line adds text to `~/.zshrc` itself each time a terminal starts, which can repeat without end;
+- the file is larger than 1 MB, or is not text;
+- `~/.zshenv` sets `ZDOTDIR`, so zsh reads a `.zshrc` elsewhere.
+
+Or add the line yourself (**Copy zsh Hook Setup** puts it on the clipboard). Paste it into an editor, not through a chat app, which may turn its straight quotes into curly ones:
 
 ```sh
 [[ -r "$HOME/Library/Application Support/LocalhostControlCenter/lcc.zsh" ]] && source "$HOME/Library/Application Support/LocalhostControlCenter/lcc.zsh"

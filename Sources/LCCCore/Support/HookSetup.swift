@@ -12,7 +12,8 @@ public enum HookSetupError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Installing the zsh hook where ~/.zshrc can source it. The app never edits ~/.zshrc itself.
+/// Installing the zsh hook where ~/.zshrc can source it. ~/.zshrc itself changes only
+/// through `ZshrcEditor`, when the user chooses Set Up zsh Hook or Remove zsh Hook.
 public enum HookSetup {
     /// The line users add to ~/.zshrc. It uses $HOME so it works for any user.
     public static let zshrcLine =

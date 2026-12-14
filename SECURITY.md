@@ -19,7 +19,8 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - run `kubectl config use-context` when you switch the context;
 - read kubeconfig and AWS config, credentials and cache files (keys and tokens are dropped while parsing);
 - listen on a Unix socket for events from the zsh hook;
-- write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour.
+- write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour;
+- add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600).
 
 Problems worth reporting include:
 
@@ -27,6 +28,7 @@ Problems worth reporting include:
 - making the app stop or kill something you did not pick, such as a VM's port forwarder, a macOS service or another user's process;
 - a secret shown on screen that the redactor should hide, or written to disk;
 - making Re-run or Restart run anything other than the original command line;
+- making Set Up or Remove zsh Hook change anything in `~/.zshrc` other than its comment and its one line, or change it without your confirmation;
 - the zsh hook running code from an event, a file or a command line;
 - the app reading files in folders macOS guards with a permission prompt, or sending anything over the network.
 

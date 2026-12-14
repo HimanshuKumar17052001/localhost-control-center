@@ -258,7 +258,7 @@ private struct HookSetupHelp: View {
                     }
                 }
             }
-            Text("Long commands (10s+) and failures (2s+) show up here. Add this line to ~/.zshrc:")
+            Text("Long commands (10s+) and failures (2s+) show up here once ~/.zshrc has this line. The app can add it for you, after asking:")
                 .font(PanelFont.detail)
                 .foregroundColor(NotchStyle.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -267,13 +267,17 @@ private struct HookSetupHelp: View {
                     .font(PanelFont.detailCode)
                     .foregroundColor(NotchStyle.secondaryText)
                     .textSelection(.enabled)
-                    .lineLimit(3)
+                    .lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 IconButton(symbol: copied ? "checkmark" : "doc.on.doc", help: "Copy line", tint: copied ? NotchStyle.success : NotchStyle.secondaryText) {
                     Clipboard.copy(HookSetup.zshrcLine)
                     copied = true
                 }
+            }
+            RowAction(symbol: "plus", label: "Add to ~/.zshrc…", tint: NotchStyle.info,
+                      help: "Shows the change and saves a copy of ~/.zshrc before making it", rowHovered: true) {
+                NotificationCenter.default.post(name: zshHookSetupRequested, object: nil)
             }
             Text("Start a command with a space to keep it private. Events stay on this Mac.")
                 .font(PanelFont.detail)

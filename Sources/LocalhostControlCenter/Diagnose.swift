@@ -242,9 +242,14 @@ enum Diagnose {
 
     private static func zshrcState() -> String {
         let path = (NSHomeDirectory() as NSString).appendingPathComponent(".zshrc")
-        guard FileManager.default.fileExists(atPath: path) else { return "no ~/.zshrc" }
-        guard let contents = try? String(contentsOfFile: path, encoding: .utf8) else { return "could not read ~/.zshrc" }
-        return contents.contains("LocalhostControlCenter/lcc.zsh") ? "yes" : "no"
+        let zdotdir = ZshrcEditor.zdotdirIsSet() ? " (~/.zshenv sets ZDOTDIR, so zsh may read another .zshrc)" : ""
+        switch ZshrcEditor.state(of: path) {
+        case .missing: return "no ~/.zshrc" + zdotdir
+        case .notSetUp: return "no" + zdotdir
+        case .setUp: return "yes" + zdotdir
+        case .otherLine(let lines): return "no, but a line mentions the hook in another form (\(ZshrcEditor.describe(lines)))" + zdotdir
+        case .problem(let reason): return reason
+        }
     }
 
     /// Runs async work from this synchronous report. Returns nil on timeout.
