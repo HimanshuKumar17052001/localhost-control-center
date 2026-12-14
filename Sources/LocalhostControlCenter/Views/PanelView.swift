@@ -19,6 +19,7 @@ struct PanelView: View {
     @ObservedObject var kube: KubeStore
     @ObservedObject var aws: AWSStore
     @ObservedObject var disk: DiskStore
+    @ObservedObject var agents: AgentsStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
     /// Opens the menu bar item's menu from the panel, for when macOS hides the item
@@ -36,6 +37,9 @@ struct PanelView: View {
     private static let bottomPadding: CGFloat = 6
 
     private var showsContext: Bool { kube.current != nil || aws.status != nil }
+
+    /// Agents only with a session, a prompt or a connected agent.
+    private var showsAgents: Bool { !agents.sessions.isEmpty || !agents.approvals.isEmpty || !agents.connected.isEmpty }
 
     private var isScrollable: Bool { contentHeight > NotchLayout.maxViewportHeight + 0.5 }
 
@@ -69,6 +73,9 @@ struct PanelView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
+                        if showsAgents {
+                            AgentsSection(agents: agents).id(PanelTab.agents)
+                        }
                         if showsContext {
                             ContextSection(kube: kube, aws: aws).id(PanelTab.context)
                         }
@@ -183,6 +190,7 @@ struct PanelView: View {
     private var tabs: [PanelTab] {
         PanelTab.allCases.filter { tab in
             switch tab {
+            case .agents: return showsAgents
             case .context: return showsContext
             case .bookmarks: return !bookmarks.bookmarks.isEmpty
             case .disk: return disk.showsLow
@@ -216,7 +224,7 @@ struct PanelView: View {
                 if hiddenBelow > 0 {
                     proxy.scrollTo(PanelView.endID, anchor: .bottom)
                 } else {
-                    proxy.scrollTo(showsContext ? PanelTab.context : PanelTab.ports, anchor: .top)
+                    proxy.scrollTo(showsAgents ? PanelTab.agents : showsContext ? PanelTab.context : PanelTab.ports, anchor: .top)
                 }
             }
         } label: {
@@ -240,6 +248,7 @@ struct PanelView: View {
     /// The same numbers as the section headers and the collapsed notch.
     private func count(for tab: PanelTab) -> String? {
         switch tab {
+        case .agents: return agents.sessions.isEmpty ? nil : String(agents.sessions.filter { !$0.state.isOver }.count)
         case .context: return nil
         case .ports: return (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)
         case .containers: return containers.countsLabel
@@ -251,6 +260,9 @@ struct PanelView: View {
 
     private func dot(for tab: PanelTab) -> Color? {
         switch tab {
+        case .agents:
+            if !agents.approvals.isEmpty { return NotchStyle.warning }
+            return agents.needsAttention ? NotchStyle.failure : nil
         case .context:
             if kube.isProduction { return NotchStyle.failure }
             return aws.isExpiringSoon ? NotchStyle.warning : nil

@@ -30,11 +30,12 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable {
     /// Process names the agent runs under, for finding it above its hook process.
     public var processNames: [String] {
         switch self {
-        case .claude: return ["claude"]
+        // Installed through npm, a JavaScript agent runs as node.
+        case .claude: return ["claude", "node"]
         case .codex: return ["codex"]
         case .kiro: return ["kiro-cli", "kiro-cli-chat", "q", "kiro"]
-        case .gemini: return ["gemini"]
-        case .cursor: return ["cursor-agent"]
+        case .gemini: return ["gemini", "node"]
+        case .cursor: return ["cursor-agent", "node"]
         }
     }
 }
@@ -105,12 +106,15 @@ public struct AgentEnvelope: Equatable, Sendable {
     /// Seconds the helper waits for a decision; 0 when it does not wait.
     public var wait: Int
     public var payload: [String: JSONValue]
+    /// The helper's parent and grandparent: one of them is the agent.
+    public var parentPIDs: [Int32]
 
-    public init(agent: AgentKind, hookEvent: String, wait: Int, payload: [String: JSONValue]) {
+    public init(agent: AgentKind, hookEvent: String, wait: Int, payload: [String: JSONValue], parentPIDs: [Int32] = []) {
         self.agent = agent
         self.hookEvent = hookEvent
         self.wait = wait
         self.payload = payload
+        self.parentPIDs = parentPIDs
     }
 
     public static func decode(line: String) -> AgentEnvelope? {
@@ -121,10 +125,12 @@ public struct AgentEnvelope: Equatable, Sendable {
               let agent = object["agent"]?.stringValue.flatMap(AgentKind.init(rawValue:)),
               let event = object["event"]?.stringValue, !event.isEmpty, event.count <= 64 else { return nil }
         let wait = max(0, min(object["wait"]?.intValue ?? 0, 3600))
+        let parents = [object["ppid"]?.intValue, object["gppid"]?.intValue]
+            .compactMap { $0 }.filter { $0 > 1 && $0 <= Int(Int32.max) }.map { Int32($0) }
         guard case .object(let payload)? = object["payload"] else {
-            return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: [:])
+            return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: [:], parentPIDs: parents)
         }
-        return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: payload)
+        return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: payload, parentPIDs: parents)
     }
 
     /// What happened, in terms the panel understands. Nil for events the app ignores.

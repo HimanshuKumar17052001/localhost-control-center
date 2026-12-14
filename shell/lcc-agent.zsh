@@ -40,10 +40,17 @@ _lcc_agent_main() {
   [[ $event == PermissionRequest ]] && wait=${LCC_AGENT_WAIT:-60}
   [[ $wait == <0-3600> ]] || wait=60
 
+  # The agent is the parent (it ran this directly) or the grandparent (through a
+  # shell). Both are named now: this helper and that shell are gone by the time the
+  # app looks, the agent is not.
+  local parent=$PPID grandparent=
+  grandparent=$(ps -o ppid= -p $parent 2>/dev/null)
+  grandparent=${grandparent//[^0-9]/}
+
   zmodload zsh/net/socket 2>/dev/null || return 0
   zsocket $sock 2>/dev/null || return 0
   local fd=$REPLY reply=
-  print -r -u $fd -- "{\"v\":1,\"agent\":\"$agent\",\"event\":\"$event\",\"wait\":$wait,\"payload\":$payload}" 2>/dev/null
+  print -r -u $fd -- "{\"v\":1,\"agent\":\"$agent\",\"event\":\"$event\",\"wait\":$wait,\"ppid\":$parent,\"gppid\":${grandparent:-0},\"payload\":$payload}" 2>/dev/null
   if (( wait > 0 )) && read -r -t $wait -u $fd reply 2>/dev/null && [[ -n $reply ]]; then
     print -r -- $reply
   fi

@@ -137,6 +137,17 @@ public enum AgentConnector {
         return (parts[0], parts[1], parts[2]) >= (2, 1, 335)
     }
 
+    /// `claude --version` from the usual install places, or nil when Claude Code is
+    /// not found or does not answer within 5 seconds.
+    public static func claudeVersionOutput(home: String = NSHomeDirectory()) -> String? {
+        let candidates = ["\(home)/.local/bin/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude",
+                          "\(home)/.claude/local/claude", "\(home)/.npm-global/bin/claude"]
+        guard let binary = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }),
+              let output = try? ProcessRunner.run(executable: binary, arguments: ["--version"], timeout: 5),
+              output.status == 0 else { return nil }
+        return output.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: - State
 
     public static func state(of agent: AgentKind, home: String = NSHomeDirectory()) -> State {

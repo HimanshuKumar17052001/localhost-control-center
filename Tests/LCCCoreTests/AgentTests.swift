@@ -206,6 +206,7 @@ final class AgentHelperTests: XCTestCase {
         XCTAssertEqual(request?.envelope.event?.kind, .finished("done"))
         XCTAssertFalse(request?.awaitsDecision ?? true)
         XCTAssertNotNil(request?.peerPID)
+        XCTAssertEqual(request?.envelope.parentPIDs.count, 2, "the helper names its parent and grandparent")
     }
 
     func testADecisionClickedInTheNotchReachesTheAgent() throws {
@@ -270,5 +271,31 @@ final class AgentHelperTests: XCTestCase {
         _ = try runHelper("claude", "Stop\",\"wait\":9,\"x", payload: "{}", socket: socket)
         Thread.sleep(forTimeInterval: 0.3)
         XCTAssertEqual(count, 0)
+    }
+}
+
+final class AgentAlertTests: XCTestCase {
+    private func transition(_ state: AgentState, detail: String? = "Bash: npm test") -> AgentTransition {
+        AgentTransition(session: AgentSession(id: "claude:s1", agent: .claude, sessionID: "s1", cwd: "/Users/a/shop", pid: 4,
+                                              state: state, since: Date(), detail: detail, lastEvent: Date(), pendingApprovals: []),
+                        previous: .working)
+    }
+
+    func testToastsSayWhatTheAgentNeedsAndHideDetailsByDefault() throws {
+        let approval = try XCTUnwrap(FlashAlertFactory.agentAlert(for: transition(.needsApproval)))
+        XCTAssertEqual(approval.title, "Claude Code needs approval")
+        XCTAssertEqual(approval.subtitle, "shop · Bash: npm test")
+        XCTAssertEqual(approval.severity, .warning)
+        XCTAssertEqual(approval.targetTab, .agents)
+        let hidden = approval.toastText(.hide)
+        XCTAssertEqual(hidden.title, "Claude Code needs approval")
+        XCTAssertNil(hidden.subtitle, "no folder or command on a shared screen")
+
+        let failed = try XCTUnwrap(FlashAlertFactory.agentAlert(for: transition(.failed("Rate limited"), detail: "Rate limited")))
+        XCTAssertEqual(failed.severity, .error)
+        XCTAssertEqual(failed.toastText(.hide).title, "Claude Code failed")
+        XCTAssertEqual(FlashAlertFactory.agentAlert(for: transition(.endedAbruptly))?.title, "Claude Code ended abruptly")
+        XCTAssertNil(FlashAlertFactory.agentAlert(for: transition(.working)), "working is not news")
+        XCTAssertNil(FlashAlertFactory.agentAlert(for: transition(.paused)))
     }
 }

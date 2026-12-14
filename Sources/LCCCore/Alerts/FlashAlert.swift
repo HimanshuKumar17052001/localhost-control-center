@@ -3,6 +3,8 @@ import Foundation
 /// Tabs of the expanded notch panel.
 /// Sections of the expanded panel, in display order. The header chips jump to them.
 public enum PanelTab: String, CaseIterable, Hashable, Sendable {
+    /// Coding agents' sessions and their permission prompts; only while there are some.
+    case agents
     /// kubectl context and AWS session.
     case context
     case ports
@@ -15,6 +17,7 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
 
     public var title: String {
         switch self {
+        case .agents: return "Agents"
         case .context: return "Context"
         case .ports: return "Ports"
         case .containers: return "Containers"
@@ -137,6 +140,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case port
         /// The startup disk is almost full.
         case disk
+        /// A coding agent needs approval or input, failed, or ended abruptly.
+        case agent
     }
 
     public let id: UUID
@@ -213,6 +218,9 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case (.port, .error): return "xmark.octagon.fill"
         case (.port, _): return "checkmark.circle.fill"
         case (.disk, _): return "exclamationmark.triangle.fill"
+        case (.agent, .error): return "xmark.octagon.fill"
+        case (.agent, .success): return "checkmark.circle.fill"
+        case (.agent, _): return "hand.raised.fill"
         }
     }
 
@@ -225,6 +233,7 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         case .aws: return "key"
         case .port: return "network"
         case .disk: return "internaldrive"
+        case .agent: return "sparkles"
         }
     }
 
