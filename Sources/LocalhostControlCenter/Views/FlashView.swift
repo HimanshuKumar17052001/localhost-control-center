@@ -76,7 +76,11 @@ struct ToastView: View {
         var size = measure(alert, details: details)
         if let action = alert.action {
             for succeeded in [true, false] {
-                let result = FlashAlertFactory.alert(forActionResult: action, succeeded: succeeded)
+                var message: String?
+                if succeeded, case .stopContainer(_, _, let port) = action.kind {
+                    message = FlashAlertFactory.portStatusAfterStop(port: port, listeners: [])
+                }
+                let result = FlashAlertFactory.alert(forActionResult: action, succeeded: succeeded, message: message)
                 size.width = max(size.width, measure(result, details: details).width)
             }
         }

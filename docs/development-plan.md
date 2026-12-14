@@ -20,8 +20,10 @@ Start in [PortsStore](../Sources/LocalhostControlCenter/Models/PortsStore.swift)
 
 ### 2. Verify the port after a container stops
 
-- [ ] Preserve Docker’s stop result, then rescan the affected host port. Report each outcome in the existing toast.
+- [x] Preserve Docker’s stop result, then rescan the affected host port. Report each outcome in the existing toast.
 - **Release check.** A successful stop followed by an empty scan can say “Port is free.” If another listener remains, the result names it. If the rescan fails, the result confirms the container stopped and says the port could not be checked. A Docker error retains its own explanation.
+
+Verified in the bundled UI with a simulated Docker Engine and real loopback listeners. The toast reported a released port, a replacement listener, and a Docker stop failure. Regression tests also cover an unavailable port scan.
 
 Start in [AppDelegate](../Sources/LocalhostControlCenter/AppDelegate.swift) and [FlashAlert](../Sources/LCCCore/Alerts/FlashAlert.swift).
 
