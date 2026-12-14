@@ -352,37 +352,120 @@ final class ZshHookTests: XCTestCase {
         XCTAssertEqual(CommandEventDecoder.decode(line: normal.stdout)?.quick, false)
     }
 
-    func testProductionCheckKnowsWhichCommandsChangeACluster() throws {
+    /// Commands that may change a cluster, and commands that only read one or are
+    /// something else. The hook's production check and the app's Re-run must agree.
+    static let clusterChanges = [
+        "kubectl delete pod x", "kubectl -n pay apply -f x.yaml", "kubectl rollout restart deploy/api",
+        "kubectl scale --replicas=0 deploy/x", "kubectl drain node-1", "kubectl patch deploy x -p '{}'",
+        "helm upgrade api ./chart", "helm uninstall api", "FOO=1 /usr/local/bin/kubectl delete ns x",
+        "kubectl --context prod -n x delete pod y", "kubectl create ns x", "kubectl replace --force -f x.yaml",
+        "kubectl edit deploy x", "kubectl set image deploy/x app=img:2", "kubectl label node n1 role=db --overwrite",
+        "kubectl annotate pod x a=b", "kubectl cordon node-1", "kubectl taint nodes n1 key=v:NoSchedule",
+        "kubectl rollout undo deploy/x", "kubectl exec -it api -- sh", "kubectl cp ./f api:/tmp/f",
+        "kubectl run tmp --image=busybox", "kubectl debug node/n1 -it --image=busybox",
+        "kubectl auth reconcile -f rbac.yaml", "kubectl certificate approve csr-1", "kubectl neat get pod x",
+        "helm delete api", "helm del api", "helm un api", "helm rollback api 3", "helm install api ./chart",
+        "helm test api", "helm secrets upgrade api ./chart", "helm push chart.tgz oci://registry",
+        "oc delete pod x", "oc new-project x", "kubecolor delete pod x", "kubectl.1.29 delete pod x",
+        "cd web && kubectl apply -f .", "kubectl get pods -o name | xargs kubectl delete",
+        "sudo -u admin kubectl delete pod x", "env -u X KUBECONFIG=~/prod kubectl delete pod x",
+        "time helm upgrade api .", "if true; then kubectl delete pod x; fi", "(kubectl delete pod x)",
+        "{ kubectl delete pod x; }", "while true; do kubectl scale deploy x --replicas=0; done",
+        "watch -n 5 kubectl delete pod x", "microk8s kubectl apply -f x.yaml", "minikube kubectl -- delete pod x",
+        "nohup helm upgrade api . &"
+    ]
+    static let clusterReads = [
+        "kubectl get pods", "kubectl rollout status deploy/api", "kubectl rollout history deploy/api",
+        "kubectl describe pod x", "kubectl logs -f api", "kubectl -n kube-system top pods",
+        "kubectl auth can-i delete pods", "kubectl config use-context dev", "kubectl port-forward svc/api 8080:80",
+        "kubectl diff -f x.yaml", "kubectl explain pods", "kubectl version", "kubectl", "kubectl --help",
+        "helm list -A", "helm status api", "helm history api", "helm template api ./chart", "helm repo update",
+        "helm dependency build", "helm diff upgrade api ./chart", "helm lint ./chart", "oc whoami", "oc project dev",
+        "kubectl get po | xargs -I {} kubectl get {}", "echo kubectl delete", "echo 'kubectl delete pod x'",
+        "grep kubectl notes.txt", "brew upgrade kubectl helm", "ls -la", "git push", "make deploy"
+    ]
+
+    func testHookAndAppAgreeOnWhichCommandsMayChangeACluster() throws {
+        let commands = Self.clusterChanges + Self.clusterReads
         let script = #"""
-        source "$1"
-        for c in "kubectl delete pod x" "kubectl get pods" "kubectl -n pay apply -f x.yaml" "kubectl rollout restart deploy/api" \
-                 "kubectl rollout status deploy/api" "kubectl describe pod x" "kubectl logs -f api" "kubectl scale --replicas=0 deploy/x" \
-                 "kubectl drain node-1" "kubectl patch deploy x -p '{}'" "helm upgrade api ./chart" "helm uninstall api" "helm list" \
-                 "FOO=1 /usr/local/bin/kubectl delete ns x" "kubectl --context prod -n x delete pod y" "ls -la" "echo kubectl delete"; do
-          _lcc_prod_changes "$c" && print -r -- "change:$c" || print -r -- "read:$c"
-        done
+        source "$1"; shift
+        for c in "$@"; do _lcc_prod_changes "$c" && print 1 || print 0; done
         """#
-        let result = try TestSupport.runZsh(script, arguments: [hook], environment: ["LCC_FORCE": "1"])
+        let result = try TestSupport.runZsh(script, arguments: [hook] + commands, environment: ["LCC_FORCE": "1"])
+        let hookSays = result.stdout.split(separator: "\n").map { $0 == "1" }
+        XCTAssertEqual(hookSays.count, commands.count, result.stderr)
+        for (index, command) in commands.enumerated() where index < hookSays.count {
+            let expected = index < Self.clusterChanges.count
+            XCTAssertEqual(hookSays[index], expected, "hook: \(command)")
+            XCTAssertEqual(ShellCommand.containsClusterChange(command), expected, "app: \(command)")
+        }
+    }
+
+    /// Every command of the line is checked against its own context, aliases
+    /// expanded, so a production change after `&&` or behind an alias still asks.
+    func testProductionCheckFindsTheContextOfEachChangeInTheLine() throws {
+        let directory = try TestSupport.makeShortTempDirectory()
+        defer { try? FileManager.default.removeItem(atPath: directory) }
+        try "current-context: dev\n".write(toFile: directory + "/default", atomically: true, encoding: .utf8)
+        try "current-context: prod-eks\n".write(toFile: directory + "/prod", atomically: true, encoding: .utf8)
+        try "on\nprod-eks\n".write(toFile: directory + "/marks", atomically: true, encoding: .utf8)
+        let commands = [
+            "kubectl get pods", "kubectl delete pod x",
+            "kubectl get pods && kubectl --context prod-eks delete pod x",
+            "kubectl --context prod-eks get pods; kubectl delete pod x",
+            "k --context prod-eks delete pod x", "kprod delete pod x", "deploy",
+            "KUBECONFIG=~/prod helm uninstall api", "env KUBECONFIG=$HOME/prod kubectl cordon node-1",
+            "kubectl --context prod-eks rollout status deploy/x", "echo kubectl --context prod-eks delete pod x"
+        ]
+        let script = #"""
+        source "$1"; shift
+        alias k=kubectl kprod='kubectl --kubeconfig ~/prod' deploy='cd /tmp && kubectl --context prod-eks apply -f .'
+        for c in "$@"; do
+          _lcc_prod_target "$c" && print -r -- "$REPLY" || print none
+        done
+        _lcc_prod_changes "k get pods | grep api && k --context prod-eks delete pod x"
+        print -r -- "${(j:|:)reply}"
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook] + commands, environment: [
+            "LCC_FORCE": "1", "HOME": directory, "KUBECONFIG": directory + "/default", "LCC_PROD_FILE": directory + "/marks"
+        ])
         XCTAssertEqual(result.stdout, """
-        change:kubectl delete pod x
-        read:kubectl get pods
-        change:kubectl -n pay apply -f x.yaml
-        change:kubectl rollout restart deploy/api
-        read:kubectl rollout status deploy/api
-        read:kubectl describe pod x
-        read:kubectl logs -f api
-        change:kubectl scale --replicas=0 deploy/x
-        change:kubectl drain node-1
-        change:kubectl patch deploy x -p '{}'
-        change:helm upgrade api ./chart
-        change:helm uninstall api
-        read:helm list
-        change:FOO=1 /usr/local/bin/kubectl delete ns x
-        change:kubectl --context prod -n x delete pod y
-        read:ls -la
-        read:echo kubectl delete
+        none
+        none
+        prod-eks
+        none
+        prod-eks
+        prod-eks
+        prod-eks
+        prod-eks
+        prod-eks
+        none
+        none
+        kubectl --context prod-eks delete pod x
 
         """, result.stderr)
+    }
+
+    /// Only the shell knows its aliases, so the hook tells the app which commands
+    /// may change a cluster; the app then offers Copy instead of Re-run.
+    func testEventsSayWhenACommandMayChangeACluster() throws {
+        let systemSockets = ["/var/run/mDNSResponder", "/var/run/syslog", "/private/var/run/mDNSResponder"]
+        guard let anySocket = systemSockets.first(where: DockerSocketLocator.isUnixSocket) else {
+            throw XCTSkip("No system Unix socket found to satisfy the hook's -S check")
+        }
+        let script = #"""
+        source "$1"
+        _lcc_send() { [[ $1 == *shell_env* ]] || print -r -- "$1" }
+        alias k=kubectl
+        _lcc_preexec "k delete pod x"; true; _lcc_precmd
+        _lcc_preexec "k get pods"; true; _lcc_precmd
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook],
+                                            environment: ["LCC_FORCE": "1", "LCC_MIN_SECONDS": "0", "LCC_SOCKET": anySocket])
+        let events = result.stdout.split(separator: "\n").compactMap { CommandEventDecoder.decode(line: String($0)) }
+        XCTAssertEqual(events.map(\.command), ["k delete pod x", "k get pods"], result.stdout + result.stderr)
+        XCTAssertEqual(events.map(\.clusterChange), [true, false])
+        XCTAssertFalse(ShellCommand.containsClusterChange("k delete pod x"), "the app cannot see the alias")
     }
 
     /// The context comes from --context, else from the first kubeconfig file that sets

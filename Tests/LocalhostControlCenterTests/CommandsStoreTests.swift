@@ -18,5 +18,8 @@ final class CommandsStoreTests: XCTestCase {
         }
         let read = CommandEvent(command: "kubectl get deployments", exitCode: 0, durationSeconds: 12)
         XCTAssertFalse(CommandRecord(event: read).requiresTerminalReview)
+        // An alias the hook expanded: only its flag shows that this changes a cluster.
+        let alias = CommandEvent(command: "k delete pod fixture", exitCode: 0, durationSeconds: 12, clusterChange: true)
+        XCTAssertTrue(CommandRecord(event: alias).requiresTerminalReview)
     }
 }

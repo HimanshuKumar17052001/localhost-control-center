@@ -13,7 +13,8 @@ struct CommandRecord: Identifiable, Hashable {
     init(event: CommandEvent) {
         self.event = event
         self.display = Redactor.redact(event.command)
-        self.requiresTerminalReview = event.prodContext != nil || ShellCommand.containsClusterChange(event.command)
+        self.requiresTerminalReview = event.prodContext != nil || event.clusterChange
+            || ShellCommand.containsClusterChange(event.command)
     }
 }
 
