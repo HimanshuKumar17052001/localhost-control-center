@@ -20,6 +20,9 @@ struct PanelView: View {
     @ObservedObject var disk: DiskStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
+    /// Opens the menu bar item's menu from the panel, for when macOS hides the item
+    /// behind the notch on a full menu bar.
+    var onShowMenu: (() -> Void)?
 
     @State private var headerHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
@@ -122,6 +125,16 @@ struct PanelView: View {
                 links(gap: 8)
                 links(gap: 5)
                 links(gap: 3)
+            }
+            // Room for the menu button on the right, the same on the left so the links
+            // stay centered under the notch.
+            .padding(.horizontal, onShowMenu == nil ? 0 : 22)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                if let onShowMenu {
+                    IconButton(symbol: "ellipsis.circle", help: "Menu: Open Panel (⌃⌥⌘L), hook setup, sounds, Quit", action: onShowMenu)
+                        .padding(.trailing, 4)
+                }
             }
             .frame(height: 22)
 

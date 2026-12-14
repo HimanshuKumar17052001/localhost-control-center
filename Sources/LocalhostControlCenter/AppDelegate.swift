@@ -16,6 +16,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private var notchController: NotchWindowController?
     private var statusItem: NSStatusItem?
+    private let panelHotKey = PanelHotKey()
+    private var panelHotKeyRegistered = false
     private var hookInstallError: String?
     private var cancellables = Set<AnyCancellable>()
 
@@ -93,7 +95,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, kube: self.kube, aws: self.aws, disk: self.disk, onHeightChange: onHeight
+                commands: self.commands, kube: self.kube, aws: self.aws, disk: self.disk, onHeightChange: onHeight,
+                onShowMenu: { [unowned self] in self.showMenuFromPanel() }
             )
         }
         notchController = controller
@@ -101,6 +104,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // appears with empty or placeholder counters.
         showNotchWhenReady(controller)
 
+        // Register before the menu is built, so Open Panel shows the shortcut.
+        panelHotKeyRegistered = panelHotKey.register()
+        NotificationCenter.default.addObserver(forName: panelHotKeyPressed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.togglePanelFromKeyboard() }
+        }
         setUpStatusItem()
 
         // `--open-panel` opens the panel once at launch, and the distributed
@@ -250,7 +258,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func rebuildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
 
-        menu.addItem(makeItem("Open Panel", action: #selector(openPanel)))
+        let open = makeItem("Open Panel", action: #selector(openPanel))
+        if panelHotKeyRegistered {
+            // Shown for reference; the shortcut itself works from any app.
+            open.keyEquivalent = PanelHotKey.keyEquivalent
+            open.keyEquivalentModifierMask = PanelHotKey.modifiers
+        }
+        menu.addItem(open)
         menu.addItem(makeItem("Copy zsh Hook Setup", action: #selector(copyHookSetup)))
         if let hookInstallError {
             menu.addItem(makeInfoItem("Hook not installed: \(hookInstallError)"))
@@ -387,6 +401,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func openPanel() {
         state.expand()
         notchController?.focusPanel()
+    }
+
+    /// Control-Option-Command-L: opens the panel with the keyboard in it, or closes it.
+    private func togglePanelFromKeyboard() {
+        if state.isExpanded {
+            state.collapse()
+        } else {
+            openPanel()
+        }
+    }
+
+    /// The menu bar item's menu, from the panel's menu button.
+    private func showMenuFromPanel() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        rebuildMenu(menu)
+        // A click opens it at the pointer. From the keyboard or VoiceOver the pointer may
+        // be anywhere, so it opens under the button at the panel's top right instead.
+        var point = NSEvent.mouseLocation
+        if let body = notchController?.panelBodyFrame, !body.contains(point) {
+            point = NSPoint(x: body.maxX - 30, y: body.maxY - 24)
+        }
+        menu.popUp(positioning: nil, at: point, in: nil)
     }
 
     @objc private func copyHookSetup() {
