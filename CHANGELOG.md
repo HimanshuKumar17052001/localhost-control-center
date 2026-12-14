@@ -4,6 +4,11 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- Control-Option-Command-L opens and closes the panel from any app, with the keyboard in it. It needs no permission and can be turned off with `defaults write dev.localhostcontrolcenter.app panelHotKey -bool NO`.
+- A **⋯** button at the top right of the panel opens the menu bar item's menu, which macOS can hide behind the notch when the menu bar is full.
+
 ### Fixed
 
 - Tab scrolls the panel to the row it focuses, so a row below the visible part ("2 more below") no longer takes focus unseen.

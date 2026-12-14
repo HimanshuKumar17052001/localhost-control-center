@@ -92,6 +92,13 @@ final class NotchWindowController {
         installKeyMonitor()
     }
 
+    /// The open panel's body on screen, for placing a menu opened from its header.
+    var panelBodyFrame: CGRect? {
+        guard state.isExpanded else { return nil }
+        let rects = targetParams.hitRects(windowFrame: window.frame)
+        return rects.count > 1 ? rects[1] : nil
+    }
+
     /// Opened from the menu bar item: take keyboard focus so Esc works at once. The
     /// panel may take the keyboard only once `apply` has run for the open state, on
     /// the next turn of the run loop.
