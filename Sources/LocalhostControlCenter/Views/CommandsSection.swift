@@ -31,9 +31,9 @@ struct CommandsSection: View {
                 if commands.records.isEmpty && !commands.hookWorks {
                     HookSetupHelp(isListening: commands.isListening, onRetry: commands.serverError == nil ? nil : { commands.start() })
                 } else if commands.records.isEmpty {
-                    // The hook has reported before: one quiet row. The info button opens
-                    // the setup below it (and closes it again).
-                    CompactNote(symbol: "terminal", text: "No commands since launch") {
+                    // The hook has reported: one quiet row that says when. The info button
+                    // opens the setup below it (and closes it again).
+                    CompactNote(symbol: "terminal", text: emptyText, detail: emptyDetail) {
                         IconButton(
                             symbol: showsSetup ? "info.circle.fill" : "info.circle",
                             help: showsSetup ? "Hide hook setup" : "Show hook setup",
@@ -57,6 +57,22 @@ struct CommandsSection: View {
         }
         .onReceive(state.$isExpanded.removeDuplicates()) { open in
             if !open && showsSetup { showsSetup = false }
+        }
+    }
+
+    private var emptyText: String {
+        if case .reportedBefore = commands.hookStatus { return "No shell has reported since launch" }
+        return "No commands since launch"
+    }
+
+    private var emptyDetail: String? {
+        switch commands.hookStatus {
+        case .connected(let at):
+            return "Hook reported at \(at.formatted(date: .omitted, time: .shortened))"
+        case .reportedBefore:
+            return "Worked before. A new tab reports at once."
+        case .notSetUp:
+            return nil
         }
     }
 }
