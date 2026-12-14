@@ -64,6 +64,26 @@ Toasts for long and failed commands, the port-taken toast and the production che
   A click elsewhere on the row opens the app that runs the engine: Docker Desktop, OrbStack or Rancher Desktop. Colima has no app. Neither Docker Desktop nor OrbStack can open at a single container, so the app opens at its main window.
 
   A toast appears below the notch when a running container exits, turns unhealthy or crash loops under a restart policy. It says why, from Docker's own inspect answer (asked with a 1 second limit): `Out of memory (reported by Docker)` only when Docker set its OOM flag, otherwise the exit code in words (`137: stopped by a kill signal`, `143: asked to stop`, `139: crashed (segmentation fault)`, `Exit 1: the app crashed`), and a restart loop reads as `api restarted 4 times` from 3 restarts. Without an answer in time it falls back to the bare exit code. A stopped container's row in the panel says the same, with how long ago.
+- **Agents**: the sessions of the coding agents you connect — Claude Code, Codex, Kiro and Gemini CLI — at the top of the panel, each with its project and state:
+  - working;
+  - waiting for you;
+  - needs approval;
+  - paused (Ctrl-Z);
+  - finished;
+  - failed (with the reason, such as a rate limit);
+  - interrupted;
+  - ended;
+  - ended abruptly (the process went away without saying so: a crash, `kill -9` or a closed terminal).
+
+  A toast says when a session needs approval or input, fails or ends abruptly, and when a turn of 30 seconds or more finishes. With **Toast Details** hidden, a toast names only the agent and what it needs.
+
+  **Permission prompts from Claude Code, Codex and Kiro can be answered in the notch.** A card shows the tool and its command, with **Allow**, **Deny**, **Allow for this session** (only when the agent itself offers it for the session) and **Answer in Terminal**. Safety rules:
+  - Nothing is ever allowed without your click on that card.
+  - Allow and Deny respond only after the card has been shown for a second, so a click meant for something else can't land on it.
+  - With no click within 60 seconds (`LCC_AGENT_WAIT`), the agent asks in its terminal as usual. **Answer in Terminal** hands over at once.
+  - Gemini CLI's hooks can't allow, so its prompts stay in the terminal.
+
+  See [Coding agents](#coding-agents).
 - **Commands**: a zsh hook reports commands that ran longer than 10 seconds, and failed commands (non-zero exit) that ran longer than 2 seconds. When one finishes, a toast hangs below the notch with the command, its duration (or `exit 1` in red) and its directory. A failure also has a different glyph shape (an octagon instead of a circle), so it reads without color. The toast is sized to its text and stays below the menu bar: while it shows, the wing counters fade and the strip narrows to the notch, so the menus beside the notch are never covered. It stays 4 seconds (8 for a failure, 10 for one with a button), the time stops while the pointer is on it (a toast with a button keeps at least 2 seconds after the pointer leaves), and a click opens the panel at Commands. A toast's one button has its own click, which never opens the panel; after it, the toast's text changes in place to the result for 4 seconds. VoiceOver reads each toast as it appears and can press its button. **Toast Details** in the menu bar item is **Hide** by default: a command toast then names only the program (`npm failed`, `exit 1`, `after 43s`), and toasts leave out folders, AWS profiles and account IDs and cluster names, so a shared screen does not show them. Ports, process and container names stay. **Show** adds the full command, the folder and the names. The panel always shows everything. The last 25 commands are listed with exit status, duration, directory and time. Hover a row to copy the command or see the exact time. Most rows also offer Re-run in a new terminal window. A `kubectl`, `oc` or `helm` command that may change a cluster (see Production check) offers Copy only, so you can check the target in your terminal first. Commands stopped with Ctrl-C (exit 130) are listed as interrupted without a toast or sound. The hook setup note in that section disappears as soon as the hook reports anything, which a configured shell does at its first prompt, so a new terminal tab is enough. The empty row then says `Hook reported at 17:02`, or after an app restart `No shell has reported since launch` until a shell reports again (a new tab reports at once; shells already open report with their next command or change of `AWS_PROFILE` or `KUBECONFIG`). Its (i) button opens the setup note again (click again, or close the panel, to hide it). The menu bar item's menu says the same on its **Shell events** line.
 - **Bookmarks**: commands you run often, such as a port-forward or a dev server, saved below Commands. Hover a command row and click the bookmark (or choose **Bookmark** from its actions) to save it with the folder it ran in; the form opens with both filled in, and you can add a name. **Add** in the section header (or on the row shown while the list is empty) opens the same form to type one: the command, an optional name, and an optional folder such as `~/code/shop`. Hover a bookmark to copy it or run it in a new terminal window in its folder, the same way as Re-run. A command that may change a cluster (see Production check) offers Copy only, so you can check the target in your terminal first. A bookmark whose folder is gone does not run; the section says so. The **⋯** on a row edits, moves up or down, or deletes it (no confirmation). The **⋯** in the section header imports or exports the list as JSON: import adds the file's bookmarks after yours and skips ones you already have. Bookmarks are kept in `~/Library/Application Support/LocalhostControlCenter/bookmarks.json`, readable by your user only. If that file cannot be read, the app keeps it as `bookmarks.json.corrupt-<date>`, starts an empty list and says so, so it is never overwritten.
 - **Context**: the panel's first section shows the kubectl cluster by its short name (`prod-eks` for `arn:aws:eks:…:cluster/prod-eks`, GKE `gke_project_zone_cluster` and Teleport `proxy.example.com-cluster` names are cut the same way; hover for the full name), its namespace, and a labeled **Switch** menu (runs `kubectl config use-context`). **Mark prod** on the row (or **Production Contexts** in the menu bar item) marks a context as production: it then shows a red `Prod` badge in the panel and a red dot in the collapsed notch (grey otherwise). The active AWS profile shows its account ID and region; for long-lived keys the account is decoded offline from the access key ID, and the key itself is not kept. SSO sessions and assumed roles also count down to their expiry, amber under 10 minutes and red under 2; a toast appears at 5 minutes and again when they expire, and the right wing shows the minutes left from 10 minutes. Long-lived keys show no countdown. The first time the current context is marked production, the section offers once to *Also ask y/N in the terminal before changes* to it: **Turn on** or **Not now** (see [Production check](#production-check)); **Production Check in Terminal** in the menu bar item turns it on or off later.
@@ -140,6 +160,19 @@ swift test
 ```
 
 `swift build`, `swift run` and `swift test` accept `--disable-sandbox`. You only need it when the shell itself already runs inside a sandbox (some CI runners and coding agents), where SwiftPM's own sandbox cannot start. The build script always passes it.
+
+## Coding agents
+
+**Connect Agents** in the menu bar item lists the agents found on this Mac (their config folder exists). **Connect** shows exactly what changes before anything does:
+
+- **Claude Code:** hooks merged into `~/.claude/settings.json`. Its other settings stay; the file is rewritten in sorted key order.
+- **Codex:** hooks merged into `~/.codex/hooks.json`. Codex runs new hooks only after you trust them once: in Codex, type `/hooks`.
+- **Kiro:** a file of the app's own, `~/.kiro/hooks/localhost-control-center.json`.
+- **Gemini CLI:** hooks merged into `~/.gemini/settings.json`. Status only.
+
+Before a change, a copy of the file is saved as `<file>.lcc-backup-<date>` (mode 0600). The app's entries are never added twice, a file that isn't valid JSON is never overwritten, and **Disconnect** takes out only the app's entries. Every hook runs the app's helper, `~/Library/Application Support/LocalhostControlCenter/lcc-agent.zsh`, which passes the hook's JSON to the app over a socket only your user can open (`agents.sock`, mode 0600). When the app isn't running, the helper exits at once and prints nothing, so the agent goes on as usual.
+
+Cursor's command-line agent is listed when it runs, but isn't connected: its hooks are only partly supported yet.
 
 ## zsh hook setup
 

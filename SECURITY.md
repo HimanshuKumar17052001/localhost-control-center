@@ -19,6 +19,8 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - run `kubectl config use-context` when you switch the context;
 - read kubeconfig and AWS config, credentials and cache files (keys and tokens are dropped while parsing);
 - listen on a Unix socket for events from the zsh hook;
+- listen on a second socket (`agents.sock`, mode 0600) for coding agents' hook events, and answer an agent's permission prompt with the choice you clicked in the notch;
+- add its hook entries to a coding agent's config (Claude Code, Codex, Kiro, Gemini CLI) when you choose Connect, after saving a copy, and remove them when you choose Disconnect;
 - write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour;
 - add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600).
 
@@ -30,6 +32,8 @@ Problems worth reporting include:
 - making Re-run or Restart run anything other than the original command line;
 - making Set Up or Remove zsh Hook change anything in `~/.zshrc` other than its comment and its one line, or change it without your confirmation;
 - the zsh hook running code from an event, a file or a command line;
+- an agent's permission prompt answered without your click on that prompt's card, or an agent socket that another user or a non-hook process can use to get a decision;
+- Connect or Disconnect changing anything in an agent's config other than the app's own entries;
 - the app reading files in folders macOS guards with a permission prompt, or sending anything over the network.
 
 ## Known limitation
