@@ -113,17 +113,31 @@ _lcc_read_only() {
 
 # True when the line may change a Kubernetes cluster: some command in it, in any
 # part of a list or pipeline, runs kubectl, kubecolor, oc or helm with a subcommand
-# that is not read-only. Aliases are expanded; shell keywords, VAR=value and
-# wrappers such as sudo, env, xargs, watch and microk8s are skipped. Those commands
-# go to $reply, one per element, so their contexts can be checked.
+# that is not read-only. Shell keywords, VAR=value and wrappers such as sudo, env,
+# xargs, watch, microk8s and Teleport's tsh are skipped. The line is read twice,
+# with aliases expanded and as typed, so an alias such as kubectl='tsh kubectl'
+# never hides a change the typed words show. Those commands go to $reply, one per
+# element, so their contexts can be checked.
 _lcc_prod_changes() {
   emulate -L zsh
+  local -a found
+  _lcc_cluster_scan "$1" 1 && found+=("${reply[@]}")
+  _lcc_cluster_scan "$1" 0 && found+=("${reply[@]}")
+  reply=("${(@u)found}")
+  (( ${#reply} ))
+}
+
+# One reading of line $1 for _lcc_prod_changes; $2 is 1 to expand aliases.
+_lcc_cluster_scan() {
+  emulate -L zsh
   setopt extendedglob
+  local expand=${2:-1}
   local -a words seg positional expanded
   local -a keywords=('!' '{' '}' '(' ')' if then else elif fi do done while until esac coproc nocorrect)
   local -A wrappers=(sudo '-u -g -C -h -p -U -r -t' env '-u -C -S -P' time '' nohup '' exec '-a'
     command '' builtin '' noglob '' nice '-n' caffeinate '-t -w' xargs '-E -I -J -L -n -P -R -S -s'
-    watch '-n' microk8s '' k3s '' minikube '')
+    watch '-n' microk8s '' k3s '' minikube ''
+    tsh '--proxy --user --cluster -l --login -i --identity --auth -J --jumphost -k --add-keys-to-agent --ttl --mfa-mode')
   local -a takes_value=(-n --namespace --context --kube-context --kubeconfig --cluster --user
     -l --selector -o --output -c --container -s --server --token --as --as-group --as-uid
     --request-timeout --certificate-authority --client-certificate --client-key --cache-dir
@@ -148,7 +162,7 @@ _lcc_prod_changes() {
         skip=0
       elif [[ -n $wrapper && $w == -?* ]]; then
         (( ${${=wrappers[$wrapper]}[(Ie)$w]} )) && skip=1
-      elif (( expansions < 16 && ${+aliases[$w]} && ! ${expanded[(Ie)$w]} )); then
+      elif (( expand && expansions < 16 && ${+aliases[$w]} && ! ${expanded[(Ie)$w]} )); then
         # Expand the alias in place and read the same position again.
         expanded+=$w
         (( expansions++ ))

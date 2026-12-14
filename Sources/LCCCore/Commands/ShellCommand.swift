@@ -79,7 +79,10 @@ public enum ShellCommand {
         "watch": ["-n"],
         "microk8s": [],
         "k3s": [],
-        "minikube": []
+        "minikube": [],
+        // Teleport: `tsh kubectl ...` runs kubectl against the cluster tsh logged in to.
+        "tsh": ["--proxy", "--user", "--cluster", "-l", "--login", "-i", "--identity", "--auth", "-J",
+                "--jumphost", "-k", "--add-keys-to-agent", "--ttl", "--mfa-mode"]
     ]
 
     static func changesCluster(_ words: [String]) -> Bool {

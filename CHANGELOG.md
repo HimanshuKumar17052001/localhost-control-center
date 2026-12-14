@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- The production check missed `kubectl` commands in a shell where `kubectl` is an alias for another command, such as Teleport's `kubectl='tsh kubectl'`, a regression in 0.2.0. `tsh kubectl` now counts as kubectl, and the hook reads each line both with aliases expanded and as typed, so an alias never hides a change.
+
 ### Changed
 
 - The Commands section stops showing hook setup as soon as a configured shell reports, at its first prompt, instead of after the first long or failed command. Its empty row says when the hook reported this launch, or that it reported on an earlier launch and no shell has since. The menu's Shell events line says the same.

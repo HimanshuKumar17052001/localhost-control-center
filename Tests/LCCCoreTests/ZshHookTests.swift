@@ -372,7 +372,8 @@ final class ZshHookTests: XCTestCase {
         "time helm upgrade api .", "if true; then kubectl delete pod x; fi", "(kubectl delete pod x)",
         "{ kubectl delete pod x; }", "while true; do kubectl scale deploy x --replicas=0; done",
         "watch -n 5 kubectl delete pod x", "microk8s kubectl apply -f x.yaml", "minikube kubectl -- delete pod x",
-        "nohup helm upgrade api . &"
+        "nohup helm upgrade api . &", "tsh kubectl delete pod x",
+        "tsh --proxy teleport.example.com kubectl apply -f x.yaml"
     ]
     static let clusterReads = [
         "kubectl get pods", "kubectl rollout status deploy/api", "kubectl rollout history deploy/api",
@@ -382,8 +383,33 @@ final class ZshHookTests: XCTestCase {
         "helm list -A", "helm status api", "helm history api", "helm template api ./chart", "helm repo update",
         "helm dependency build", "helm diff upgrade api ./chart", "helm lint ./chart", "oc whoami", "oc project dev",
         "kubectl get po | xargs -I {} kubectl get {}", "echo kubectl delete", "echo 'kubectl delete pod x'",
-        "grep kubectl notes.txt", "brew upgrade kubectl helm", "ls -la", "git push", "make deploy"
+        "grep kubectl notes.txt", "brew upgrade kubectl helm", "ls -la", "git push", "make deploy",
+        "tsh kubectl get pods", "tsh kube login uat", "tsh ssh root@host", "tsh status"
     ]
+
+    /// An alias must never hide a change its typed words show: kubectl='tsh kubectl'
+    /// (Teleport) or a wrapper the hook does not know.
+    func testAliasesNeverHideAClusterChange() throws {
+        let script = #"""
+        source "$1"
+        alias kubectl='tsh kubectl' kd='kubectl delete' kx='mywrapper kubectl'
+        for c in "kubectl delete pod x" "kd pod x" "kubectl get pods" "tsh kube login uat"; do
+          _lcc_prod_changes "$c" && print -r -- "change:$c" || print -r -- "read:$c"
+        done
+        unalias kubectl
+        alias kubectl='mywrapper kubectl'
+        _lcc_prod_changes "kubectl delete pod x" && print "unknown wrapper:change" || print "unknown wrapper:read"
+        """#
+        let result = try TestSupport.runZsh(script, arguments: [hook], environment: ["LCC_FORCE": "1"])
+        XCTAssertEqual(result.stdout, """
+        change:kubectl delete pod x
+        change:kd pod x
+        read:kubectl get pods
+        read:tsh kube login uat
+        unknown wrapper:change
+
+        """, result.stderr)
+    }
 
     func testHookAndAppAgreeOnWhichCommandsMayChangeACluster() throws {
         let commands = Self.clusterChanges + Self.clusterReads
