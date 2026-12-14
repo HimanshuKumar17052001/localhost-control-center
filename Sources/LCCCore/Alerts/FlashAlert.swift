@@ -8,6 +8,8 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
     case ports
     case containers
     case commands
+    /// Saved commands.
+    case bookmarks
     /// Only while the disk is almost full.
     case disk
 
@@ -17,6 +19,7 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
         case .ports: return "Ports"
         case .containers: return "Containers"
         case .commands: return "Commands"
+        case .bookmarks: return "Bookmarks"
         case .disk: return "Disk"
         }
     }

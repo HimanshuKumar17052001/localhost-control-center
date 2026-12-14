@@ -33,6 +33,11 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("ports.json")
     }
 
+    /// <appSupport>/bookmarks.json: saved commands, readable by the user only.
+    public var bookmarksPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("bookmarks.json")
+    }
+
     /// <appSupport>/run: short-lived .command files for Re-run and Restart.
     public var runDirectory: String {
         (appSupportDirectory as NSString).appendingPathComponent("run")
@@ -49,6 +54,7 @@ public struct AppPaths: Sendable {
     public static var eventSocketPath: String { current.eventSocketPath }
     public static var installedHookPath: String { current.installedHookPath }
     public static var portBookPath: String { current.portBookPath }
+    public static var bookmarksPath: String { current.bookmarksPath }
     public static var runDirectory: String { current.runDirectory }
     public static var prodCheckPath: String { current.prodCheckPath }
 }

@@ -22,6 +22,7 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
   The details refresh every 5 seconds while open.
 - A click on a container row opens the app that runs Docker: Docker Desktop, OrbStack or Rancher Desktop.
+- **Bookmarks**, a section below Commands for commands you run often, such as a port-forward or a dev server. **Bookmark** on a command row (a button on hover, and an action in the row's menu) opens a form with the command and its folder filled in; **Add** in the section header types one in. Each bookmark can be copied or run in a new terminal window in its folder, with the same launcher and rules as Re-run: a command that may change a cluster is Copy only, and a missing folder stops it with a message. Bookmarks can be edited, moved up or down, and deleted, and imported or exported as JSON from the section header's menu (import skips ones you already have). They are kept in `bookmarks.json` in the app's Application Support folder, readable by your user only; a file that cannot be read is kept aside as `bookmarks.json.corrupt-<date>`, never overwritten.
 
 ### Changed
 

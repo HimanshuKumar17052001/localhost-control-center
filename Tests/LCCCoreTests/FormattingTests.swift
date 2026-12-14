@@ -55,6 +55,7 @@ final class AppPathsTests: XCTestCase {
         XCTAssertEqual(paths.appSupportDirectory, "/Users/me/Library/Application Support/LocalhostControlCenter")
         XCTAssertEqual(paths.eventSocketPath, "/Users/me/Library/Application Support/LocalhostControlCenter/events.sock")
         XCTAssertEqual(paths.installedHookPath, "/Users/me/Library/Application Support/LocalhostControlCenter/lcc.zsh")
+        XCTAssertEqual(paths.bookmarksPath, "/Users/me/Library/Application Support/LocalhostControlCenter/bookmarks.json")
     }
 
     func testDefaultSocketPathFitsSunPath() {
