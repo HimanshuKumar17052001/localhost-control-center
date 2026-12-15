@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- A short README: what the app does, how to install and open it, three steps to set it up, and new screenshots. The details moved to a [user guide](docs/guide.md) and an [architecture](docs/architecture.md) page.
+
 ## [0.3.1] - 2026-12-15
 
 Answer an agent's prompt right in its toast, and a prompt leaves the notch the moment it's answered anywhere else. The panel is calmer and easier to read, and the Homebrew cask now updates itself.

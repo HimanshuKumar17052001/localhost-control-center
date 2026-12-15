@@ -83,7 +83,7 @@ jobs:
           brew install --cask HimanshuKumar17052001/tap/localhost-control-center
           ```
 
-          Or download the DMG below, open it and drag the app to Applications. The app is signed ad hoc and not notarized, so macOS asks before the first launch: see [Opening an app that is not notarized](https://github.com/@REPO@/blob/@TAG@/README.md#opening-an-app-that-is-not-notarized).
+          Or download the DMG below, open it and drag the app to Applications. The app is signed ad hoc and not notarized, so macOS asks before the first launch: see [First launch](https://github.com/@REPO@/blob/@TAG@/README.md#first-launch).
 
           To check that a download was built by this workflow from this tag:
 

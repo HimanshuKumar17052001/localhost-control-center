@@ -4,8 +4,8 @@ Thanks for helping. Bug reports, fixes and small, focused features are welcome. 
 
 ## Before you start
 
-- **Bugs**: open an issue with the bug report form. The output of `--diagnose` (see the README's [Diagnostics](README.md#diagnostics)) usually shows the cause; remove anything private from it first.
-- **Features**: open an issue before writing code. The notch is meant to stay glanceable, so a feature that adds a row, a badge or a toast to everyone's screen needs a clear case: what goes wrong silently today, and how the app would say so in one line. Agent status and image or volume management are out of scope on purpose.
+- **Bugs**: open an issue with the bug report form. The output of `--diagnose` (see [Diagnostics](docs/guide.md#diagnostics) in the user guide) usually shows the cause; remove anything private from it first.
+- **Features**: open an issue before writing code. The notch is meant to stay glanceable, so a feature that adds a row, a badge or a toast to everyone's screen needs a clear case: what goes wrong silently today, and how the app would say so in one line. Image and volume management are out of scope on purpose: Docker Desktop and OrbStack do that well.
 - **Security problems**: never in a public issue. See [SECURITY.md](SECURITY.md).
 
 ## Set up
@@ -20,14 +20,14 @@ swift test
 ./scripts/build-app.sh --install    # quits a running copy, installs to ~/Applications and opens it
 ```
 
-Only one copy can run at a time, because the zsh hook talks to a single socket. Quit a copy installed with Homebrew or from a DMG before you run your own build. `./scripts/dev-signing.sh` (once) keeps macOS permissions across rebuilds; the README's [Why it is not sandboxed](README.md#why-it-is-not-sandboxed-or-on-the-app-store) section explains it.
+Only one copy can run at a time, because the zsh hook talks to a single socket. Quit a copy installed with Homebrew or from a DMG before you run your own build. `./scripts/dev-signing.sh` (once) keeps macOS permissions across rebuilds; [Why it is not sandboxed](docs/architecture.md#why-it-is-not-sandboxed) explains it.
 
 ## Where code goes
 
 - **LCCCore** holds everything that works without a window: parsing (`lsof`, `ps`, kubeconfig, AWS files, Docker responses, command lines), the rules for what may be killed or stopped, toast text, and the notch geometry and motion math. Changes there come with XCTest cases in `Tests/LCCCoreTests`.
 - **LocalhostControlCenter** holds the AppKit and SwiftUI side: the notch window, the views, and the stores that poll LCCCore off the main thread.
 - **shell/lcc.zsh** is the zsh hook. `ZshHookTests` run it in a real zsh.
-- The README's [Architecture](README.md#architecture) section maps the folders.
+- [Architecture](docs/architecture.md) maps the folders and explains how the notch is drawn.
 
 There are no third-party dependencies, and new ones need a strong reason.
 
@@ -45,8 +45,8 @@ There are no third-party dependencies, and new ones need a strong reason.
 
 - `swift test` passes. CI also runs `zsh -n shell/lcc.zsh` and builds the app bundle on every pull request.
 - For anything on screen, try it in the built app and add a screenshot or a short recording to the pull request. If you can, check a Mac without a notch too: the app then draws its own pill at the top of the screen.
-- For motion changes, the README's `motionLog` setting records each frame.
-- Update README.md when behavior changes, and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
+- For motion changes, the `motionLog` setting ([Developer settings](docs/architecture.md#developer-settings)) records each frame.
+- Update the [user guide](docs/guide.md) when behavior changes (the README only when the overview or install steps do), and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
 
 ## Commits and pull requests
 

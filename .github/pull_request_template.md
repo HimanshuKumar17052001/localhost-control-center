@@ -7,4 +7,4 @@
 - [ ] `swift test` passes
 - [ ] Tried it in the built app (`./scripts/build-app.sh --install`)
 - [ ] Screenshots or a short recording, for anything on screen
-- [ ] README.md and the Unreleased section of CHANGELOG.md updated, if behavior changed
+- [ ] docs/guide.md (or README.md) and the Unreleased section of CHANGELOG.md updated, if behavior changed
