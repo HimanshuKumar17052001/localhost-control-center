@@ -78,6 +78,8 @@ public struct FlashAction: Hashable, Sendable {
         case installUpdate(version: String)
         /// Answers a coding agent's permission prompt.
         case answerApproval(id: UUID, decision: AgentDecision)
+        /// Brings the terminal or editor an agent session runs in forward, at its tab.
+        case showAgent(sessionID: String)
     }
 
     public var kind: Kind
@@ -98,7 +100,7 @@ public struct FlashAction: Hashable, Sendable {
         switch kind {
         case .stopProcess, .stopContainer: return true
         case .answerApproval(_, let decision): return decision == .deny
-        case .openAirPlaySettings, .installUpdate: return false
+        case .openAirPlaySettings, .installUpdate, .showAgent: return false
         }
     }
 
@@ -184,7 +186,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     /// (container names, ports and sizes are not hidden).
     public var brief: FlashBrief?
     /// One button on the toast, for the one obvious fix. It has its own click; the rest
-    /// of the toast still opens the panel.
+    /// of the toast still opens the panel, except on an agent's toast with Show, where
+    /// it shows the agent too.
     public var action: FlashAction?
     /// A second button, before the first: Deny next to Allow on an agent's prompt.
     public var secondaryAction: FlashAction?
@@ -509,6 +512,14 @@ public enum FlashAlertFactory {
             }
             return FlashAlert(kind: .agent, severity: decision == .deny ? .info : .success, title: title,
                               subtitle: message, targetTab: .agents, createdAt: now)
+        case .showAgent:
+            // Showing needs no result line: the terminal itself comes forward. This is
+            // the line for when it could not.
+            return FlashAlert(
+                kind: .agent, severity: succeeded ? .info : .warning,
+                title: succeeded ? "Brought forward" : "Could not bring it forward",
+                subtitle: message ?? (succeeded ? nil : "The app is no longer running."), targetTab: .agents, createdAt: now
+            )
         case .installUpdate(let version):
             if !succeeded {
                 return FlashAlert(

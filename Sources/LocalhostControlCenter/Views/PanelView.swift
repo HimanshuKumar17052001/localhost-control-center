@@ -78,7 +78,7 @@ struct PanelView: View {
                             UpdateNote(release: release, current: updates.currentText) { _ = updates.install() }
                         }
                         if showsAgents {
-                            AgentsSection(agents: agents).id(PanelTab.agents)
+                            AgentsSection(agents: agents, state: state).id(PanelTab.agents)
                         }
                         if showsContext {
                             ContextSection(kube: kube, aws: aws).id(PanelTab.context)

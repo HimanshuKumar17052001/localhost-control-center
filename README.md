@@ -17,7 +17,7 @@ Free and open source (MIT), native Swift, no dependencies, no analytics. Nothing
 ## What it does
 
 - **Ports**: every listening port and the program behind it. Stop one in a click. When a command fails because its port is taken, a toast names the holder and offers to stop it.
-- **Coding agents**: Claude Code, Codex, Kiro and Gemini CLI sessions at a glance. Allow or deny an agent's permission prompt right from the notch.
+- **Coding agents**: Claude Code, Codex, Kiro and Gemini CLI sessions at a glance. Allow or deny an agent's permission prompt right from the notch, and click an agent's toast to jump to its terminal tab or editor.
 - **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop. Start, stop and restart, see CPU and memory, and find out why one stopped.
 - **Commands**: a toast when a long command finishes or one fails. Re-run, copy or bookmark it.
 - **Bookmarks**: the commands you run often, one click away.
@@ -76,7 +76,7 @@ The app checks GitHub every 6 hours and tells you when a new version is out. **U
 - **Nothing happens without a click.** Before stopping a process, the app checks that it's still the same one.
 - **Agents ask you first.** A prompt is never allowed without your click on **Allow**. If you don't answer within 60 seconds, the agent asks in its terminal as usual.
 - **Secrets stay hidden.** Tokens and passwords in commands are shown as `•••`.
-- **No special permissions.** No Accessibility, Screen Recording or admin rights.
+- **No special permissions.** No Accessibility, Screen Recording or admin rights. Only when you jump to an agent in Terminal or iTerm2 does macOS ask once whether the app may select its tab.
 
 ## Uninstall
 

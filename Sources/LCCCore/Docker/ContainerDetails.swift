@@ -142,8 +142,19 @@ public enum DockerDate {
 public struct DockerApp: Hashable, Sendable {
     public var name: String
     public var bundleIdentifier: String
+    /// The app that draws the window, when it is not the app itself. Docker.app runs in
+    /// the background (com.docker.backend), so opening it again while it runs shows
+    /// nothing; its Dashboard belongs to the "Docker Desktop" app inside it.
+    public var windowBundleIdentifier: String?
 
-    public static let dockerDesktop = DockerApp(name: "Docker Desktop", bundleIdentifier: "com.docker.docker")
+    public init(name: String, bundleIdentifier: String, windowBundleIdentifier: String? = nil) {
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.windowBundleIdentifier = windowBundleIdentifier
+    }
+
+    public static let dockerDesktop = DockerApp(name: "Docker Desktop", bundleIdentifier: "com.docker.docker",
+                                                windowBundleIdentifier: "com.electron.dockerdesktop")
     public static let orbStack = DockerApp(name: "OrbStack", bundleIdentifier: "dev.kdrag0n.MacVirt")
     public static let rancherDesktop = DockerApp(name: "Rancher Desktop", bundleIdentifier: "io.rancherdesktop.app")
 

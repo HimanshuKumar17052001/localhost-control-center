@@ -43,6 +43,9 @@ final class AgentsStore: ObservableObject {
     private var watch: Task<Void, Never>?
     /// When each session started working, to toast only turns that took a while.
     private var workingSince: [String: Date] = [:]
+    /// The agent process each session's app was looked up for (0 when none was found
+    /// above the hook), so the lookup runs once per process, not on every event.
+    private var hostLookedUp: [String: Int32] = [:]
     /// Seconds an approval card is shown before Allow and Deny respond.
     static let armDelay: TimeInterval = 1
     /// A finished turn that ran at least this long gets a toast.
@@ -122,6 +125,16 @@ final class AgentsStore: ObservableObject {
         return nil
     }
 
+    // MARK: - Showing an agent
+
+    /// Brings the terminal or editor the session runs in forward, at its tab when the
+    /// app can. False when that app is not known or no longer runs.
+    @discardableResult
+    func showHost(of sessionID: String) -> Bool {
+        guard let host = state.sessions[sessionID]?.host else { return false }
+        return AgentHostFocus.bringForward(host)
+    }
+
     // MARK: - Events
 
     private func receive(_ request: AgentSocketServer.Request) {
@@ -152,7 +165,12 @@ final class AgentsStore: ObservableObject {
             approvals.append(approval)
             added = approval
         }
-        apply(state.apply(event, pid: pid, approvalID: added?.id))
+        var host: AgentHost?
+        if hostLookedUp[key] != (pid ?? 0) {
+            hostLookedUp[key] = pid ?? 0
+            host = AgentHostFocus.find(agentPID: pid, hint: envelope.hostHint)
+        }
+        apply(state.apply(event, pid: pid, approvalID: added?.id, host: host))
         reconcile()
         if let added { onApprovalRequested?(added) }
     }
@@ -230,6 +248,7 @@ final class AgentsStore: ObservableObject {
             }
         }
         state.prune(livePIDs: live)
+        hostLookedUp = hostLookedUp.filter { state.sessions[$0.key] != nil }
         // Approvals whose helper outlived its deadline (should not happen) go too.
         resolve(approvals.filter { $0.deadline.addingTimeInterval(5) < Date() }.map(\.id))
         reconcile()

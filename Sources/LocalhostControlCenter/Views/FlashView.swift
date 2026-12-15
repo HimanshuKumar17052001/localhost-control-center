@@ -6,7 +6,8 @@ import SwiftUI
 /// and its duration (or "exit 1") on the first line, the working directory on the
 /// second, and at most one button on a third. A failure differs by glyph shape
 /// (octagon, triangle) and by its exit code, not only by color. Clicking it opens the
-/// panel at the related section; the button takes its own click.
+/// panel at the related section, or, on an agent's toast with Show, brings the agent's
+/// terminal forward; the button takes its own click.
 /// The current toast, or the last one while it animates away.
 struct ToastHost: View {
     @ObservedObject var alerts: AlertCenter
@@ -78,6 +79,8 @@ struct ToastView: View {
     static func size(for alert: FlashAlert, details: ToastDetails) -> CGSize {
         var size = measure(alert, details: details)
         for action in [alert.secondaryAction, alert.action].compactMap({ $0 }) {
+            // Show leaves no result line: the agent's window comes forward instead.
+            if case .showAgent = action.kind { continue }
             for succeeded in [true, false] {
                 var message: String?
                 if succeeded, case .stopContainer(_, _, let port) = action.kind {

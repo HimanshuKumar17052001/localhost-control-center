@@ -280,15 +280,29 @@ final class ContainersStore: ObservableObject {
         )
     }
 
-    /// Opens Docker Desktop, OrbStack or Rancher Desktop, whichever runs the engine.
+    /// Opens Docker Desktop, OrbStack or Rancher Desktop, whichever runs the engine,
+    /// with its window in front. Docker Desktop's window belongs to the app inside
+    /// Docker.app, which is opened when it runs: opening Docker.app again would only
+    /// reach its background process and show nothing.
     func openDockerApp() {
         guard let app = dockerApp else { return }
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleIdentifier) else {
+        let window = app.windowBundleIdentifier.flatMap {
+            NSRunningApplication.runningApplications(withBundleIdentifier: $0).first { !$0.isTerminated }?.bundleURL
+        }
+        guard let url = window ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: app.bundleIdentifier) else {
             actionMessageFromPorts = false
             actionMessage = "\(app.name) is not installed in Applications."
             return
         }
-        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] _, error in
+            guard let error else { return }
+            Task { @MainActor in
+                self?.actionMessageFromPorts = false
+                self?.actionMessage = "Could not open \(app.name): \(error.localizedDescription)"
+            }
+        }
     }
 
     /// What Docker says it uses on disk (images, containers, volumes, build cache), for

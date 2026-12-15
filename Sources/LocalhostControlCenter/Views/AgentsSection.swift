@@ -4,6 +4,8 @@ import SwiftUI
 /// Coding agents' sessions, with their permission prompts on top.
 struct AgentsSection: View {
     @ObservedObject var agents: AgentsStore
+    /// Closed when an agent's terminal comes forward: the user is going there.
+    let state: NotchState
 
     var body: some View {
         PanelSection(title: "Agents", count: agents.sessions.isEmpty ? nil : String(agents.sessions.filter { !$0.state.isOver }.count)) {
@@ -24,7 +26,11 @@ struct AgentsSection: View {
                     CompactNote(symbol: "exclamationmark.triangle", text: "Not listening for agents", detail: error, tint: NotchStyle.warning)
                 }
                 ForEach(agents.approvals) { approval in
-                    ApprovalCard(approval: approval) { agents.decide(approval.id, $0) }
+                    ApprovalCard(approval: approval) { decision in
+                        agents.decide(approval.id, decision)
+                        // Answering in the terminal: take the user there.
+                        if decision == .answerInTerminal, agents.showHost(of: approval.sessionKey) { state.collapse() }
+                    }
                 }
                 if agents.sessions.isEmpty && agents.approvals.isEmpty {
                     CompactNote(symbol: "terminal", text: "No agent sessions",
@@ -33,10 +39,18 @@ struct AgentsSection: View {
                     // A session whose prompt has a card above is said once, by the card.
                     let asking = Set(agents.approvals.map(\.sessionKey))
                     ForEach(agents.sessions.filter { !asking.contains($0.id) }) { session in
-                        AgentRow(session: session)
+                        AgentRow(session: session) { show(session) }
                     }
                 }
             }
+        }
+    }
+
+    private func show(_ session: AgentSession) {
+        if agents.showHost(of: session.id) {
+            state.collapse()
+        } else if let host = session.host {
+            agents.actionMessage = "\(host.name) is no longer running."
         }
     }
 }
@@ -104,7 +118,7 @@ private struct ApprovalCard: View {
                 Spacer(minLength: 4)
                 Button("In Terminal") { decide(.answerInTerminal) }
                     .buttonStyle(QuietButtonStyle())
-                    .help("Answer in the terminal: the agent asks there now")
+                    .help("Answer in the terminal: the agent asks there now, and its terminal comes forward")
                 Group {
                     RowAction(symbol: "xmark", label: "Deny", tint: NotchStyle.secondaryText,
                               help: "Deny this request. The agent is told you denied it.", rowHovered: true) { decide(.deny) }
@@ -152,12 +166,19 @@ private struct ApprovalCard: View {
     }
 }
 
-/// One agent session: the agent, its project, its state and for how long.
+/// One agent session: the agent, its project, its state and for how long. Hovered,
+/// it offers Show in the terminal or editor the agent runs in.
 private struct AgentRow: View {
     let session: AgentSession
+    let onShow: () -> Void
     @State private var isHovered = false
     @FocusState private var focus: RowFocus?
     @ObservedObject private var keyboard = KeyboardNavigation.shared
+
+    private var revealed: Bool { isHovered || keyboard.reveals(focus) }
+
+    /// The app it runs in, while the agent may still be there.
+    private var host: AgentHost? { session.state.isOver ? nil : session.host }
 
     private var color: Color {
         switch session.state {
@@ -194,6 +215,12 @@ private struct AgentRow: View {
             }
             .help(session.cwd ?? "")
             Spacer(minLength: 4)
+            if let host {
+                RowAction(symbol: "arrow.up.forward.app", label: "Show in \(host.name)", tint: NotchStyle.info,
+                          help: host.tabScript == nil ? "Bring \(host.name) forward" : "Bring \(host.name) forward at this agent's tab",
+                          rowHovered: revealed, action: onShow)
+                    .focused($focus, equals: .action(0))
+            }
             TimelineView(.periodic(from: .now, by: 30)) { _ in
                 Text(stateText)
                     .font(PanelFont.detail)
@@ -201,11 +228,12 @@ private struct AgentRow: View {
                     .lineLimit(1)
             }
         }
-        .panelRow(hovered: isHovered || keyboard.reveals(focus))
+        .panelRow(hovered: revealed)
         .onHover { isHovered = $0 }
         .rowFocus($focus)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel([session.agent.displayName, session.projectName].compactMap { $0 }.joined(separator: ", "))
         .accessibilityValue([stateText, session.detail].compactMap { $0 }.joined(separator: ", "))
+        .rowCommands(session.agent.displayName, host.map { [RowCommand(title: "Show in \($0.name)", action: onShow)] } ?? [])
     }
 }

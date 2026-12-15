@@ -116,4 +116,11 @@ final class ContainerDetailsTests: XCTestCase {
         XCTAssertNil(DockerApp.behind(source: .system, path: "/var/run/docker.sock", resolvedPath: "/Users/a/.colima/default/docker.sock"))
         XCTAssertNil(DockerApp.behind(source: .dockerHost, path: "/tmp/custom.sock"))
     }
+
+    /// Docker.app runs in the background; its Dashboard is the app inside it.
+    func testDockerDesktopsWindowIsItsInnerApp() {
+        XCTAssertEqual(DockerApp.dockerDesktop.windowBundleIdentifier, "com.electron.dockerdesktop")
+        XCTAssertNil(DockerApp.orbStack.windowBundleIdentifier, "OrbStack's window is its own")
+        XCTAssertNil(DockerApp.rancherDesktop.windowBundleIdentifier)
+    }
 }

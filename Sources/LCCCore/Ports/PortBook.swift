@@ -164,6 +164,19 @@ public enum ProcessInfoReader {
         return ProcessBSDInfo(ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: started, hasTerminal: hasTerminal, name: name.isEmpty ? comm : name)
     }
 
+    /// The process's controlling terminal ("/dev/ttys009"), nil when it has none or is gone.
+    public static func terminalPath(of pid: Int32) -> String? {
+        guard pid > 0 else { return nil }
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size,
+              info.e_tdev != UInt32.max, info.e_tdev != 0,
+              let name = devname(dev_t(bitPattern: info.e_tdev), S_IFCHR) else { return nil }
+        let device = String(cString: name)
+        guard device.hasPrefix("tty") else { return nil }
+        return "/dev/" + device
+    }
+
     /// Current working directory of a process via proc_pidinfo (no subprocess).
     /// Nil when the process is gone or belongs to another user.
     public static func cwd(of pid: Int32) -> String? {

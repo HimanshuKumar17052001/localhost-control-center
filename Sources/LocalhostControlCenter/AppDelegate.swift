@@ -113,6 +113,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk)
         } toast: {
             ToastHost(alerts: self.alertCenter) { [unowned self] alert in
+                // An agent's toast takes the user to the agent: its terminal tab or editor.
+                if case .showAgent(let id)? = alert.action?.kind {
+                    self.showAgent(id)
+                    return
+                }
                 // The AirPlay card opens the panel with the System group open.
                 if alert.action?.kind == .openAirPlaySettings { self.ports.revealSystemGroup += 1 }
                 self.state.expand(tab: alert.targetTab)
@@ -192,8 +197,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Brings the agent's terminal or editor forward and lets its toast go. When that
+    /// app no longer runs, the panel opens at Agents instead, as before.
+    private func showAgent(_ sessionID: String) {
+        alertCenter.dismissCurrent(acknowledge: true)
+        if !agents.showHost(of: sessionID) { state.expand(tab: .agents) }
+    }
+
     /// A toast's button. The toast shows progress, then the result in place.
     private func perform(_ action: FlashAction, from alert: FlashAlert) {
+        // Show needs no result line: the agent's own window comes forward.
+        if case .showAgent(let id) = action.kind {
+            showAgent(id)
+            return
+        }
         guard alertCenter.beginAction(on: alert) else { return }
         let finish = { [weak self] (succeeded: Bool, message: String?) in
             self?.alertCenter.finishAction(
@@ -238,6 +255,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .answerApproval(let id, let decision):
             let problem = agents.decide(id, decision)
             finish(problem == nil, problem)
+        case .showAgent:
+            break
         }
     }
 

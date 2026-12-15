@@ -3,8 +3,8 @@ import Combine
 import LCCCore
 
 /// Queue of toasts. Shows one at a time and optionally plays a sound. A toast
-/// stays 4 seconds (8 for failures, 10 for a failure with a button); the time stops
-/// while the pointer is on it.
+/// stays 4 seconds (6 with a button, 8 for failures, 10 for a failure with a button);
+/// the time stops while the pointer is on it.
 @MainActor
 final class AlertCenter: ObservableObject {
     /// What the current toast's button is doing.
@@ -18,6 +18,8 @@ final class AlertCenter: ObservableObject {
 
     nonisolated static let playSoundsKey = "playSounds"
     static let successDuration: TimeInterval = 4
+    /// A button needs time to reach, on good news too (Show in iTerm).
+    static let successWithActionDuration: TimeInterval = 6
     static let failureDuration: TimeInterval = 8
     /// A button needs time to reach.
     static let actionFailureDuration: TimeInterval = 10
@@ -68,7 +70,7 @@ final class AlertCenter: ObservableObject {
 
     static func duration(for alert: FlashAlert) -> TimeInterval {
         if alert.approvalID != nil { return approvalDuration }
-        guard alert.severity.isProblem else { return successDuration }
+        guard alert.severity.isProblem else { return alert.action == nil ? successDuration : successWithActionDuration }
         return alert.action == nil ? failureDuration : actionFailureDuration
     }
 
