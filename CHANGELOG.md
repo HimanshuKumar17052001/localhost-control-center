@@ -4,9 +4,9 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-16
+## [0.5.1] - 2026-12-16
 
-See and clean up your git worktrees from the notch, and run a command there without switching windows.
+See and clean up your git worktrees from the notch, and run a command there without switching windows. (0.5.0 was tagged but never published: its build found no free machine. This is the same app.)
 
 ### Added
 
@@ -222,8 +222,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.5.0...HEAD
-[0.5.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.5.0
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.5.1
 [0.4.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.1
 [0.4.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.0
 [0.3.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.2
