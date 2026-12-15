@@ -8,7 +8,7 @@ struct DiskSection: View {
     @ObservedObject var disk: DiskStore
 
     var body: some View {
-        PanelSection(title: "Disk", count: disk.space.map { "\($0.percentLabel) free" }) {
+        PanelSection(tab: .disk, title: "Disk", count: disk.space.map { "\($0.percentLabel) free" }) {
             Button("Hide for today") { disk.hideForToday() }
                 .buttonStyle(QuietButtonStyle())
                 .help("Hide the disk warning for today")

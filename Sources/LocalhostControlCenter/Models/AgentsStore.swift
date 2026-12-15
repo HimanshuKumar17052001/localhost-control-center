@@ -125,6 +125,25 @@ final class AgentsStore: ObservableObject {
         return nil
     }
 
+    // MARK: - The list
+
+    /// Checks every agent process now, as the 3-second check would: a session whose
+    /// process is gone ends, and agents connected or disconnected meanwhile show.
+    func refresh() {
+        refreshConnections()
+        checkProcesses()
+    }
+
+    /// Takes every session off the list, except those with a prompt waiting in the
+    /// notch. Agents still running come back with their next hook event.
+    func clear() {
+        let keep = Set(approvals.map(\.sessionKey))
+        state.removeAll(except: keep)
+        workingSince = workingSince.filter { keep.contains($0.key) }
+        hostLookedUp = hostLookedUp.filter { keep.contains($0.key) }
+        sessions = state.ordered
+    }
+
     // MARK: - Showing an agent
 
     /// Brings the terminal or editor the session runs in forward, at its tab when the
@@ -140,7 +159,8 @@ final class AgentsStore: ObservableObject {
     private func receive(_ request: AgentSocketServer.Request) {
         let envelope = request.envelope
         guard let event = envelope.event else { return }
-        let pid = agentProcess(from: envelope.parentPIDs + [request.peerPID].compactMap { $0 }, agent: event.agent)
+        let found = agentProcess(from: envelope.parentPIDs + [request.peerPID].compactMap { $0 }, agent: event.agent)
+        let pid = found?.pid
         let key = AgentSessions.key(agent: event.agent, sessionID: event.sessionID, pid: pid)
 
         // A prompt answered elsewhere leaves the notch at once: the tool it asked for ran
@@ -169,6 +189,10 @@ final class AgentsStore: ObservableObject {
         if hostLookedUp[key] != (pid ?? 0) {
             hostLookedUp[key] = pid ?? 0
             host = AgentHostFocus.find(agentPID: pid, hint: envelope.hostHint)
+        }
+        // A new conversation in the same agent process ends the ones it had before.
+        if event.kind == .sessionStarted, let found, found.name == event.agent.programName {
+            apply(state.endOthers(agent: event.agent, pid: found.pid, except: key))
         }
         apply(state.apply(event, pid: pid, approvalID: added?.id, host: host))
         reconcile()
@@ -262,17 +286,18 @@ final class AgentsStore: ObservableObject {
 
     /// The agent behind a hook: starting from the helper's parent and grandparent (and
     /// the helper itself, if it is still there), the first process named like the
-    /// agent, or else the first that is not a shell or a script runner.
-    private func agentProcess(from starts: [Int32], agent: AgentKind) -> Int32? {
-        var fallback: Int32?
+    /// agent, or else the first that is not a shell or a script runner. `name` is the
+    /// process's name, lowercased.
+    private func agentProcess(from starts: [Int32], agent: AgentKind) -> (pid: Int32, name: String)? {
+        var fallback: (pid: Int32, name: String)?
         for start in starts {
             var pid = start
             for _ in 0..<12 {
                 guard pid > 1, let info = ProcessInfoReader.bsdInfo(of: pid) else { break }
                 let name = info.name.lowercased()
-                if agent.processNames.contains(name) { return pid }
+                if agent.processNames.contains(name) { return (pid, name) }
                 if fallback == nil, !["zsh", "sh", "bash", "dash", "fish", "env", "login", "python3", "python", "bun"].contains(name) {
-                    fallback = pid
+                    fallback = (pid, name)
                 }
                 pid = info.ppid
             }

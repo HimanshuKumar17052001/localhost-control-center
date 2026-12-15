@@ -131,6 +131,35 @@ final class AgentHostTests: XCTestCase {
         XCTAssertNil(FlashAlertFactory.agentAlert(for: transition(.finished, host: nil))?.action, "no app known: the toast opens the panel")
     }
 
+    // MARK: - Stale sessions
+
+    func testANewConversationInTheSameAgentProcessEndsTheOldOne() throws {
+        var sessions = AgentSessions()
+        let old = AgentEvent(agent: .claude, hookEvent: "Stop", sessionID: "a", cwd: "/p", kind: .finished(nil))
+        sessions.apply(old, pid: 42)
+        let elsewhere = AgentEvent(agent: .claude, hookEvent: "Stop", sessionID: "b", cwd: "/q", kind: .finished(nil))
+        sessions.apply(elsewhere, pid: 43)
+        let codex = AgentEvent(agent: .codex, hookEvent: "Stop", sessionID: "c", cwd: "/p", kind: .finished(nil))
+        sessions.apply(codex, pid: 42)
+
+        let changes = sessions.endOthers(agent: .claude, pid: 42, except: "claude:new")
+        XCTAssertEqual(changes.map(\.session.id), ["claude:a"])
+        XCTAssertEqual(sessions.sessions["claude:a"]?.state, .ended)
+        XCTAssertEqual(sessions.sessions["claude:b"]?.state, .finished, "another process keeps its session")
+        XCTAssertEqual(sessions.sessions["codex:c"]?.state, .finished, "another agent keeps its session")
+        XCTAssertEqual(AgentKind.claude.programName, "claude")
+        XCTAssertEqual(AgentKind.kiro.programName, "kiro-cli")
+    }
+
+    func testClearKeepsOnlyTheSessionsNamed() {
+        var sessions = AgentSessions()
+        for id in ["a", "b", "c"] {
+            sessions.apply(AgentEvent(agent: .claude, hookEvent: "Stop", sessionID: id, cwd: "/p", kind: .finished(nil)), pid: 7)
+        }
+        sessions.removeAll(except: ["claude:b"])
+        XCTAssertEqual(Array(sessions.sessions.keys), ["claude:b"])
+    }
+
     func testTheSessionKeepsItsAppAcrossEvents() throws {
         var sessions = AgentSessions()
         let host = AgentHost(name: "Terminal", bundleIdentifier: "com.apple.Terminal", pid: 3, tty: "/dev/ttys002")

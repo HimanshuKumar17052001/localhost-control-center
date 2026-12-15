@@ -208,7 +208,8 @@ private struct RowCommandsModifier: ViewModifier {
 /// Each command as an accessibility action with its name. VoiceOver lists the last one
 /// added first, so they are added in reverse to read harmless first. Nothing runs
 /// unless an action is performed by name.
-private struct NamedActions: ViewModifier {
+/// Plain named accessibility actions, one per command, in order.
+struct NamedActions: ViewModifier {
     let commands: ArraySlice<RowCommand>
 
     func body(content: Content) -> some View {
