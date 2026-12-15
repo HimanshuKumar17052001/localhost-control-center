@@ -81,8 +81,9 @@ The app checks GitHub every 6 hours and tells you when a new version is out. **U
 ## Uninstall
 
 1. In the menu: **Remove zsh Hook from ~/.zshrc…**, and **Disconnect** each agent under **Connect Agents**.
-2. `brew uninstall --cask localhost-control-center`, or drag the app to the Trash.
-3. Optional: delete `~/Library/Application Support/LocalhostControlCenter`.
+2. `brew uninstall --zap --cask localhost-control-center` removes the app, its settings and its files.
+
+   Without Homebrew, drag the app to the Trash and delete `~/Library/Application Support/LocalhostControlCenter`.
 
 ## Learn more
 
