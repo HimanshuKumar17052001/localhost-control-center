@@ -4,6 +4,11 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Fixed
+
+- **Dialogs are never hidden under the panel.** Check for Updates (and every other dialog) could open beneath the open panel, which made the app seem stuck until the hidden dialog was answered. The panel now closes first and the dialog shows above the notch.
+- **Update finds a release that just came out.** It now runs `brew update` before `brew upgrade`, which on its own refreshes Homebrew's taps only once a day.
+
 ## [0.4.0] - 2026-12-15
 
 Collapse the sections you don't need, clear stale agents with one click, and a new app icon. The panel now stays open while its menu is.

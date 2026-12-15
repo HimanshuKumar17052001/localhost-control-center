@@ -53,7 +53,8 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertEqual(InstallChannel.detect { intel.contains($0) }, .homebrew(brew: "/usr/local/bin/brew"))
         XCTAssertEqual(InstallChannel.detect { $0 == "/opt/homebrew/bin/brew" }, .manual, "brew alone, the app from the DMG")
         XCTAssertEqual(InstallChannel.upgradeCommand(brew: "/opt/homebrew/bin/brew"),
-                       "/opt/homebrew/bin/brew upgrade --cask localhost-control-center && pkill -x LocalhostControlCenter; sleep 1; open -a LocalhostControlCenter")
+                       "/opt/homebrew/bin/brew update --quiet; /opt/homebrew/bin/brew upgrade --cask localhost-control-center && pkill -x LocalhostControlCenter; sleep 1; open -a LocalhostControlCenter",
+                       "the taps are refreshed first: brew upgrade alone looks only once a day")
     }
 
     func testTheToastOffersUpdate() {

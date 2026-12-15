@@ -133,6 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             )
         }
         notchController = controller
+        // Dialogs close the panel first: it floats above them and would hide them.
+        AppDialog.closePanel = { [weak self] in self?.state.collapse() }
         // Show the notch once the first counts are in (or after 2s), so it never
         // appears with empty or placeholder counters.
         showNotchWhenReady(controller)
@@ -500,11 +502,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func installUpdateFromMenu() {
         if let problem = updates.install() {
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = "Could not start the update"
-            alert.informativeText = problem
-            alert.runModal()
+            AppDialog.inform("Could not start the update", problem)
         }
     }
 
@@ -604,11 +602,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 try service.register()
             }
         } catch {
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = "Could not change Launch at Login"
-            alert.informativeText = error.localizedDescription
-            alert.runModal()
+            AppDialog.inform("Could not change Launch at Login", error.localizedDescription)
         }
     }
 

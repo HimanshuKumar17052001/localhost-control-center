@@ -24,7 +24,7 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - bring the terminal or editor an agent runs in to the front when you click its toast or Show, and in Terminal and iTerm2 select the agent's tab with a short AppleScript run by `osascript` (after macOS asks you once). The script only finds the tab by its terminal device and selects it;
 - write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour;
 - add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600);
-- ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When you click Update, it runs `brew upgrade --cask localhost-control-center` in a Terminal window you can see, or opens the release page on github.com.
+- ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When you click Update, it runs `brew update` and `brew upgrade --cask localhost-control-center` in a Terminal window you can see, or opens the release page on github.com.
 
 Problems worth reporting include:
 
