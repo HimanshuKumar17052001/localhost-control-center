@@ -12,6 +12,10 @@
 #
 # It never fails the hook: when the app is not running, it exits at once, quietly.
 #
+# Besides the hook's JSON it sends the agent's process ids and the names of the app it
+# runs in ($__CFBundleIdentifier, $TERM_PROGRAM), so a click on the agent's toast can
+# bring that terminal or editor forward. Nothing else from the environment.
+#
 # Settings, as environment variables:
 #   LCC_AGENT_WAIT     seconds to wait for a decision in the notch (0-3600, default 60)
 #   LCC_AGENT_SOCKET   where the app listens
@@ -47,10 +51,17 @@ _lcc_agent_main() {
   grandparent=$(ps -o ppid= -p $parent 2>/dev/null)
   grandparent=${grandparent//[^0-9]/}
 
+  # The app the agent runs in, for when the process tree leads to none (tmux): macOS
+  # names the app that started the shell, and most terminals name themselves. A click
+  # on the agent's toast brings that app forward. Plain names only.
+  local app=${__CFBundleIdentifier:-} term=${TERM_PROGRAM:-}
+  [[ $app == [A-Za-z0-9._-]## && ${#app} -le 128 ]] || app=
+  [[ $term == [A-Za-z0-9._-]## && ${#term} -le 64 ]] || term=
+
   zmodload zsh/net/socket 2>/dev/null || return 0
   zsocket $sock 2>/dev/null || return 0
   local fd=$REPLY reply=
-  print -r -u $fd -- "{\"v\":1,\"agent\":\"$agent\",\"event\":\"$event\",\"wait\":$wait,\"ppid\":$parent,\"gppid\":${grandparent:-0},\"payload\":$payload}" 2>/dev/null
+  print -r -u $fd -- "{\"v\":1,\"agent\":\"$agent\",\"event\":\"$event\",\"wait\":$wait,\"ppid\":$parent,\"gppid\":${grandparent:-0},\"app\":\"$app\",\"term\":\"$term\",\"payload\":$payload}" 2>/dev/null
   if (( wait > 0 )) && read -r -t $wait -u $fd reply 2>/dev/null && [[ -n $reply ]]; then
     print -r -- $reply
   fi

@@ -108,13 +108,17 @@ public struct AgentEnvelope: Equatable, Sendable {
     public var payload: [String: JSONValue]
     /// The helper's parent and grandparent: one of them is the agent.
     public var parentPIDs: [Int32]
+    /// The app the agent's environment names, for when its process tree leads to none.
+    public var hostHint: AgentHostHint
 
-    public init(agent: AgentKind, hookEvent: String, wait: Int, payload: [String: JSONValue], parentPIDs: [Int32] = []) {
+    public init(agent: AgentKind, hookEvent: String, wait: Int, payload: [String: JSONValue], parentPIDs: [Int32] = [],
+                hostHint: AgentHostHint = AgentHostHint()) {
         self.agent = agent
         self.hookEvent = hookEvent
         self.wait = wait
         self.payload = payload
         self.parentPIDs = parentPIDs
+        self.hostHint = hostHint
     }
 
     public static func decode(line: String) -> AgentEnvelope? {
@@ -127,10 +131,11 @@ public struct AgentEnvelope: Equatable, Sendable {
         let wait = max(0, min(object["wait"]?.intValue ?? 0, 3600))
         let parents = [object["ppid"]?.intValue, object["gppid"]?.intValue]
             .compactMap { $0 }.filter { $0 > 1 && $0 <= Int(Int32.max) }.map { Int32($0) }
+        let hint = AgentHostHint(bundleIdentifier: object["app"]?.stringValue, termProgram: object["term"]?.stringValue)
         guard case .object(let payload)? = object["payload"] else {
-            return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: [:], parentPIDs: parents)
+            return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: [:], parentPIDs: parents, hostHint: hint)
         }
-        return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: payload, parentPIDs: parents)
+        return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: payload, parentPIDs: parents, hostHint: hint)
     }
 
     /// What happened, in terms the panel understands. Nil for events the app ignores.

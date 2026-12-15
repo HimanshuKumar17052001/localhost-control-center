@@ -62,6 +62,8 @@ public struct AgentSession: Equatable, Sendable, Identifiable {
     public var lastEvent: Date
     /// Permission prompts this session waits on, oldest first.
     public var pendingApprovals: [UUID]
+    /// The terminal or editor it runs in, when the app found it.
+    public var host: AgentHost? = nil
 
     public var projectName: String? {
         guard let cwd, !cwd.isEmpty else { return nil }
@@ -92,9 +94,10 @@ public struct AgentSessions: Sendable {
     }
 
     /// Applies one hook event. `approvalID` names the permission prompt the notch can
-    /// answer, when the event is one. Returns the change when the state changed.
+    /// answer, when the event is one; `host` the app the agent runs in, when it was just
+    /// looked up. Returns the change when the state changed.
     @discardableResult
-    public mutating func apply(_ event: AgentEvent, pid: Int32?, approvalID: UUID? = nil, now: Date = Date()) -> AgentTransition? {
+    public mutating func apply(_ event: AgentEvent, pid: Int32?, approvalID: UUID? = nil, host: AgentHost? = nil, now: Date = Date()) -> AgentTransition? {
         let key = AgentSessions.key(agent: event.agent, sessionID: event.sessionID, pid: pid)
         var session = sessions[key] ?? AgentSession(
             id: key, agent: event.agent, sessionID: event.sessionID, cwd: event.cwd, pid: pid,
@@ -103,6 +106,7 @@ public struct AgentSessions: Sendable {
         let previous = sessions[key]?.state
         if let cwd = event.cwd { session.cwd = cwd }
         if let pid { session.pid = pid }
+        if let host { session.host = host }
         session.lastEvent = now
 
         let next: AgentState

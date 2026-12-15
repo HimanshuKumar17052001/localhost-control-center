@@ -3,7 +3,9 @@ import Foundation
 public extension FlashAlertFactory {
     /// The toast for an agent session that needs the user, failed, ended abruptly, or
     /// finished a long turn. With details hidden it names only the agent and what it
-    /// needs: no folder, command or file.
+    /// needs: no folder, command or file. When the app knows the terminal or editor the
+    /// agent runs in, the toast offers Show in it (a click anywhere on it does the same);
+    /// not after the agent ended abruptly, since its tab is often what closed.
     static func agentAlert(for transition: AgentTransition) -> FlashAlert? {
         let session = transition.session
         let agent = session.agent.displayName
@@ -32,6 +34,11 @@ public extension FlashAlertFactory {
         let subtitle = [project, session.detail].compactMap { $0 }.joined(separator: " · ")
         let briefTitle: String
         if case .failed = session.state { briefTitle = "\(agent) failed" } else { briefTitle = headline }
+        var show: FlashAction?
+        if let host = session.host, session.state != .endedAbruptly {
+            show = FlashAction(kind: .showAgent(sessionID: session.id), label: "Show in \(host.name)", symbol: "arrow.up.forward.app",
+                               accessibilityLabel: "Show \(agent) in \(host.name)")
+        }
         return FlashAlert(
             kind: .agent,
             severity: severity,
@@ -39,7 +46,8 @@ public extension FlashAlertFactory {
             subtitle: subtitle.isEmpty ? nil : subtitle,
             detail: session.cwd,
             targetTab: .agents,
-            brief: FlashBrief(title: briefTitle, subtitle: nil)
+            brief: FlashBrief(title: briefTitle, subtitle: nil),
+            action: show
         )
     }
 

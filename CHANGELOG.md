@@ -4,6 +4,14 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- **Jump to an agent.** Click an agent's toast (*Claude Code finished*, *is waiting for you*, *failed*), or its **Show in iTerm** button, to bring the terminal or editor the agent runs in to the front. In Terminal and iTerm2 it opens the agent's own tab; macOS asks once whether the app may control that terminal. The panel's agent rows have **Show in …** too, and **In Terminal** on a prompt's card takes you there. Toasts with a button now stay 6 seconds.
+
+### Fixed
+
+- **Open in Docker Desktop** shows the Dashboard again when Docker Desktop is already running. It used to do nothing, because Docker.app itself runs in the background.
+
 ### Changed
 
 - A short README: what the app does, how to install and open it, three steps to set it up, and new screenshots. The details moved to a [user guide](docs/guide.md) and an [architecture](docs/architecture.md) page.

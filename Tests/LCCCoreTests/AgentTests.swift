@@ -175,9 +175,11 @@ final class AgentHelperTests: XCTestCase {
     }
 
     /// Runs the helper with `payload` on stdin.
-    private func runHelper(_ agent: String, _ event: String, payload: String, socket: String, wait: String? = nil) throws -> (status: Int32, stdout: String) {
+    private func runHelper(_ agent: String, _ event: String, payload: String, socket: String, wait: String? = nil,
+                           environment extra: [String: String] = [:]) throws -> (status: Int32, stdout: String) {
         var environment = ["LCC_AGENT_SOCKET": socket]
         if let wait { environment["LCC_AGENT_WAIT"] = wait }
+        environment.merge(extra) { _, new in new }
         let result = try TestSupport.runZsh(#"print -r -- "$1" | /bin/zsh -f "$2" "$3" "$4""#,
                                             arguments: [payload, helper, agent, event], environment: environment)
         return (result.status, result.stdout)
@@ -208,6 +210,32 @@ final class AgentHelperTests: XCTestCase {
         // The socket's peer may be gone before the app accepts the connection (a slow
         // machine), so the helper names its parent and grandparent, which outlive it.
         XCTAssertEqual(request?.envelope.parentPIDs.count, 2, "the helper names its parent and grandparent")
+    }
+
+    func testTheHelperNamesTheAppTheAgentRunsInAndNothingOdd() throws {
+        let socket = (directory as NSString).appendingPathComponent("f.sock")
+        var hints: [AgentHostHint] = []
+        let lock = NSLock()
+        let server = AgentSocketServer(socketPath: socket, handlerQueue: DispatchQueue(label: "test")) { request in
+            lock.lock(); hints.append(request.envelope.hostHint); lock.unlock()
+        }
+        try startServer(server)
+        defer { server.stop() }
+
+        _ = try runHelper("claude", "Stop", payload: "{}", socket: socket,
+                          environment: ["__CFBundleIdentifier": "com.googlecode.iterm2", "TERM_PROGRAM": "iTerm.app"])
+        _ = try runHelper("claude", "Stop", payload: "{}", socket: socket,
+                          environment: ["__CFBundleIdentifier": #"x","wait":9,"y":""#, "TERM_PROGRAM": "a b"])
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            lock.lock(); let count = hints.count; lock.unlock()
+            if count == 2 { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(hints.count, 2)
+        XCTAssertTrue(hints.contains(AgentHostHint(bundleIdentifier: "com.googlecode.iterm2", termProgram: "iTerm.app")))
+        XCTAssertTrue(hints.contains(AgentHostHint()), "values that are not plain names are left out, and the line still parses")
     }
 
     func testADecisionClickedInTheNotchReachesTheAgent() throws {

@@ -91,7 +91,7 @@ Docker Desktop, OrbStack, Colima or Rancher Desktop containers, each with:
 - **Stop** and **Restart** (or **Start**);
 - an **(i)** button that opens the details below the row: state and health, image, command, CPU, memory, network and disk I/O, processes, ports, restarts and restart policy, created and ID. The details refresh every 5 seconds while open.
 
-A click elsewhere on the row opens the app that runs the engine (Docker Desktop, OrbStack or Rancher Desktop; Colima has none).
+A click elsewhere on the row opens the app that runs the engine, with its window in front: the Docker Desktop Dashboard, OrbStack or Rancher Desktop (Colima has none).
 
 **Alerts.** A toast appears when a running container exits, turns unhealthy or crash loops under a restart policy. It says why, from Docker's own answer:
 
@@ -123,6 +123,13 @@ A leftover socket file from a stopped runtime is skipped. If none answers, the s
 
 Sessions of the agents you connect, at the top of the panel, each with its project and state: working, waiting for you, needs approval, paused (Ctrl-Z), finished, failed (with the reason), interrupted, ended, or ended abruptly (a crash, `kill -9` or a closed terminal). A toast says when a session needs you, fails or ends abruptly, and when a turn of 30 seconds or more finishes.
 
+**Going to the agent.** Click an agent's toast, or its **Show in iTerm** button (named after the app), and the terminal or editor the agent runs in comes to the front. The panel's agent rows offer the same on hover, and **In Terminal** on a prompt's card takes you there too.
+
+- **Which app:** the first app above the agent's process (iTerm2, Terminal, VS Code, Cursor, Ghostty, Warp and others). Under tmux or screen, it's the terminal named by the agent's environment.
+- **The agent's own tab:** in Terminal and iTerm2, the app also selects the tab the agent runs in. The first time, macOS asks whether Localhost Control Center may control that terminal. If you don't allow it, the terminal still comes to the front, at whatever tab it last showed. You can change this later in **System Settings > Privacy & Security > Automation**. Because releases aren't notarized, macOS may ask again after an update.
+- **Only selects:** the app selects the tab and never types or runs anything there.
+- **When it can't:** if the app has quit, or the agent ended abruptly, a click on its toast opens the panel at Agents as before.
+
 **Connecting.** Under **Connect Agents** in the menu, each agent found on this Mac has **Connect** or **Disconnect**. The app shows exactly what changes before anything does:
 
 | Agent | What changes | Prompts in the notch |
@@ -135,7 +142,7 @@ Sessions of the agents you connect, at the top of the panel, each with its proje
 - **Backups:** before a change, the file is saved as `<file>.lcc-backup-<date>`, readable only by you.
 - **Careful edits:** the app's entries are never added twice, and a file that isn't valid JSON is never touched.
 - **Disconnecting** takes out only the app's entries.
-- **How the hooks talk to the app:** each one runs the app's helper, `lcc-agent.zsh`, which talks to the app over a socket only your user can open. When the app isn't running, the helper exits at once and the agent goes on as usual.
+- **How the hooks talk to the app:** each one runs the app's helper, `lcc-agent.zsh`, which talks to the app over a socket only your user can open. Along with the hook's event, it sends the agent's process IDs and the name of the app the agent runs in (`__CFBundleIdentifier`, `TERM_PROGRAM`), nothing else from the environment. When the app isn't running, the helper exits at once and the agent goes on as usual.
 - **Agents connected with 0.3.0** lack the hook that clears a prompt answered in the terminal. The panel and the menu then offer **Update hooks**.
 
 **Permission prompts.**

@@ -17,7 +17,7 @@ Free and open source (MIT), native Swift, no dependencies, no analytics. Nothing
 ## What it does
 
 - **Ports**: every listening port and the program behind it. Stop one in a click. When a command fails because its port is taken, a toast names the holder and offers to stop it.
-- **Coding agents**: Claude Code, Codex, Kiro and Gemini CLI sessions at a glance. Allow or deny an agent's permission prompt right from the notch.
+- **Coding agents**: Claude Code, Codex, Kiro and Gemini CLI sessions at a glance. Allow or deny an agent's permission prompt right from the notch, and click an agent's toast to jump to its terminal tab or editor.
 - **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop. Start, stop and restart, see CPU and memory, and find out why one stopped.
 - **Commands**: a toast when a long command finishes or one fails. Re-run, copy or bookmark it.
 - **Bookmarks**: the commands you run often, one click away.

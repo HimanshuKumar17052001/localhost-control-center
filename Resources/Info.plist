@@ -30,6 +30,8 @@
 	<string>13.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>When you click an agent’s toast, Localhost Control Center brings its terminal forward at that agent’s own tab. It only selects the tab; it never types or runs anything.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
