@@ -17,7 +17,7 @@ struct CommandsSection: View {
     @State private var showsSetup = false
 
     var body: some View {
-        PanelSection(title: "Commands", count: String(commands.records.count)) {
+        PanelSection(tab: .commands, title: "Commands", count: String(commands.records.count)) {
             if !commands.records.isEmpty {
                 Button("Clear") { commands.clear() }
                     .buttonStyle(QuietButtonStyle())

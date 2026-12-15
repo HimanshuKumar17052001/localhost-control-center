@@ -198,6 +198,27 @@ public struct AgentSessions: Sendable {
         return set(&session, to: .started, key: key, previous: nil, now: now)
     }
 
+    /// A new session started in the same agent process: the conversations it had
+    /// before are over (`/clear`, `/resume`, a new chat), even when no SessionEnd said
+    /// so. Only for a process that is the agent itself; one process runs one
+    /// conversation at a time.
+    @discardableResult
+    public mutating func endOthers(agent: AgentKind, pid: Int32, except key: String, now: Date = Date()) -> [AgentTransition] {
+        var changes: [AgentTransition] = []
+        for (other, value) in sessions where other != key && value.agent == agent && value.pid == pid && !value.state.isOver {
+            var session = value
+            session.pendingApprovals = []
+            if let change = set(&session, to: .ended, key: other, previous: value.state, now: now) { changes.append(change) }
+        }
+        return changes
+    }
+
+    /// Takes sessions off the list, except the ones named. An agent still running
+    /// comes back with its next hook event.
+    public mutating func removeAll(except keep: Set<String>) {
+        sessions = sessions.filter { keep.contains($0.key) }
+    }
+
     /// Drops ended sessions after a while, and sessions silent for half a day.
     public mutating func prune(now: Date = Date(), livePIDs: Set<Int32>? = nil) {
         sessions = sessions.filter { _, session in

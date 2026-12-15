@@ -31,6 +31,12 @@ final class HoverMonitor {
     private var wasInside = false
 
     private var monitors = MonitorTokens()
+    /// Menus of this app open now (the panel's menu, a row's menu, a header's menu).
+    /// While one is, the panel stays open: the pointer on the menu has left the panel
+    /// but not the task. When the last one closes, the panel closes as usual if the
+    /// pointer is outside it.
+    private var openMenus = 0
+    private var menuObservers: [NSObjectProtocol] = []
     private var expandTask: Task<Void, Never>?
     private var collapseTask: Task<Void, Never>?
     /// Auto-collapse only after the cursor has been inside the expanded panel,
@@ -51,6 +57,13 @@ final class HoverMonitor {
         monitors.add(NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             self?.clickedElsewhere()
         })
+        let center = NotificationCenter.default
+        menuObservers.append(center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuOpened() }
+        })
+        menuObservers.append(center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuClosed() }
+        })
         // Clicks that reach our window but land outside the outline (its shadow).
         monitors.add(NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             guard let self, event.window === self.window, self.isExpanded(), !self.isInside() else { return event }
@@ -61,13 +74,35 @@ final class HoverMonitor {
 
     func stop() {
         monitors.removeAll()
+        menuObservers.forEach(NotificationCenter.default.removeObserver)
+        menuObservers.removeAll()
+        openMenus = 0
         cancelTimers()
+    }
+
+    private func menuOpened() {
+        openMenus += 1
+        collapseTask?.cancel()
+        collapseTask = nil
+    }
+
+    private func menuClosed() {
+        openMenus = max(0, openMenus - 1)
+        guard openMenus == 0, isExpanded(), visitedSinceExpand, !isInside(), collapseTask == nil else { return }
+        collapseTask = delayed(HoverMonitor.collapseDelay) { [weak self] in
+            guard let self else { return }
+            self.collapseTask = nil
+            if self.openMenus == 0 && self.isExpanded() && !self.isInside() { self.onCollapse() }
+        }
     }
 
     /// Called by the window controller after the panel state changed. `expanded`
     /// is passed in because @Published observers run before the property updates.
     func stateDidChange(expanded: Bool) {
         cancelTimers()
+        // A panel that opens starts with no menu holding it open, so a lost "menu
+        // closed" notice can never keep it open for good.
+        if expanded { openMenus = 0 }
         visitedSinceExpand = expanded && isInside()
         wasInside = !expanded && isInside()
     }
@@ -84,7 +119,8 @@ final class HoverMonitor {
         }
     }
 
-    private func mouseMoved() {
+    /// A pointer move (from the event monitors; tests call it directly).
+    func mouseMoved() {
         let inside = isInside()
         onPointer(inside)
         if isExpanded() {
@@ -95,11 +131,11 @@ final class HoverMonitor {
                 visitedSinceExpand = true
                 collapseTask?.cancel()
                 collapseTask = nil
-            } else if visitedSinceExpand && collapseTask == nil {
+            } else if visitedSinceExpand && collapseTask == nil && openMenus == 0 {
                 collapseTask = delayed(HoverMonitor.collapseDelay) { [weak self] in
                     guard let self else { return }
                     self.collapseTask = nil
-                    if self.isExpanded() && !self.isInside() { self.onCollapse() }
+                    if self.openMenus == 0 && self.isExpanded() && !self.isInside() { self.onCollapse() }
                 }
             }
         } else {
@@ -128,7 +164,7 @@ final class HoverMonitor {
     }
 
     private func clickedElsewhere() {
-        if isExpanded() && !isInside() {
+        if openMenus == 0 && isExpanded() && !isInside() {
             onCollapse()
         }
     }

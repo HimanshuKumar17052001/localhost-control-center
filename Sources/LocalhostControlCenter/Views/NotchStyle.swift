@@ -357,18 +357,43 @@ extension CompactNote where Accessory == EmptyView {
     }
 }
 
-/// Section title with a count, in the same style for every section.
+/// Section title with a count, in the same style for every section. A click on the
+/// header collapses or expands the section (Option-click: every section), and the
+/// choice is kept. VoiceOver also offers Show Only, Expand All and Collapse All.
 struct PanelSection<Accessory: View, Content: View>: View {
+    let tab: PanelTab
     let title: String
     /// "15", "0/1": shown in the same style for every section.
     var count: String?
-    @ViewBuilder var accessory: Accessory
-    @ViewBuilder var content: Content
+    /// Something here waits for the user (an agent's prompt): a collapsed header shows
+    /// its count in amber, so it is not missed.
+    var attention: Bool
+    /// The accessory's buttons by name, for VoiceOver: the accessory itself shows only
+    /// while the section is hovered or its header has keyboard focus.
+    var headerActions: [RowCommand]
+    let accessory: Accessory
+    let content: Content
+    @ObservedObject private var folds = SectionFolds.shared
+    @ObservedObject private var keyboard = KeyboardNavigation.shared
+    @FocusState private var focus: RowFocus?
     @State private var isHovered = false
 
-    /// Header: a hairline, then a quiet 12pt label in the secondary color with its
-    /// count, like a sidebar heading. The rows carry the primary color; the label
-    /// sits closer to its own rows (4pt) than to the section above (12pt).
+    init(tab: PanelTab, title: String, count: String? = nil, attention: Bool = false, headerActions: [RowCommand] = [],
+         @ViewBuilder accessory: () -> Accessory, @ViewBuilder content: () -> Content) {
+        self.tab = tab
+        self.title = title
+        self.count = count
+        self.attention = attention
+        self.headerActions = headerActions
+        self.accessory = accessory()
+        self.content = content()
+    }
+
+    private var collapsed: Bool { folds.isCollapsed(tab) }
+
+    /// Header: a hairline, then a chevron and a quiet 12pt label in the secondary
+    /// color with its count, like a sidebar heading. The rows carry the primary color;
+    /// the label sits closer to its own rows (4pt) than to the section above (12pt).
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle()
@@ -376,29 +401,91 @@ struct PanelSection<Accessory: View, Content: View>: View {
                 .frame(height: 1)
                 .padding(.horizontal, 8)
             HStack(spacing: 6) {
+                header
+                accessory.opacity(isHovered || keyboard.reveals(focus) ? 1 : 0)
+            }
+            .frame(height: 24)
+            .padding(.top, 8)
+            .padding(.horizontal, 8)
+            if !collapsed {
+                content
+            }
+        }
+        .onHover { isHovered = $0 }
+    }
+
+    /// A plain Button, like the header links: SwiftUI was seen firing hidden
+    /// accessibility Buttons and context menu items by itself, so the header has
+    /// neither, and its other choices are named actions.
+    private var header: some View {
+        Button {
+            toggle(all: NSEvent.modifierFlags.contains(.option))
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundColor(NotchStyle.secondaryText)
+                    .rotationEffect(.degrees(collapsed ? 0 : 90))
+                    .frame(width: 10)
                 Text(title)
                     .font(PanelFont.section)
                     .foregroundColor(NotchStyle.secondaryText)
                 if let count {
                     Text(count)
                         .font(Font.system(size: 12).monospacedDigit())
-                        .foregroundColor(NotchStyle.secondaryText)
+                        .foregroundColor(collapsed && attention ? NotchStyle.warning : NotchStyle.secondaryText)
                 }
                 Spacer(minLength: 4)
-                accessory.opacity(isHovered ? 1 : 0)
             }
             .frame(height: 24)
-            .padding(.top, 8)
-            .padding(.horizontal, 8)
+            .contentShape(Rectangle())
+            .background(
+                RoundedRectangle(cornerRadius: ControlShape.radius, style: .continuous)
+                    .fill(keyboard.reveals(focus) ? NotchStyle.hoverFill : .clear)
+                    .padding(.horizontal, -4)
+            )
+        }
+        .buttonStyle(.plain)
+        .help(collapsed ? "Expand \(title) (Option-click: every section)" : "Collapse \(title) (Option-click: every section)")
+        .rowFocus($focus)
+        .modifier(ReturnOrSpace { toggle(all: false) })
+        .accessibilityAddTraits(.isHeader)
+        .accessibilityLabel([title, count].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+        .modifier(NamedActions(commands: ArraySlice([
+            RowCommand(title: "Show only \(title)") { folds.showOnly(tab) },
+            RowCommand(title: "Expand all sections") { folds.setAll(collapsed: false) },
+            RowCommand(title: "Collapse all sections") { folds.setAll(collapsed: true) },
+        ] + headerActions)))
+    }
+
+    private func toggle(all: Bool) {
+        let fold = !collapsed
+        let change = { all ? folds.setAll(collapsed: fold) : folds.set(tab, collapsed: fold) }
+        if AccessibilityDisplay.reduceMotion { change() } else { withAnimation(.easeOut(duration: 0.18), change) }
+    }
+}
+
+/// Return or Space on a header focused from the keyboard (macOS 14 and later).
+private struct ReturnOrSpace: ViewModifier {
+    let action: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(macOS 14, *) {
+            content.onKeyPress(keys: [.return, .space]) { _ in
+                guard KeyboardNavigation.shared.isActive else { return .ignored }
+                action()
+                return .handled
+            }
+        } else {
             content
         }
-        .onHover { isHovered = $0 }
     }
 }
 
 extension PanelSection where Accessory == EmptyView {
-    init(title: String, count: String? = nil, @ViewBuilder content: () -> Content) {
-        self.init(title: title, count: count, accessory: { EmptyView() }, content: content)
+    init(tab: PanelTab, title: String, count: String? = nil, attention: Bool = false, @ViewBuilder content: () -> Content) {
+        self.init(tab: tab, title: title, count: count, attention: attention, accessory: { EmptyView() }, content: content)
     }
 }
 

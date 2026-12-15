@@ -98,6 +98,8 @@ The certificate lives in `~/Library/Developer/LocalhostControlCenter/`, not in y
 - **Build options:** `./scripts/build-app.sh` builds and signs `build/LocalhostControlCenter.app`. `--install` replaces `~/Applications/LocalhostControlCenter.app` and opens it, `--universal` builds for Apple silicon and Intel, and `--adhoc` signs ad hoc.
 - **Releases:** `./scripts/package-release.sh` writes a release's DMG, zip and `SHA256SUMS` to `build/release/`. Releases are made by the Release workflow from a tag (see CONTRIBUTING).
 
+
+**The app icon** is drawn in code: `scripts/make-icon.swift` draws it (a dark square with a green border, "LCC", the notch with its status dot, and an outline pointer), and `./scripts/make-icon.sh` packs it into `Resources/AppIcon.icns`, which `build-app.sh` puts in the app, and writes `docs/images/icon.png` for the README. Change the drawing, run the script, and commit both files.
 ## Screenshots
 
 The README's pictures come from the real app with made-up data only, so they never show the ports, folders or clusters of the Mac they were taken on.

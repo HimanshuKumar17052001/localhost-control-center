@@ -8,7 +8,7 @@ struct ContextSection: View {
     @ObservedObject var aws: AWSStore
 
     var body: some View {
-        PanelSection(title: "Context") {
+        PanelSection(tab: .context, title: "Context") {
             VStack(spacing: 0) {
                 if let message = kube.actionMessage {
                     Banner(text: message) { kube.actionMessage = nil }

@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/icon.png" width="128" alt="The app icon: LCC in green on a dark rounded square with a green border, a notch with a green dot at the top, and an outline mouse pointer hovering over the letters.">
+</p>
+
 # Localhost Control Center
 
 [![CI](https://github.com/HimanshuKumar17052001/localhost-control-center/actions/workflows/ci.yml/badge.svg)](https://github.com/HimanshuKumar17052001/localhost-control-center/actions/workflows/ci.yml)

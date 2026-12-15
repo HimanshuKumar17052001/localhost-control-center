@@ -39,7 +39,7 @@ struct PortsSection: View {
         let own = entries.filter { !$0.isSystem && !leftPIDs.contains($0.port.pid) }
         let system = entries.filter(\.isSystem)
 
-        PanelSection(title: "Ports", count: (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)) {
+        PanelSection(tab: .ports, title: "Ports", count: (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)) {
             VStack(spacing: 0) {
                 if let message = ports.actionMessage {
                     Banner(text: message, color: NotchStyle.warning) { ports.actionMessage = nil }

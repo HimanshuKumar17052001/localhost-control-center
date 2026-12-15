@@ -4,6 +4,17 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- **Collapsible sections.** Click a section's header to collapse it to one line, and again to expand it; Option-click does every section. The app remembers what you collapsed, after a restart too, and every section starts expanded. A header link or a toast that opens a section expands it, and a collapsed Agents header turns its count amber while a prompt waits.
+- **Refresh and Clear in the Agents header.** Refresh checks every agent's process now; Clear takes every session off the list except those with a prompt waiting (running agents come back with their next update).
+- **An app icon:** "LCC" on a dark square with a green border, the notch with its status dot, and an outline pointer. It's drawn by `scripts/make-icon.swift`.
+
+### Fixed
+
+- **The panel stays open while its menu is open.** It used to close when the pointer moved onto the **⋯** menu, leaving the menu floating.
+- **Old agent conversations no longer linger.** When a new conversation starts in the same agent process (`/clear`, `/resume`), the old one ends, so it doesn't stay *Finished* or *Waiting for you* for as long as the agent runs.
+
 ## [0.3.2] - 2026-12-15
 
 Click an agent's toast to jump straight to its terminal tab or editor, and Open in Docker Desktop shows the Dashboard again.

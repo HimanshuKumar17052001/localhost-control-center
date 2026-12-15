@@ -9,7 +9,7 @@ struct ContainersSection: View {
     private var count: String? { containers.countsLabel }
 
     var body: some View {
-        PanelSection(title: "Containers", count: count) {
+        PanelSection(tab: .containers, title: "Containers", count: count) {
             VStack(spacing: 0) {
                 if !containers.actionMessageFromPorts, let message = containers.actionMessage {
                     Banner(text: message) { containers.actionMessage = nil }

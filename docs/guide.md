@@ -24,30 +24,31 @@ Everything Localhost Control Center does, and how to change it. For a quick star
 
 The counts are the last known ones, kept across launches, so the strip never shows a placeholder.
 
-**The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere.
+**The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere. While one of its menus is open (the **⋯** menu, a row's menu), it stays open, even with the pointer on the menu outside it.
 
 - All sections are stacked in one scroll view. The links at the top jump to them, and a link shows a count only when its section needs you (**Agents 2** in amber while a prompt waits).
+- **Collapsing sections:** click a section's header to collapse it to one line, and click it again to expand it. Option-click collapses or expands every section. The app remembers which sections you collapsed, after a restart too; every section starts expanded. A link at the top, or a toast that opens the panel at a section, expands that section. A collapsed Agents header shows its count in amber while a prompt waits.
 - A row shows its buttons only while the pointer is over it, so nothing destructive sits on every row at rest.
 - A status dot says how something is doing: green running or done, amber waiting, red failed.
 - On displays without a notch, the app draws one at the top center of the screen.
 
 **Toasts** hang below the notch for things that just happened: a long or failed command, a container that stopped, an agent that needs you, a taken port.
 
-- **How long:** 4 seconds, 8 for a failure, 10 when there's a button. The timer stops while the pointer is on a toast.
-- **Clicking:** a click opens the panel at the related section. A toast's button has its own click, and the toast then shows the result in place.
+- **How long:** 4 seconds, 6 with a button, 8 for a failure, 10 for a failure with a button. The timer stops while the pointer is on a toast.
+- **Clicking:** a click opens the panel at the related section; on an agent's toast it takes you to the agent's terminal or editor instead (see [Coding agents](#coding-agents)). A toast's button has its own click, and the toast then shows the result in place.
 - **Never in the way:** toasts stay below the menu bar and never take the keyboard.
 - **Toast Details** in the menu is **Hide** by default: a toast then leaves out folders, AWS profiles and account IDs and cluster names, so a shared screen doesn't show them. **Show** adds them. The panel always shows everything.
 
 **Keyboard** (macOS 14 and later):
 
 - **Opening:** Control-Option-Command-L opens the panel from any app (or **Open Panel** in the menu).
-- **Moving:** Tab moves through the rows; the focused row shows its buttons, and the panel scrolls to it.
+- **Moving:** Tab moves through the section headers and the rows; the focused row shows its buttons, and the panel scrolls to it. Return or Space on a header collapses or expands its section.
 - **Actions:** Return or Space opens the row's actions in a small menu. Harmless ones (Copy, Name this port) come first; Kill, Stop, Restart, Re-run, Run, Delete and Switch come last, below a divider.
 - **Shortcuts:** Command-C copies the focused command, and Esc closes the panel.
 
 Moving focus or opening a menu never runs anything. Set `panelHotKey` to `NO` to turn the shortcut off (see [Settings](#settings)).
 
-**VoiceOver** reads each row as one element with its status, and lists the row's actions in the Actions menu (VO-Command-Space), harmless first. Nothing runs when a row is merely selected; each action has to be picked by name.
+**VoiceOver** reads each row as one element with its status, and lists the row's actions in the Actions menu (VO-Command-Space), harmless first. Nothing runs when a row is merely selected; each action has to be picked by name. Section headers are headings that say whether they're collapsed, with **Show only**, **Expand all sections** and **Collapse all sections** in their Actions menu.
 
 **When the menu bar is full**, macOS may hide the app's menu bar icon behind the notch. The **⋯** button at the top right of the panel opens the same menu, and the keyboard shortcut still works.
 
@@ -122,6 +123,13 @@ A leftover socket file from a stopped runtime is skipped. If none answers, the s
 ## Coding agents
 
 Sessions of the agents you connect, at the top of the panel, each with its project and state: working, waiting for you, needs approval, paused (Ctrl-Z), finished, failed (with the reason), interrupted, ended, or ended abruptly (a crash, `kill -9` or a closed terminal). A toast says when a session needs you, fails or ends abruptly, and when a turn of 30 seconds or more finishes.
+
+**Refresh and Clear.** Hover over the Agents section, and its header shows two buttons:
+
+- **Refresh** (↻) checks every agent's process now, instead of within 3 seconds: a session whose process is gone ends.
+- **Clear** (⊗) takes every session off the list, except those with a prompt waiting. An agent that is still running comes back with its next update. Use it for sessions you no longer care about.
+
+A session also ends on its own when a new conversation starts in the same agent process (`/clear`, `/resume`, a new chat), so an old conversation doesn't linger as *Finished* or *Waiting for you*. Ended sessions leave the list after 10 minutes.
 
 **Going to the agent.** Click an agent's toast, or its **Show in iTerm** button (named after the app), and the terminal or editor the agent runs in comes to the front. The panel's agent rows offer the same on hover, and **In Terminal** on a prompt's card takes you there too.
 

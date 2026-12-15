@@ -7,8 +7,36 @@ struct AgentsSection: View {
     /// Closed when an agent's terminal comes forward: the user is going there.
     let state: NotchState
 
+    /// Refresh shows a checkmark for a moment, as Copy does.
+    @State private var refreshed = false
+
     var body: some View {
-        PanelSection(title: "Agents", count: agents.sessions.isEmpty ? nil : String(agents.sessions.filter { !$0.state.isOver }.count)) {
+        PanelSection(tab: .agents, title: "Agents",
+                     count: agents.sessions.isEmpty ? nil : String(agents.sessions.filter { !$0.state.isOver }.count),
+                     attention: agents.needsAttention,
+                     headerActions: [
+                        RowCommand(title: "Refresh agents") { agents.refresh() },
+                        RowCommand(title: "Clear the list") { agents.clear() },
+                     ]) {
+            HStack(spacing: 0) {
+                IconButton(symbol: refreshed ? "checkmark" : "arrow.clockwise",
+                           help: "Refresh: check which agents are still running",
+                           tint: refreshed ? NotchStyle.success : NotchStyle.secondaryText) {
+                    agents.refresh()
+                    refreshed = true
+                }
+                IconButton(symbol: "xmark.circle",
+                           help: "Clear the list. Agents that are still running come back with their next update.") {
+                    agents.clear()
+                }
+                .disabled(agents.sessions.isEmpty)
+            }
+            .task(id: refreshed) {
+                guard refreshed else { return }
+                try? await Task.sleep(nanoseconds: 1_200_000_000)
+                if !Task.isCancelled { refreshed = false }
+            }
+        } content: {
             VStack(spacing: 2) {
                 if let message = agents.actionMessage {
                     Banner(text: message) { agents.actionMessage = nil }

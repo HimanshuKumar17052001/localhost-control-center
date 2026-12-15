@@ -49,8 +49,12 @@ final class NotchState: ObservableObject {
     var menuBarHeight: CGFloat { geometry.menuBarHeight }
     var stripWidth: CGFloat { geometry.notchWidth + 2 * geometry.wing }
 
+    /// Opens the panel, at a section if one is named; a collapsed section expands.
     func expand(tab: PanelTab? = nil) {
-        if let tab { scrollRequest = ScrollRequest(tab: tab) }
+        if let tab {
+            SectionFolds.shared.expand(tab)
+            scrollRequest = ScrollRequest(tab: tab)
+        }
         if !isExpanded { isExpanded = true }
     }
 
@@ -67,7 +71,10 @@ final class NotchState: ObservableObject {
         isExpanded.toggle()
     }
 
+    /// Scrolls to a section (a header link): a collapsed one expands, since the user
+    /// asked to see it.
     func jump(to tab: PanelTab) {
+        SectionFolds.shared.expand(tab)
         scrollRequest = ScrollRequest(tab: tab)
     }
 }

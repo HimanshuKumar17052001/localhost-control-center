@@ -27,6 +27,10 @@ public enum AgentKind: String, CaseIterable, Codable, Sendable {
         }
     }
 
+    /// The agent's own program, which runs one conversation at a time. A process found
+    /// by another of its names (node) may run several.
+    public var programName: String { processNames[0] }
+
     /// Process names the agent runs under, for finding it above its hook process.
     public var processNames: [String] {
         switch self {

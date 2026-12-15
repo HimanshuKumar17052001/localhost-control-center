@@ -13,7 +13,7 @@ struct BookmarksSection: View {
     @State private var form: FormContent?
 
     var body: some View {
-        PanelSection(title: "Bookmarks", count: String(bookmarks.bookmarks.count)) {
+        PanelSection(tab: .bookmarks, title: "Bookmarks", count: String(bookmarks.bookmarks.count)) {
             IconButton(symbol: "ellipsis", help: "New bookmark, import or export", action: showFileMenu)
         } content: {
             VStack(spacing: 0) {
