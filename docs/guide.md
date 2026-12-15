@@ -1,0 +1,308 @@
+# User guide
+
+Everything Localhost Control Center does, and how to change it. For a quick start, see the [README](../README.md).
+
+- [The notch, the panel and toasts](#the-notch-the-panel-and-toasts)
+- [Ports](#ports)
+- [Containers](#containers)
+- [Coding agents](#coding-agents)
+- [Commands and the zsh hook](#commands-and-the-zsh-hook)
+- [Bookmarks](#bookmarks)
+- [kubectl and AWS](#kubectl-and-aws)
+- [Disk almost full](#disk-almost-full)
+- [Updates](#updates)
+- [Opening an app that is not notarized](#opening-an-app-that-is-not-notarized)
+- [Settings](#settings)
+- [Diagnostics](#diagnostics)
+
+## The notch, the panel and toasts
+
+**Collapsed**, the app is a slim black strip that curves out of the notch, with a wing on each side:
+
+- **Left wing:** the kubectl dot (red for a production context), then containers as running of all (`2/3`). The box turns into a red triangle when a container needs attention.
+- **Right wing:** the listening ports (`8`). It shows a key and the minutes left instead when temporary AWS credentials run out within 10 minutes, and the disk's percent free when the disk is almost full.
+
+The counts are the last known ones, kept across launches, so the strip never shows a placeholder.
+
+**The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere.
+
+- All sections are stacked in one scroll view. The links at the top jump to them, and a link shows a count only when its section needs you (**Agents 2** in amber while a prompt waits).
+- A row shows its buttons only while the pointer is over it, so nothing destructive sits on every row at rest.
+- A status dot says how something is doing: green running or done, amber waiting, red failed.
+- On displays without a notch, the app draws one at the top center of the screen.
+
+**Toasts** hang below the notch for things that just happened: a long or failed command, a container that stopped, an agent that needs you, a taken port.
+
+- **How long:** 4 seconds, 8 for a failure, 10 when there's a button. The timer stops while the pointer is on a toast.
+- **Clicking:** a click opens the panel at the related section. A toast's button has its own click, and the toast then shows the result in place.
+- **Never in the way:** toasts stay below the menu bar and never take the keyboard.
+- **Toast Details** in the menu is **Hide** by default: a toast then leaves out folders, AWS profiles and account IDs and cluster names, so a shared screen doesn't show them. **Show** adds them. The panel always shows everything.
+
+**Keyboard** (macOS 14 and later):
+
+- **Opening:** Control-Option-Command-L opens the panel from any app (or **Open Panel** in the menu).
+- **Moving:** Tab moves through the rows; the focused row shows its buttons, and the panel scrolls to it.
+- **Actions:** Return or Space opens the row's actions in a small menu. Harmless ones (Copy, Name this port) come first; Kill, Stop, Restart, Re-run, Run, Delete and Switch come last, below a divider.
+- **Shortcuts:** Command-C copies the focused command, and Esc closes the panel.
+
+Moving focus or opening a menu never runs anything. Set `panelHotKey` to `NO` to turn the shortcut off (see [Settings](#settings)).
+
+**VoiceOver** reads each row as one element with its status, and lists the row's actions in the Actions menu (VO-Command-Space), harmless first. Nothing runs when a row is merely selected; each action has to be picked by name.
+
+**When the menu bar is full**, macOS may hide the app's menu bar icon behind the notch. The **⋯** button at the top right of the panel opens the same menu, and the keyboard shortcut still works.
+
+**Reduce Motion** and **Reduce Transparency** in System Settings › Accessibility › Display are followed at once: a cross-fade instead of the opening motion, and an opaque panel.
+
+## Ports
+
+Every TCP port in the LISTEN state, with the program that owns it.
+
+- **Titles:** a row is titled with the program's name (`claude`, not its version-named binary `2.1.341`; an app in full, such as **Wispr Flow**). Its second line is what the program was started with; the tooltip has the whole command line.
+- **Grouping:** a program with two or more ports is one row (**claude · 11 ports**) that opens to list them. Ephemeral ports (32768 and up) and loopback-only ports sort last.
+- **LAN badge:** the port is bound to all interfaces, so other devices on your network can reach it. Hover it for the addresses.
+- **Kill and Force kill:** **Kill** sends SIGTERM, and **Force kill** (SIGKILL) appears if the process ignores it. Before sending a signal, the app checks the listener, its owner and its start time again.
+- **Container ports:** when Docker's or OrbStack's forwarder holds a container's published port, the row shows the container and **Stop container** instead. Forwarders are never offered for killing.
+- **System services** are grouped in one **System** row with a lock instead of an action. AirPlay Receiver (ports 5000 and 7000) gets **Open Settings**, where you can turn it off.
+
+**Port taken.** When a command fails because another process holds its port, the toast says who: **Port 3000 is in use** / `next-server, running 2 days` / **Stop next-server**.
+
+- **Stopping:** **Stop** sends SIGTERM after checking that the same process (same pid and start time) still holds the port. The toast then says **Port 3000 is free. Run your command again.** If the process is still running 3 seconds later, the Ports row offers **Force kill**.
+- **Other holders:** a container's port gets **Stop db** (`docker stop`). AirPlay Receiver gets **Open System Settings**. A macOS service, or a process owned by another user, gets no button.
+- **Finding the port:** the port comes from the command (`--port 3000`, `-p 3000`, `PORT=3000`, `docker run -p 8080:80`, `kubectl port-forward svc/api 8080:80`, Django's `runserver 8001`), from the `package.json` script that `npm run dev` runs, or from a dev server's usual port (Flask 5000, Rails 3000, Django and uvicorn 8000, Next.js 3000, Angular 4200, Spring Boot 8080).
+- **No false alarms:**
+  - Servers that move to the next free port on their own (Vite, Astro, Nuxt, Hugo, serve) never get this toast, except Vite with `strictPort`. Neither do clients such as `psql -p 5432`.
+  - The holder must have been running before the command started, so a server the command started itself is never blamed.
+
+**Tunnels.** `kubectl port-forward` and `ssh -L` processes get their own rows. When one dies without Ctrl-C, a toast says so and the row offers **Restart**, which runs the same command again in a new terminal window, in its old folder.
+
+**Named ports.** Hover a port and click the tag to name it (`3000 → shop web`). The app also remembers who last held each port: **Recently freed** lists the last holder, its project folder and when, to trace "address already in use" after a crash.
+
+**Left running.** Dev servers that kept running after their terminal closed (`nohup npm run dev &`, then the tab was closed) are grouped at the top of Ports as **Left running**.
+
+- **Each row:** the project folder, what runs and for how long (`next dev, 2 days, terminal is gone`), and its ports.
+- **Actions:** **Stop** sends SIGTERM, with **Force kill** 3 seconds later if needed. **Keep** hides the server until it restarts.
+- **What counts:** only node, Python, Ruby, Bun, Deno, Java, PHP and `go run` servers with no terminal anywhere up to launchd.
+
+## Containers
+
+Docker Desktop, OrbStack, Colima or Rancher Desktop containers, each with:
+
+- a status dot, compose project and service, image, CPU %, memory used of its limit, and published ports;
+- **Stop** and **Restart** (or **Start**);
+- an **(i)** button that opens the details below the row: state and health, image, command, CPU, memory, network and disk I/O, processes, ports, restarts and restart policy, created and ID. The details refresh every 5 seconds while open.
+
+A click elsewhere on the row opens the app that runs the engine (Docker Desktop, OrbStack or Rancher Desktop; Colima has none).
+
+**Alerts.** A toast appears when a running container exits, turns unhealthy or crash loops under a restart policy. It says why, from Docker's own answer:
+
+- **Out of memory:** `Out of memory (reported by Docker)`, only when Docker set its OOM flag.
+- **Exit codes in words:** `137: stopped by a kill signal`, `143: asked to stop`, `139: crashed`.
+- **Restart loops:** `api restarted 4 times`.
+
+The rules:
+
+- **Down:** a container that stops raises an alert one poll later, and only if it still exists and is still down, so `docker compose down` and `docker restart` raise nothing.
+- **Sounds:** exit codes 0 and 143 are information (Glass); others are errors (Basso).
+- **Repeats** for the same container back off: 5 minutes, then 15, then every hour. The count resets after 10 healthy minutes.
+- **Acknowledging:** click the toast, or the bell on the row, to stop alerts for that container until it has been healthy for 10 minutes.
+- **Your own actions:** containers you stop, start or restart from the app raise nothing for 15 seconds.
+
+**Which engine.** The app talks to the Docker Engine API over its Unix socket and uses the first of these that answers:
+
+1. the `dockerSocketPath` setting;
+2. `DOCKER_HOST`, if it is a `unix://` URL;
+3. `~/.orbstack/run/docker.sock` (OrbStack);
+4. `~/.docker/run/docker.sock` (Docker Desktop);
+5. `~/.colima/default/docker.sock` (Colima);
+6. `~/.rd/docker.sock` (Rancher Desktop);
+7. `/var/run/docker.sock`.
+
+A leftover socket file from a stopped runtime is skipped. If none answers, the section says so and lists the paths it tried.
+
+## Coding agents
+
+Sessions of the agents you connect, at the top of the panel, each with its project and state: working, waiting for you, needs approval, paused (Ctrl-Z), finished, failed (with the reason), interrupted, ended, or ended abruptly (a crash, `kill -9` or a closed terminal). A toast says when a session needs you, fails or ends abruptly, and when a turn of 30 seconds or more finishes.
+
+**Connecting.** Under **Connect Agents** in the menu, each agent found on this Mac has **Connect** or **Disconnect**. The app shows exactly what changes before anything does:
+
+| Agent | What changes | Prompts in the notch |
+| --- | --- | --- |
+| Claude Code | hooks merged into `~/.claude/settings.json` | yes |
+| Codex | hooks merged into `~/.codex/hooks.json`; type `/hooks` in Codex once to trust them | yes |
+| Kiro | its own file, `~/.kiro/hooks/localhost-control-center.json` | yes |
+| Gemini CLI | hooks merged into `~/.gemini/settings.json` | no, status only |
+
+- **Backups:** before a change, the file is saved as `<file>.lcc-backup-<date>`, readable only by you.
+- **Careful edits:** the app's entries are never added twice, and a file that isn't valid JSON is never touched.
+- **Disconnecting** takes out only the app's entries.
+- **How the hooks talk to the app:** each one runs the app's helper, `lcc-agent.zsh`, which talks to the app over a socket only your user can open. When the app isn't running, the helper exits at once and the agent goes on as usual.
+- **Agents connected with 0.3.0** lack the hook that clears a prompt answered in the terminal. The panel and the menu then offer **Update hooks**.
+
+**Permission prompts.**
+
+- **In the toast:** each prompt gets one, saying what the agent wants (*Claude Code wants to run a command*) and the command, with **Deny** and **Allow**.
+- **In the panel:** if the toast goes first, the prompt waits as a card in Agents, with **Allow**, **Deny**, **Allow for this session** (when the agent offers it) and **In Terminal**.
+- **Answered anywhere:** a prompt leaves the notch the moment it's settled: in the notch, in the terminal, with Esc, by a new message, or when the agent's process ends.
+
+Safety rules:
+
+- **Your click only.** Nothing is allowed without your click on **Allow**.
+- **A second to arm.** **Allow** and **Deny** respond only after the prompt has been shown for a second, so a click meant for something else can't land on them.
+- **The terminal as fallback.** With no click within 60 seconds (`LCC_AGENT_WAIT`), the agent asks in its terminal as usual. **In Terminal** hands it over at once.
+
+## Commands and the zsh hook
+
+A zsh hook reports commands that ran longer than 10 seconds, and failures (non-zero exit) that ran longer than 2 seconds.
+
+- **The toast** shows the command, its duration (or `exit 1` in red) and its folder.
+- **The list** keeps the last 25, with **Re-run** in a new terminal window, **Copy** and **Bookmark**.
+- **Cluster commands** (`kubectl`, `oc` or `helm`) that may change a cluster offer **Copy** only, so you can check the target first.
+- **Ctrl-C** (exit 130) is listed as interrupted, without a toast.
+
+**Setting up the hook.** Choose **Set Up zsh Hook…** in the menu, or **Add to ~/.zshrc…** in the Commands section. The app shows the line, and only after you click **Add Line** does it save a copy of `~/.zshrc` (as `~/.zshrc.lcc-backup-<date>`) and add the line at the end.
+
+- **Safe edits:** it never adds the line twice, and keeps a symlinked `~/.zshrc` a link. **Remove zsh Hook from ~/.zshrc…** takes the line out again.
+- **When it refuses:** it leaves `~/.zshrc` alone, and says why, when:
+  - the file adds text to itself when a terminal starts;
+  - it is over 1 MB or not text;
+  - `~/.zshenv` sets `ZDOTDIR`.
+- **A mangled line:** a hook line in another form, such as one pasted with curly quotes, is offered for replacement.
+
+Or add the line yourself. Paste it into an editor, not through a chat app, which may turn its quotes curly:
+
+```sh
+[[ -r "$HOME/Library/Application Support/LocalhostControlCenter/lcc.zsh" ]] && source "$HOME/Library/Application Support/LocalhostControlCenter/lcc.zsh"
+```
+
+Open a new terminal and run `sleep 11`: a toast appears when it finishes.
+
+**Hook settings**, as variables in `~/.zshrc` after the line:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `LCC_MIN_SECONDS` | `10` | Report commands that ran at least this long. |
+| `LCC_MIN_FAIL_SECONDS` | `2` | Report failures that ran at least this long, so typos raise nothing. A quicker failure that names a port is sent too, for the port-taken toast. |
+| `LCC_IGNORE` | `(vim nvim vi nano less more man top htop btop ssh mosh tmux screen watch tail fzf lazygit)` | Commands never reported. `sudo`, `env`, `time` and similar prefixes are looked past. |
+| `LCC_PROD_CHECK` | | `off` turns the production check off in this shell. |
+
+**What the hook reports, and what it doesn't:**
+
+- **Stays local:** events go to the app over a local socket readable only by you. The app keeps the last 25 commands in memory.
+- **Secrets are masked:** anything that looks like one is shown as `•••`. That covers `--password` and `--token` values, `TOKEN=` assignments, `Authorization:` headers, `user:password@` in URLs, and AWS, GitHub, GitLab, Slack and OpenAI tokens and JWTs. **Copy** and **Re-run** use the original text.
+- **Keeping a command private:** start it with a space and it is never reported (like zsh's `histignorespace`).
+- **Never slows your prompt:** reports are sent in the background; nothing is printed and `$?` is kept.
+
+**Production check.** Off until you turn it on (the offer in the Context section, or **Production Check in Terminal** in the menu). Then a `kubectl`, `oc` or `helm` command that may change a context you marked production asks first:
+
+```
+$ kubectl delete pod api-7f9c -n payments
+LCC: this changes production (context: prod-eks).
+Run it? [y/N]
+```
+
+- **Answering:** `y` runs it. Enter or `n` doesn't, and any other key puts the command back on the line.
+- **Reads never ask:** `get`, `describe`, `logs`, `top`, `port-forward` and other read-only commands run without asking; for Helm, `list`, `status`, `template` and similar.
+- **What it sees:** each command of the line is checked, after `&&`, `;` or `|`, behind aliases (`k delete`, `tsh kubectl`), `sudo` and `env`. The context comes from `--context`, `--kubeconfig`, `KUBECONFIG` or `~/.kube/config`.
+- **It never blocks you:** it works with the app closed, and lets the command run if anything is missing or the check takes over 50 ms. Scripts and `zsh -c` are never affected.
+
+**Trying it by hand.** The app listens for newline-delimited JSON on its socket:
+
+```sh
+printf '{"type":"command_finished","command":"npm test","exit_code":0,"duration":134,"cwd":"%s","finished_at":%s}\n' \
+  "$PWD" "$(date +%s)" | nc -U "$HOME/Library/Application Support/LocalhostControlCenter/events.sock"
+```
+
+To see the port toast, hold a port and try it again:
+
+```sh
+python3 -m http.server 4917 --bind 127.0.0.1 &
+python3 -m http.server 4917 --bind 127.0.0.1    # fails at once: "Port 4917 is in use", with Stop
+```
+
+## Bookmarks
+
+Commands you run often, such as a port-forward or a dev server, below Commands.
+
+- **Saving one:** hover a command row and click the bookmark to save it with the folder it ran in. The **+** at the end of the list (or **New Bookmark…** in the section's **⋯** menu) adds one by hand.
+- **Using it:** hover a bookmark to copy it, or run it in a new terminal window in its folder.
+- **Cluster commands** that may change a cluster offer **Copy** only.
+- **Editing:** each row's **⋯** edits, moves or deletes it.
+- **Import and export:** the section's **⋯** imports or exports the list as JSON.
+- **Storage:** bookmarks live in `~/Library/Application Support/LocalhostControlCenter/bookmarks.json`, readable only by you. A file that can't be read is kept aside, never overwritten.
+
+## kubectl and AWS
+
+**kubectl.**
+
+- **The row:** the Context section shows the current cluster by its short name (`prod-eks` for `arn:aws:eks:…:cluster/prod-eks`) and its namespace, with a **Switch** menu that runs `kubectl config use-context`.
+- **Marking production:** **Mark prod** on the row (or **Production Contexts** in the menu) marks a context as production. It then shows a red `Prod` badge, and a red dot in the collapsed notch.
+- **What it reads:** only `current-context` and the contexts, from the newest shell's `KUBECONFIG` or `~/.kube/config`. Cluster credentials are never read.
+
+**AWS.**
+
+- **The row:** the active profile (the newest shell's `AWS_PROFILE`, else `default`) shows its account and region.
+- **Countdown:** SSO sessions and assumed roles count down to their expiry: amber under 10 minutes, red under 2, with a toast at 5 minutes and at expiry.
+- **What it keeps:** the app reads `~/.aws/config`, `~/.aws/credentials` and the SSO and CLI caches, but keeps only names, account IDs, regions and expiry times. Keys and tokens are dropped while reading.
+
+## Disk almost full
+
+When the startup disk falls under 10% free, one toast says so, and the right wing shows the percent in amber.
+
+- **The Disk section** then lists the five biggest developer folders over 1 GB: Xcode DerivedData, simulators, package caches, `node_modules` of your projects, and Docker's images and volumes. Each has **Reveal in Finder**.
+- **Nothing is deleted.**
+- **Never repeats on its own:** the warning comes back only after free space has been over 15% and falls again.
+- **Private folders:** Desktop, Documents, Downloads, iCloud Drive and other volumes are never read, so no permission prompt appears.
+- **Turning it off:** **Hide for today** hides it until midnight, and **Warn When Disk Is Almost Full** turns it off.
+
+## Updates
+
+The app checks for a newer release a minute after it starts and every 6 hours. When one is out, a toast says so once, **Update to 0.x.y…** appears at the top of the menu, and a line appears at the top of the panel.
+
+- **Homebrew install:** **Update** runs `brew upgrade --cask localhost-control-center` in a Terminal window you can watch, then opens the new version.
+- **DMG install:** **Update** opens the release page.
+- **Turning it off:** **Check for Updates…** checks now, and **Check for Updates Automatically** turns the check off.
+
+The check is one HTTPS request, `GET https://api.github.com/repos/HimanshuKumar17052001/localhost-control-center/releases/latest`, with `LocalhostControlCenter/<version>` as its User-Agent. GitHub sees your IP address, as with any request. Nothing else is sent.
+
+The Homebrew cask updates itself within 30 minutes of a release, once the release's build attestation and checksum verify.
+
+## Opening an app that is not notarized
+
+Releases are signed ad hoc, not with an Apple Developer ID, so Apple hasn't notarized them, and macOS stops the first launch of a downloaded copy with "Apple could not verify…". Homebrew leaves this check to macOS too. To open it once:
+
+- **macOS 15 and later**: open the app and close the warning. Then go to **System Settings › Privacy & Security**, scroll to **Security**, click **Open Anyway** next to the app's name and confirm.
+- **macOS 13 and 14**: Control-click the app in Applications, choose **Open**, then **Open** again.
+- **Terminal**: `xattr -dr com.apple.quarantine /Applications/LocalhostControlCenter.app` removes the quarantine flag that triggers the check.
+
+Whichever way you choose, you are trusting this build. Each release is built from its tag by the [Release workflow](../.github/workflows/release.yml) on GitHub's runners, which publishes a build attestation you can check with `gh attestation verify`. To run only code you built yourself, see [Build from source](../README.md#build-from-source).
+
+## Settings
+
+Most settings are in the menu. A few more are set with `defaults write dev.localhostcontrolcenter.app <key> <value>`, and `defaults delete` sets them back:
+
+| Key | Value | What it does |
+| --- | --- | --- |
+| `dockerSocketPath` | a path | Use this Docker socket first. |
+| `checkForUpdates` | `-bool NO` | Turn the update check off. |
+| `panelHotKey` | `-bool NO` | Turn Control-Option-Command-L off. |
+| `reduceMotion`, `reduceTransparency` | `-bool YES` | Turn these on for this app only. |
+| `openPanelOnLaunch` | `-bool YES` | Open the panel once at the next launch. |
+
+**How often it looks:**
+
+| What | Panel open | Closed | Closed, on battery |
+| --- | --- | --- | --- |
+| Ports (`lsof`) | 3s | 15s | 30s |
+| Containers | 3s | 5s | 10s |
+| kubeconfig | 5s | 5s | 15s |
+| AWS files | 30s | 30s | 30s |
+
+Ports are also scanned right after an app launches or quits. CPU and memory are sampled only while the panel is open.
+
+## Diagnostics
+
+```sh
+/Applications/LocalhostControlCenter.app/Contents/MacOS/LocalhostControlCenter --diagnose
+```
+
+This prints a text report and exits, without opening a window. It covers the version, screens and the notch geometry, listening ports, Docker sockets, kubeconfig and AWS profiles, and whether the zsh hook is installed and sourced. Each check reports its error instead of failing. Remove anything private before you share it.

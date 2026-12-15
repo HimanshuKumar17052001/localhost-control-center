@@ -7,7 +7,15 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let state = NotchState()
     private let alertCenter = AlertCenter()
-    private lazy var ports = PortsStore(containers: containers)
+    private lazy var ports = PortsStore(containers: containers, scanAll: AppDelegate.portScanner)
+
+    /// lsof, or in a debug build the made-up listeners of `-demoPortsFile` (screenshots).
+    private static var portScanner: @Sendable () throws -> [ListeningPort] {
+        #if DEBUG
+        if let demo = DemoPorts.scanner() { return demo }
+        #endif
+        return { try PortScanner().scan() }
+    }
     private let containers = ContainersStore()
     private let commands = CommandsStore()
     private let bookmarks = BookmarksStore()

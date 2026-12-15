@@ -1,0 +1,124 @@
+# Architecture
+
+How Localhost Control Center is built, for contributors. To set up and send a change, see [CONTRIBUTING.md](../CONTRIBUTING.md).
+
+## Layout
+
+A Swift package with two targets, plus tests. There are no third-party dependencies.
+
+- **LCCCore** (library; Foundation, Darwin and CoreGraphics only) is everything that can be tested without a window:
+  - parsing `lsof` and `ps`, the kill policy, and matching ports to containers;
+  - the ports a failed command wanted, and who holds them; left-running servers;
+  - a small HTTP client over Unix sockets, the Docker models and alerts;
+  - kubeconfig and AWS parsing, the event and agent sockets;
+  - the notch outline and its motion, and toast text.
+- **LocalhostControlCenter** (the app; AppKit and SwiftUI) is the notch window, hover handling, the menu bar item, the stores that poll LCCCore on background tasks, the views and `--diagnose`.
+
+```
+Sources/
+  LCCCore/
+    Agents/    agent hooks: events, sessions, the socket server, connecting agents
+    Alerts/    toast text, sounds and the section a toast opens
+    AWS/       config, credentials and cache parsing, expiry
+    Commands/  command events, the event socket, bookmarks
+    Disk/      free space, and the folders that fill it
+    Docker/    Unix-socket HTTP client, socket discovery, models, stats, alerts
+    Kube/      kubeconfig parsing, short cluster names, production marks
+    Notch/     notch geometry, the outline path, the springs between its shapes
+    Ports/     lsof parsing, scanning, process control, grouping, tunnels,
+               port clashes, left-running servers
+    Support/   paths, formatting, redaction, the zsh hook and ~/.zshrc editor
+    Updates/   the GitHub release check and version comparison
+  LocalhostControlCenter/
+    AppDelegate.swift, Diagnose.swift, …
+    Models/    observable stores: ports, containers, commands, agents, bookmarks, …
+    Notch/     the one window, its layers and motion, hover
+    Views/     the strip, toasts, the panel and its sections; NotchStyle
+               (colors, type, rows, buttons)
+Tests/         XCTest suites for LCCCore, the zsh scripts and the stores
+shell/         lcc.zsh (the command hook), lcc-agent.zsh (the agent helper)
+scripts/       build-app.sh, package-release.sh, dev-signing.sh
+```
+
+## The notch
+
+The strip, the toast and the panel are one outline in one window, drawn at three sizes; nothing cross-fades.
+
+- **Opening** animates it with springs in stages: the body grows out of the notch, widens, then drops, and the content fades in last.
+- **Closing** is one motion back into the notch.
+- **Speed:** at 60 Hz, an open takes about 600 ms and a close 350 ms.
+
+The motion runs on the render server, not the main thread. When the target changes, the app samples the springs ahead of time at the display's frame rate. It hands the whole path to Core Animation as keyframes (`CAShapeLayer.path`, the shadow path, masks and opacities), at up to 120 fps. The SwiftUI views inside are laid out once at their final size; the motion only clips and fades them, so SwiftUI does no work per frame.
+
+The polls (`lsof`, Docker, kubeconfig, AWS) run off the main thread and publish only what changed, so a quiet poll redraws nothing.
+
+## Look
+
+`Views/NotchStyle.swift` holds the panel's grammar:
+
+- **Type:** three sizes (13 pt titles, 12 pt code and section labels, 11 pt details) and two weights.
+- **Rows:** 36 pt rows with a 16 pt leading column.
+- **Status:** one status dot (green, amber, red).
+- **Buttons:** small rounded rectangles on a neutral fill, with color on the glyph only. **Allow** on an agent's prompt is the one light button.
+
+It came from a review against [unslop](https://github.com/heydamir/unslop)'s checklist.
+
+The body is the dark HUD material under a 76% black tint, with a hairline border. Contrast was measured on screen, over the lightest background a bright wallpaper gives (#323333):
+
+| Text | Contrast |
+| --- | --- |
+| Primary | 11.4:1 |
+| Secondary | 6.8:1 |
+| Red | 5.8:1 |
+| Orange | 7.6:1 |
+| Green | 8.1:1 |
+| Blue | 7.1:1 |
+
+Buttons keep a white label (at least 5.1:1), because colored text on a fill of its own color falls below 4.5:1.
+
+## Why it is not sandboxed
+
+The app runs `lsof` and `ps`, sends signals to your processes and connects to the Docker socket in your home folder, none of which the App Sandbox allows. So it is unsandboxed and distributed outside the App Store.
+
+It needs no Accessibility or Screen Recording permission: hover detection uses mouse-move event monitors, and the keyboard shortcut is a Carbon hot key.
+
+`scripts/build-app.sh` signs ad hoc unless you created a local development identity. An ad hoc signature changes with every build, so macOS forgets permissions tied to it. To keep them across rebuilds:
+
+```sh
+./scripts/dev-signing.sh            # once: a self-signed signing certificate in its own keychain
+./scripts/build-app.sh --install    # now signs with "Localhost Control Center Development"
+./scripts/dev-signing.sh --remove   # deletes it again
+```
+
+The certificate lives in `~/Library/Developer/LocalhostControlCenter/`, not in your login keychain, and is trusted on this Mac only.
+
+## Building
+
+- **Development loop:** `swift build`, `swift run LocalhostControlCenter` (unbundled; Launch at Login is off in this mode) and `swift test`. They accept `--disable-sandbox` when the shell itself runs in a sandbox.
+- **Build options:** `./scripts/build-app.sh` builds and signs `build/LocalhostControlCenter.app`. `--install` replaces `~/Applications/LocalhostControlCenter.app` and opens it, `--universal` builds for Apple silicon and Intel, and `--adhoc` signs ad hoc.
+- **Releases:** `./scripts/package-release.sh` writes a release's DMG, zip and `SHA256SUMS` to `build/release/`. Releases are made by the Release workflow from a tag (see CONTRIBUTING).
+
+## Screenshots
+
+The README's pictures come from the real app with made-up data only, so they never show the ports, folders or clusters of the Mac they were taken on.
+
+**The data:**
+
+- **A demo home:** run a debug build with `CFFIXED_USER_HOME` set to a demo folder, holding a `.kube/config`, an `.aws/config` and SSO cache, and `bookmarks.json`.
+- **A fake Docker engine:** a stand-in for the Engine API on a socket, named with `-dockerSocketPath`.
+- **Commands and agents:** events sent to the demo's sockets.
+
+**Two launch arguments**, both in debug builds only (release builds don't contain them):
+
+- **`-demoPortsFile <file.json>`:** lists made-up listeners in place of the `lsof` scan (see `Models/DemoPorts.swift`). Killing one still checks the real process first, so it refuses.
+- **`-demoKeepsPanelOpen YES`:** keeps the panel open while the pointer is elsewhere.
+
+Capture only the app's window, `screencapture -o -l<window id>`, so nothing else on the screen gets in.
+
+Keep the real settings in mind: the demo copy shares `dev.localhostcontrolcenter.app` defaults with an installed copy. Export them first (`defaults export`) and put back any cached counts afterwards.
+
+## Developer settings
+
+- **`motionLog -bool YES`:** appends one JSON line per motion, with each display frame's timing, to `motion.log` in the app's support folder.
+- **`diskWarnBelow -float 0.95` and `diskRearmAbove -float 0.97`:** try the disk warning on a disk that isn't full. Delete them, and `diskWatch`, afterwards.
+- **Opening the panel of a running copy:** post the distributed notification `dev.localhostcontrolcenter.app.openPanel`, optionally naming a section (`ports`, `containers`, …). `…closePanel` closes it. This reaches every running copy.

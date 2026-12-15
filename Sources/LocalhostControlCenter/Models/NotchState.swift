@@ -55,6 +55,11 @@ final class NotchState: ObservableObject {
     }
 
     func collapse() {
+        #if DEBUG
+        // Screenshots, in a debug build only: `-demoKeepsPanelOpen YES` keeps the panel
+        // open while the pointer is elsewhere.
+        if UserDefaults.standard.bool(forKey: "demoKeepsPanelOpen") { return }
+        #endif
         if isExpanded { isExpanded = false }
     }
 
