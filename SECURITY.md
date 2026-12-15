@@ -23,6 +23,9 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - add its hook entries to a coding agent's config (Claude Code, Codex, Kiro, Gemini CLI) when you choose Connect, after saving a copy, and remove them when you choose Disconnect;
 - bring the terminal or editor an agent runs in to the front when you click its toast or Show, and in Terminal and iTerm2 select the agent's tab with a short AppleScript run by `osascript` (after macOS asks you once). The script only finds the tab by its terminal device and selects it;
 - write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour;
+- run `git` in repositories that your agents, servers and commands run in: to list worktrees and read their status, and, when you ask, to add, lock or remove a worktree or delete a merged branch. Removing moves the folder to the Trash;
+- copy the `.env` files (or what `.worktreeinclude` names) from a repository to a worktree you create, unless you untick it;
+- run a command you typed or picked in the run box, in zsh, and show its output. Output is kept in memory only;
 - add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600);
 - ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When you click Update, it runs `brew update` and `brew upgrade --cask localhost-control-center` in a Terminal window you can see, or opens the release page on github.com.
 
@@ -33,6 +36,8 @@ Problems worth reporting include:
 - a secret shown on screen that the redactor should hide, or written to disk;
 - making Re-run or Restart run anything other than the original command line;
 - making Set Up or Remove zsh Hook change anything in `~/.zshrc` other than its comment and its one line, or change it without your confirmation;
+- a worktree or branch removed without your confirmation, or with work in it that is nowhere else;
+- the run box running anything but the command in its field, running one before Return or Run, or running a `kubectl`, `oc` or `helm` change that the check should catch;
 - the zsh hook running code from an event, a file or a command line;
 - an agent's permission prompt answered without your click on that prompt's card, or an agent socket that another user or a non-hook process can use to get a decision;
 - Connect or Disconnect changing anything in an agent's config other than the app's own entries;

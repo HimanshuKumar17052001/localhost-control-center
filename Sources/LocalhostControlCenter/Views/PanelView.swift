@@ -20,6 +20,10 @@ struct PanelView: View {
     @ObservedObject var aws: AWSStore
     @ObservedObject var disk: DiskStore
     @ObservedObject var agents: AgentsStore
+    @ObservedObject var worktrees: WorktreesStore
+    /// Not observed here: the box redraws itself, so output never redraws the panel.
+    let quickRun: QuickRunStore
+    @State private var showsRunBox = false
     @ObservedObject var updates: UpdatesStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
@@ -34,6 +38,7 @@ struct PanelView: View {
     /// Lets a row that Tab focused scroll itself into view.
     @State private var revealer = RowRevealer()
     private static let endID = "panel.end"
+    private static let runID = "panel.run"
     private static let footerHeight: CGFloat = 24
     private static let bottomPadding: CGFloat = 6
 
@@ -74,6 +79,9 @@ struct PanelView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
+                        if showsRunBox {
+                            RunBox(store: quickRun).id(PanelView.runID)
+                        }
                         if let release = updates.available {
                             UpdateNote(release: release, current: updates.currentText) { _ = updates.install() }
                         }
@@ -82,6 +90,9 @@ struct PanelView: View {
                         }
                         if showsContext {
                             ContextSection(kube: kube, aws: aws).id(PanelTab.context)
+                        }
+                        if worktrees.isShown {
+                            WorktreesSection(worktrees: worktrees, agents: agents, ports: ports, quickRun: quickRun, state: state).id(PanelTab.worktrees)
                         }
                         PortsSection(ports: ports, containers: containers).id(PanelTab.ports)
                         ContainersSection(containers: containers).id(PanelTab.containers)
@@ -120,6 +131,11 @@ struct PanelView: View {
                 }
             }
             .padding(.bottom, PanelView.bottomPadding)
+            .onReceive(quickRun.$isOpen.removeDuplicates()) { showsRunBox = $0 }
+            // Asked for from a row further down: the box is at the top.
+            .onReceive(quickRun.$focusRequest.dropFirst()) { _ in
+                DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.runID, anchor: .top) } }
+            }
             .onReceive(state.$scrollRequest.removeDuplicates().dropFirst()) { request in
                 guard let request else { return }
                 withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(request.tab, anchor: .top) }
@@ -135,20 +151,15 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            // Section names only (the counts are in the section headers), so every
-            // link fits; narrower gaps first, then Bookmarks shrinks to its glyph, then
-            // gives way: its section is right below Commands.
-            ViewThatFits(in: .horizontal) {
-                links(gap: 12)
-                links(gap: 8)
-                links(gap: 6)
-                links(gap: 6, bookmarks: .glyph)
-                links(gap: 6, bookmarks: .hidden)
-            }
+            PanelLinks(items: tabs.map { PanelLinks.Item(tab: $0, count: count(for: $0), dot: dot(for: $0)) }) { state.jump(to: $0) }
             // Room for the menu button on the right (20pt, 4pt from the edge, 6pt apart from
             // the links), the same on the left so the links stay centered under the notch.
             .padding(.horizontal, onShowMenu == nil ? 0 : 30)
             .frame(maxWidth: .infinity)
+            .overlay(alignment: .leading) {
+                IconButton(symbol: "terminal", help: "Run a command", tint: showsRunBox ? NotchStyle.primaryText : NotchStyle.secondaryText) { quickRun.toggle() }
+                    .padding(.leading, 4)
+            }
             .overlay(alignment: .trailing) {
                 if let onShowMenu {
                     IconButton(symbol: "ellipsis.circle", help: "Menu: Open Panel (⌃⌥⌘L), hook setup, sounds, Quit", action: onShowMenu)
@@ -201,28 +212,12 @@ struct PanelView: View {
             switch tab {
             case .agents: return showsAgents
             case .context: return showsContext
+            case .worktrees: return worktrees.isShown
             case .bookmarks: return !bookmarks.bookmarks.isEmpty
             case .disk: return disk.showsLow
             case .ports, .containers, .commands: return true
             }
         }
-    }
-
-    /// How the Bookmarks link takes part when space is short.
-    private enum BookmarksLink { case title, glyph, hidden }
-
-    private func links(gap: CGFloat, bookmarks style: BookmarksLink = .title) -> some View {
-        let shown = style == .hidden ? tabs.filter { $0 != .bookmarks } : tabs
-        // No separators: a dot in this panel means a status.
-        return HStack(spacing: gap) {
-            ForEach(shown, id: \.self) { tab in
-                JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab),
-                         symbol: tab == .bookmarks && style == .glyph ? "bookmark" : nil) {
-                    state.jump(to: tab)
-                }
-            }
-        }
-        .fixedSize()
     }
 
     private func footer(_ proxy: ScrollViewProxy) -> some View {
@@ -231,7 +226,7 @@ struct PanelView: View {
                 if hiddenBelow > 0 {
                     proxy.scrollTo(PanelView.endID, anchor: .bottom)
                 } else {
-                    proxy.scrollTo(showsAgents ? PanelTab.agents : showsContext ? PanelTab.context : PanelTab.ports, anchor: .top)
+                    proxy.scrollTo(tabs.first ?? .ports, anchor: .top)
                 }
             }
         } label: {
@@ -257,6 +252,7 @@ struct PanelView: View {
         switch tab {
         case .agents: return agents.sessions.isEmpty ? nil : String(agents.sessions.filter { !$0.state.isOver }.count)
         case .context: return nil
+        case .worktrees: return String(worktrees.repos.reduce(0) { $0 + $1.folders.count })
         case .ports: return (ports.hasLoaded ? ports.ports.count : ports.lastKnownCount).map(String.init)
         case .containers: return containers.countsLabel
         case .commands: return String(commands.records.count)
@@ -277,11 +273,55 @@ struct PanelView: View {
             return ports.stoppedTunnels.isEmpty ? nil : NotchStyle.warning
         case .containers:
             return containers.needsAttention ? NotchStyle.failure : nil
-        case .commands, .bookmarks:
+        // An agent that waits in a worktree shows on Agents.
+        case .commands, .bookmarks, .worktrees:
             return nil
         case .disk:
             return NotchStyle.warning
         }
+    }
+}
+
+/// The links at the top of the panel, one per section, in the room between the run and
+/// the menu button. Names only (the counts are in the section headers). When they don't
+/// fit, closer together, then with Bookmarks as its symbol, and then all of them as
+/// symbols: half names and half symbols would be hard to read, and a row that is too
+/// wide would push the menu button off the panel.
+struct PanelLinks: View {
+    struct Item: Identifiable {
+        let tab: PanelTab
+        var count: String?
+        var dot: Color?
+        var id: PanelTab { tab }
+    }
+
+    let items: [Item]
+    let onJump: (PanelTab) -> Void
+    /// Between the two buttons, 30pt on each side.
+    static let room = NotchLayout.panelWidth - 60
+
+    var body: some View {
+        let all = Set(PanelTab.allCases)
+        ViewThatFits(in: .horizontal) {
+            row(gap: 12)
+            row(gap: 8)
+            row(gap: 6)
+            row(gap: 6, symbols: [.bookmarks])
+            row(gap: 16, symbols: all)
+            row(gap: 10, symbols: all)
+            row(gap: 4, symbols: all)
+        }
+    }
+
+    func row(gap: CGFloat, symbols: Set<PanelTab> = []) -> some View {
+        // No separators: a dot in this panel means a status.
+        HStack(spacing: gap) {
+            ForEach(items) { item in
+                JumpLink(title: item.tab.title, count: item.count, dot: item.dot,
+                         symbol: symbols.contains(item.tab) ? item.tab.symbolName : nil) { onJump(item.tab) }
+            }
+        }
+        .fixedSize()
     }
 }
 
@@ -308,6 +348,7 @@ private struct JumpLink: View {
                     Image(systemName: symbol)
                         .font(PanelFont.glyph)
                         .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
+                        .frame(minWidth: 16, minHeight: 20)
                         .accessibilityLabel(title)
                 } else {
                     Text(title)

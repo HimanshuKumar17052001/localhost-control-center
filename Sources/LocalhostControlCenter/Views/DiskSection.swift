@@ -28,19 +28,20 @@ struct DiskSection: View {
                                     detail: "In Desktop, Documents, Downloads or iCloud Drive")
                     }
                 }
-                // Shown from the first frame, before the scan starts after the open
-                // motion, so the panel does not change height twice.
-                if disk.isScanning || disk.scan == nil {
+                // Only before the first result, and from the first frame, so the panel does
+                // not change height twice. A later scan says so in the line below: a row
+                // that comes and goes would make the panel jump at every scan.
+                if disk.scan == nil {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small).frame(width: 16)
-                        Text(disk.scan == nil ? "Looking for big folders…" : "Updating sizes…")
+                        Text("Looking for big folders…")
                             .font(PanelFont.title)
                             .foregroundColor(NotchStyle.secondaryText)
                         Spacer(minLength: 4)
                     }
                     .panelRow(hovered: false)
                 }
-                Text("Nothing is deleted. Reveal the folder and decide in Finder.")
+                Text(disk.scan != nil && disk.isScanning ? "Updating sizes…" : "Nothing is deleted. Reveal the folder and decide in Finder.")
                     .font(PanelFont.detail)
                     .foregroundColor(NotchStyle.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)

@@ -44,9 +44,14 @@ public enum Formatting {
         return String(format: "%.1f MiB", inMiB)
     }
 
-    /// Replaces the home directory prefix with "~".
+    /// Replaces the home directory prefix with "~", and writes the system's own
+    /// "/private/tmp" and "/private/var" the way people do.
     public static func shortenPath(_ path: String, home: String = NSHomeDirectory()) -> String {
-        let home = home.hasSuffix("/") && home.count > 1 ? String(home.dropLast()) : home
+        func plain(_ path: String) -> String {
+            path.hasPrefix("/private/tmp/") || path.hasPrefix("/private/var/") ? String(path.dropFirst(8)) : path
+        }
+        let path = plain(path)
+        let home = plain(home.hasSuffix("/") && home.count > 1 ? String(home.dropLast()) : home)
         guard !home.isEmpty, home != "/" else { return path }
         if path == home { return "~" }
         if path.hasPrefix(home + "/") {

@@ -20,7 +20,7 @@ Sources/
     Agents/    agent hooks: events, sessions, the socket server, connecting agents
     Alerts/    toast text, sounds and the section a toast opens
     AWS/       config, credentials and cache parsing, expiry
-    Commands/  command events, the event socket, bookmarks
+    Commands/  command events, the event socket, bookmarks, the run box's shell
     Disk/      free space, and the folders that fill it
     Docker/    Unix-socket HTTP client, socket discovery, models, stats, alerts
     Kube/      kubeconfig parsing, short cluster names, production marks
@@ -29,6 +29,7 @@ Sources/
                port clashes, left-running servers
     Support/   paths, formatting, redaction, the zsh hook and ~/.zshrc editor
     Updates/   the GitHub release check and version comparison
+    Worktrees/ running git, the worktree list and status, the rules for removing one
   LocalhostControlCenter/
     AppDelegate.swift, Diagnose.swift, …
     Models/    observable stores: ports, containers, commands, agents, bookmarks, …
@@ -51,6 +52,17 @@ The strip, the toast and the panel are one outline in one window, drawn at three
 The motion runs on the render server, not the main thread. When the target changes, the app samples the springs ahead of time at the display's frame rate. It hands the whole path to Core Animation as keyframes (`CAShapeLayer.path`, the shadow path, masks and opacities), at up to 120 fps. The SwiftUI views inside are laid out once at their final size; the motion only clips and fades them, so SwiftUI does no work per frame.
 
 The polls (`lsof`, Docker, kubeconfig, AWS) run off the main thread and publish only what changed, so a quiet poll redraws nothing.
+
+## Git and the run box
+
+**Git** runs as a separate program, with a fixed environment (`GitTool`):
+
+- **Never in the way:** `GIT_OPTIONAL_LOCKS=0`, so a status check can't make a commit fail, and `core.fsmonitor=false`, so reading a repository starts no program its config names.
+- **Never `/usr/bin/git`:** on a Mac without the developer tools, that opens Apple's install dialog.
+- **Removing a worktree** (`WorktreeRemoval`) checks every rule, asks, checks again, moves the folder to the Trash, and only then has git forget it, without `--force`.
+- **Merged** (`WorktreeMergeCheck`) means the branch is an ancestor of main, or its files are the same there. Before a removal the app also tries the merge itself, writing git's objects to a temporary folder.
+
+**The run box** starts `zsh -lic` in a session of its own (`CommandRun`), with a terminal device for its output only. Programs print line by line, and one that asks for input fails instead of waiting. Before the command runs, the hook's own check (`_lcc_prod_changes`) reads it with the shell's aliases; without that check, nothing runs.
 
 ## Look
 
