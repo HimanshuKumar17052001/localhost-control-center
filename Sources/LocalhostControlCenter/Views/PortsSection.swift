@@ -169,6 +169,13 @@ struct PortsSection: View {
     }
 }
 
+/// Every row in Ports starts its title after one 48pt column: the port number, or a
+/// group's icon. Rows inside an open group start 8pt further in.
+private enum PortColumn {
+    static let width: CGFloat = 48
+    static let inGroup: CGFloat = 8
+}
+
 /// A disclosure row with its children below when open.
 private struct Group_<Children: View>: View {
     let symbol: String
@@ -191,6 +198,7 @@ private struct Group_<Children: View>: View {
             } label: {
                 HStack(spacing: 8) {
                     RowIcon(symbol: symbol)
+                        .frame(width: PortColumn.width, alignment: .leading)
                     RowText {
                         Text(title).font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
                         if let badge {
@@ -201,10 +209,10 @@ private struct Group_<Children: View>: View {
                     }
                     Spacer(minLength: 4)
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 10.5, weight: .semibold))
+                        .font(PanelFont.glyph)
                         .foregroundColor(NotchStyle.secondaryText)
                         .rotationEffect(.degrees(isOpen ? 90 : 0))
-                        .frame(width: 20, height: 20)
+                        .frame(width: 24, height: 24)
                 }
                 .panelRow(hovered: isHovered)
             }
@@ -249,7 +257,7 @@ private struct LeftRunningRow: View {
                         .truncationMode(.middle)
                 }
             }
-            .padding(.leading, 24)
+            .padding(.leading, PortColumn.width + 8 + PortColumn.inGroup)
             .help("\(Formatting.shortenPath(server.folder)) · pid \(server.pid)")
             Spacer(minLength: 4)
             if isKilling {
@@ -305,12 +313,13 @@ private struct AirPlayRow: View {
     var body: some View {
         HStack(spacing: 8) {
             RowIcon(symbol: "airplayvideo")
+                .frame(width: PortColumn.width, alignment: .leading)
             RowText {
                 Text("AirPlay Receiver").font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
             } detail: {
                 Text(portsText).truncationMode(.tail)
             }
-            .padding(.leading, 8)
+            .padding(.leading, PortColumn.inGroup)
             Spacer(minLength: 4)
             RowAction(
                 symbol: "gearshape", label: "Open Settings", tint: NotchStyle.info,
@@ -357,7 +366,7 @@ private struct PortRow: View {
             Text(":\(String(port.port))")
                 .font(PanelFont.number)
                 .foregroundColor(NotchStyle.primaryText)
-                .frame(width: 48, alignment: .leading)
+                .frame(width: PortColumn.width, alignment: .leading)
 
             RowText {
                 if isEditing {
@@ -398,7 +407,7 @@ private struct PortRow: View {
                     .truncationMode(.middle)
                     .help("pid \(port.pid) · \(port.processName) · \(Redactor.redact(port.commandLine ?? port.processName))")
             }
-            .padding(.leading, inGroup ? 8 : 0)
+            .padding(.leading, inGroup ? PortColumn.inGroup : 0)
 
             Spacer(minLength: 4)
             if revealed && !isEditing {
@@ -472,22 +481,14 @@ private struct PortRow: View {
         return parts.joined(separator: ", ")
     }
 
-    /// Second line: the owning binary's path (or the version lsof saw) and the
-    /// arguments; the pid and addresses when ps could not read the command line.
+    /// Second line: what the program was started with (its arguments, after the
+    /// version lsof saw), else its pid; the pid and addresses when ps could not read
+    /// the command line. The path to the program is in the tooltip.
     private var path: String {
         guard let commandLine = port.commandLine, !commandLine.isEmpty else {
             return "pid \(port.pid) · \(port.addresses.joined(separator: " "))"
         }
-        let executable = String(commandLine.split(separator: " ", maxSplits: 1).first ?? "")
-        var parts: [String] = []
-        if executable.contains("/") {
-            parts.append(Formatting.shortenPath(executable))
-        } else if let version = port.processNameDetail {
-            parts.append(version)
-        }
-        if let arguments = port.arguments { parts.append(Redactor.redact(arguments)) }
-        if parts.isEmpty { parts.append("pid \(port.pid)") }
-        return parts.joined(separator: " ")
+        return port.rowDetail.map { Redactor.redact($0) } ?? "pid \(port.pid)"
     }
 
     @ViewBuilder
@@ -532,12 +533,13 @@ private struct FreedRow: View {
             Text(":\(String(port))")
                 .font(PanelFont.number)
                 .foregroundColor(NotchStyle.secondaryText)
-                .frame(width: 48, alignment: .leading)
+                .frame(width: PortColumn.width, alignment: .leading)
             RowText {
                 Text(label ?? holder.processName).font(PanelFont.title).foregroundColor(NotchStyle.primaryText)
             } detail: {
                 Text([holder.projectName, Formatting.formatRelativeTime(holder.lastSeen)].compactMap { $0 }.joined(separator: " · "))
             }
+            .padding(.leading, PortColumn.inGroup)
             .help(holder.commandLine ?? holder.processName)
             Spacer(minLength: 4)
         }
@@ -565,10 +567,10 @@ private struct TunnelRow: View {
             Text(tunnel.ports.first.map { ":\(String($0))" } ?? "")
                 .font(PanelFont.number)
                 .foregroundColor(NotchStyle.primaryText)
-                .frame(width: 48, alignment: .leading)
+                .frame(width: PortColumn.width, alignment: .leading)
             RowText {
                 Image(systemName: tunnel.kind == .kubectlPortForward ? "steeringwheel" : "lock.shield")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(PanelFont.glyph)
                     .foregroundColor(NotchStyle.secondaryText)
                 Text(tunnel.target).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
             } detail: {
@@ -625,10 +627,10 @@ private struct StoppedTunnelRow: View {
             Text(stopped.tunnel.ports.first.map { ":\(String($0))" } ?? "")
                 .font(PanelFont.number)
                 .foregroundColor(NotchStyle.secondaryText)
-                .frame(width: 48, alignment: .leading)
+                .frame(width: PortColumn.width, alignment: .leading)
             RowText {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 10.5))
+                    .font(PanelFont.glyph)
                     .foregroundColor(NotchStyle.warning)
                 Text(stopped.tunnel.target).font(PanelFont.title).foregroundColor(NotchStyle.primaryText).truncationMode(.middle)
             } detail: {

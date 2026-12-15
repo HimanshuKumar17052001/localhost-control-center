@@ -44,16 +44,28 @@ enum NotchStyle {
     }
 }
 
-/// Two faces (SF Pro, SF Mono) in two sizes (12 and 10.5).
+/// Two faces (SF Pro, SF Mono) in three sizes: 13 for titles, 12 for code and section
+/// labels (SF Mono at 12 reads as large as SF Pro at 13), 11 for details. Two weights,
+/// regular and medium: hierarchy comes from size and color, not from bold.
 enum PanelFont {
-    static let title = Font.system(size: 12, weight: .medium)
-    static let titleBold = Font.system(size: 12, weight: .semibold)
-    static let number = Font.system(size: 12, weight: .semibold).monospacedDigit()
-    static let code = Font.system(size: 12, weight: .regular, design: .monospaced)
-    static let detail = Font.system(size: 10.5)
-    static let detailCode = Font.system(size: 10.5, design: .monospaced)
-    static let label = Font.system(size: 10.5, weight: .semibold)
-    static let labelNumber = Font.system(size: 10.5, weight: .semibold).monospacedDigit()
+    static let title = Font.system(size: 13)
+    static let titleBold = Font.system(size: 13, weight: .medium)
+    static let number = Font.system(size: 13).monospacedDigit()
+    static let code = Font.system(size: 12, design: .monospaced)
+    static let detail = Font.system(size: 11)
+    static let detailCode = Font.system(size: 11, design: .monospaced)
+    static let label = Font.system(size: 11, weight: .medium)
+    static let labelNumber = Font.system(size: 11).monospacedDigit()
+    static let section = Font.system(size: 12, weight: .medium)
+    static let glyph = Font.system(size: 11, weight: .medium)
+    /// The collapsed notch's counts, sized for the menu bar beside them.
+    static let notchNumber = Font.system(size: 12, weight: .semibold).monospacedDigit()
+}
+
+/// The one small radius for buttons and badges (rows use 8, the panel 16).
+enum ControlShape {
+    static let radius: CGFloat = 6
+    static var shape: RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
 }
 
 // MARK: - Rows
@@ -95,7 +107,7 @@ extension View {
         )
     }
 
-    /// A 32pt list row: no background at rest, a soft fill while hovered.
+    /// A 36pt list row: no background at rest, a soft fill while hovered.
     func panelRow(hovered: Bool) -> some View {
         self
             .padding(.horizontal, 8)
@@ -117,14 +129,29 @@ struct RowIcon: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 12, weight: .medium))
+            .font(.system(size: 13))
             .foregroundColor(color)
             .frame(width: 16)
             .accessibilityHidden(true)
     }
 }
 
-/// Two lines: a 12pt title and a 10.5pt detail, packed to fit a 32pt row.
+/// The status dot in a row's leading column: the panel's one way to say how
+/// something is doing (green running or done, amber waiting, red failed). The row's
+/// text always says it too, so color is never the only signal.
+struct StatusDot: View {
+    let color: Color
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .frame(width: 16)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Two lines: a 13pt title and an 11pt detail, packed to fit a 36pt row.
 struct RowText<Title: View, Detail: View>: View {
     @ViewBuilder var title: Title
     @ViewBuilder var detail: Detail
@@ -141,14 +168,16 @@ struct RowText<Title: View, Detail: View>: View {
     }
 }
 
-/// The one trailing action grammar of every row: a neutral glyph at rest that
-/// becomes a labeled, tinted pill while the row is hovered.
+/// The one trailing action grammar of every row: a labeled button that shows while
+/// the row is hovered.
 struct RowAction: View {
     let symbol: String
     let label: String
     var tint: Color = NotchStyle.primaryText
     let help: String
     let rowHovered: Bool
+    /// The one answer a card is asking for (Allow): a light fill with dark text.
+    var prominent = false
     let action: () -> Void
     @State private var isHovered = false
 
@@ -158,25 +187,49 @@ struct RowAction: View {
     var body: some View {
         if rowHovered {
             Button(action: action) {
-                // The glyph and the pill carry the color; the label stays white, since
-                // colored text on a pill of its own color drops below 4.5:1.
-                HStack(spacing: 4) {
-                    Image(systemName: symbol)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(tint)
-                    Text(label).font(PanelFont.label)
-                        .foregroundColor(NotchStyle.primaryText)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 20)
-                .background(Capsule().fill(tint.opacity(isHovered ? 0.22 : 0.14)))
-                .contentShape(Capsule())
+                ControlLabel(symbol: symbol, label: label, tint: tint, prominent: prominent, isHovered: isHovered)
             }
             .buttonStyle(.plain)
             .onHover { isHovered = $0 }
             .help(help)
             .accessibilityLabel(label)
         }
+    }
+}
+
+/// A button's face: glyph and label on a 24pt rounded rectangle. Only the glyph
+/// carries the action's color; the label stays in the text color and the fill stays
+/// neutral, so a row of buttons is not a row of colors.
+struct ControlLabel: View {
+    let symbol: String?
+    let label: String
+    var tint: Color = NotchStyle.primaryText
+    var prominent = false
+    var isHovered = false
+
+    /// Dark text on the light fill of a prominent button.
+    private static let ink = Color.black.opacity(0.86)
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(PanelFont.glyph)
+                    .foregroundColor(prominent ? ControlLabel.ink : tint)
+            }
+            Text(label)
+                .font(PanelFont.label)
+                .foregroundColor(prominent ? ControlLabel.ink : NotchStyle.primaryText)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(
+            ControlShape.shape.fill(prominent
+                ? Color.white.opacity(isHovered ? 1 : 0.9)
+                : Color.white.opacity(isHovered ? 0.16 : 0.09))
+        )
+        .contentShape(ControlShape.shape)
     }
 }
 
@@ -187,9 +240,9 @@ struct RowStatusGlyph: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: 10.5, weight: .semibold))
+            .font(PanelFont.glyph)
             .foregroundColor(NotchStyle.secondaryText)
-            .frame(width: 20, height: 20)
+            .frame(width: 24, height: 24)
             .help(help)
             .accessibilityLabel(help)
     }
@@ -205,9 +258,9 @@ struct IconButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 12))
                 .foregroundColor(tint)
-                .frame(width: 20, height: 20)
+                .frame(width: 24, height: 24)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -238,9 +291,9 @@ struct Badge: View {
         Text(text)
             .font(PanelFont.label)
             .foregroundColor(color)
-            .padding(.horizontal, 6)
+            .padding(.horizontal, 4)
             .padding(.vertical, 1)
-            .background(Capsule().strokeBorder(color.opacity(0.6), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(color.opacity(0.6), lineWidth: 1))
             .help(help ?? text)
     }
 }
@@ -252,9 +305,9 @@ struct Banner: View {
     var onDismiss: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 6) {
+        HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.circle.fill")
-                .font(.system(size: 12, weight: .medium))
+                .font(.system(size: 13))
                 .foregroundColor(color)
             Text(text)
                 .font(PanelFont.detail)
@@ -266,7 +319,7 @@ struct Banner: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
                 .fill(color.opacity(0.16))
@@ -313,8 +366,9 @@ struct PanelSection<Accessory: View, Content: View>: View {
     @ViewBuilder var content: Content
     @State private var isHovered = false
 
-    /// Header: 12pt bold in the primary color with a hairline above, so it reads
-    /// as a divider; the count in the secondary color, the same for every section.
+    /// Header: a hairline, then a quiet 12pt label in the secondary color with its
+    /// count, like a sidebar heading. The rows carry the primary color; the label
+    /// sits closer to its own rows (4pt) than to the section above (12pt).
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Rectangle()
@@ -322,19 +376,19 @@ struct PanelSection<Accessory: View, Content: View>: View {
                 .frame(height: 1)
                 .padding(.horizontal, 8)
             HStack(spacing: 6) {
-                // Stronger than a row title by size and color, not by a heavier weight.
                 Text(title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(NotchStyle.primaryText)
+                    .font(PanelFont.section)
+                    .foregroundColor(NotchStyle.secondaryText)
                 if let count {
                     Text(count)
-                        .font(PanelFont.number)
+                        .font(Font.system(size: 12).monospacedDigit())
                         .foregroundColor(NotchStyle.secondaryText)
                 }
                 Spacer(minLength: 4)
                 accessory.opacity(isHovered ? 1 : 0)
             }
             .frame(height: 24)
+            .padding(.top, 8)
             .padding(.horizontal, 8)
             content
         }

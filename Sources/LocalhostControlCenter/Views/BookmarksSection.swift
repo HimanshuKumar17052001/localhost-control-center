@@ -192,7 +192,7 @@ private struct BookmarkForm: View {
                     .buttonStyle(QuietButtonStyle())
                     .help("The command looks like it holds a secret, so it is hidden. Show it to change it.")
                 }
-                .frame(height: 22)
+                .frame(height: 24)
                 .accessibilityElement(children: .combine)
             } else {
                 field("Command, such as npm run dev", text: $command, field: .command, font: PanelFont.code)
@@ -213,7 +213,7 @@ private struct BookmarkForm: View {
                 RowAction(symbol: "checkmark", label: isNew ? "Add" : "Save", tint: NotchStyle.info,
                           help: isNew ? "Add this bookmark" : "Save changes", rowHovered: true, action: save)
             }
-            .frame(minHeight: 22)
+            .frame(minHeight: 24)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -236,12 +236,9 @@ private struct BookmarkForm: View {
             .focused($focused, equals: field)
             .onSubmit(save)
             .onExitCommand(perform: onCancel)
-            .padding(.horizontal, 6)
-            .frame(height: 22)
-            .background(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .fill(Color.white.opacity(0.08))
-            )
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(ControlShape.shape.fill(Color.white.opacity(0.08)))
     }
 
     private func save() {
@@ -400,7 +397,7 @@ private struct EmptyBookmarksRow: View {
     }
 }
 
-/// After the last bookmark: a + that opens the form for a new one.
+/// After the last bookmark: a + in the icon column that opens the form for a new one.
 private struct AddBookmarkRow: View {
     let onAdd: () -> Void
     @State private var isHovered = false
@@ -409,13 +406,13 @@ private struct AddBookmarkRow: View {
         Button(action: onAdd) {
             HStack(spacing: 8) {
                 Image(systemName: "plus")
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 13))
                     .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
                     .frame(width: 16)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
-            .frame(height: 22)
+            .frame(height: 28)
             .background(
                 RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
                     .fill(Color.white.opacity(isHovered ? 0.06 : 0))

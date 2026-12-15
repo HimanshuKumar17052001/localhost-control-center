@@ -14,14 +14,14 @@ enum NotchLayout {
     /// Widest a toast gets before its command line is cut in the middle.
     static let maxToastWidth: CGFloat = 340
     /// Tallest the scrolling part of the panel gets before it scrolls.
-    static let maxViewportHeight: CGFloat = 430
-    static let rowHeight: CGFloat = 32
+    static let maxViewportHeight: CGFloat = 468
+    static let rowHeight: CGFloat = 36
     /// The one notch window: the widest and tallest the outline gets (springs
     /// overshoot a little) plus room for the shadow. Transparent pixels pass
     /// clicks through to the windows and menu bar below.
-    static let windowSize = CGSize(width: 408, height: 600)
+    static let windowSize = CGSize(width: 408, height: 660)
     /// The outline never grows past this, whatever the content reports.
-    static let maxOutlineHeight: CGFloat = 540
+    static let maxOutlineHeight: CGFloat = 600
 }
 
 /// A request to scroll the panel to a section. The token makes a second click on

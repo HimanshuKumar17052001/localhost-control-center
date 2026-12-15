@@ -27,10 +27,12 @@ struct AgentsSection: View {
                     ApprovalCard(approval: approval) { agents.decide(approval.id, $0) }
                 }
                 if agents.sessions.isEmpty && agents.approvals.isEmpty {
-                    CompactNote(symbol: "sparkles", text: "No agent sessions",
+                    CompactNote(symbol: "terminal", text: "No agent sessions",
                                 detail: agents.connected.isEmpty ? "Connect your agents in the menu: Connect Agents" : "Sessions show up here when an agent starts")
                 } else {
-                    ForEach(agents.sessions) { session in
+                    // A session whose prompt has a card above is said once, by the card.
+                    let asking = Set(agents.approvals.map(\.sessionKey))
+                    ForEach(agents.sessions.filter { !asking.contains($0.id) }) { session in
                         AgentRow(session: session)
                     }
                 }
@@ -58,14 +60,13 @@ private struct ApprovalCard: View {
         [title, approval.projectName.map { "in \($0)" }].compactMap { $0 }.joined(separator: " ")
     }
 
+    /// The panel's one colored card: an amber dot and a faint amber fill, because it
+    /// is the one thing waiting for a decision. Allow is the light button; Deny and
+    /// In Terminal stay quiet.
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(NotchStyle.warning)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                StatusDot(color: NotchStyle.warning)
                 Text(title)
                     .font(PanelFont.titleBold)
                     .foregroundColor(NotchStyle.primaryText)
@@ -74,8 +75,8 @@ private struct ApprovalCard: View {
                 Spacer(minLength: 4)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = max(0, Int(approval.deadline.timeIntervalSince(context.date).rounded()))
-                    HStack(spacing: 3) {
-                        Image(systemName: "timer").font(.system(size: 9.5, weight: .semibold))
+                    HStack(spacing: 4) {
+                        Image(systemName: "timer").font(PanelFont.glyph)
                         Text("\(left)s").font(PanelFont.labelNumber)
                     }
                     .foregroundColor(NotchStyle.secondaryText)
@@ -90,39 +91,39 @@ private struct ApprovalCard: View {
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 22)
-            HStack(spacing: 6) {
+                .padding(.leading, 24)
+            HStack(spacing: 8) {
                 if let project = approval.projectName {
                     Text(project)
                         .font(PanelFont.detail)
                         .foregroundColor(NotchStyle.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.middle)
-                        .padding(.leading, 22)
+                        .padding(.leading, 24)
                 }
                 Spacer(minLength: 4)
                 Button("In Terminal") { decide(.answerInTerminal) }
                     .buttonStyle(QuietButtonStyle())
                     .help("Answer in the terminal: the agent asks there now")
                 Group {
-                    RowAction(symbol: "xmark", label: "Deny", tint: NotchStyle.failure,
+                    RowAction(symbol: "xmark", label: "Deny", tint: NotchStyle.secondaryText,
                               help: "Deny this request. The agent is told you denied it.", rowHovered: true) { decide(.deny) }
                     if !approval.request.sessionSuggestions.isEmpty {
-                        RowAction(symbol: "checkmark.circle", label: "Allow for session", tint: NotchStyle.success,
+                        RowAction(symbol: "checkmark.circle", label: "Allow for session", tint: NotchStyle.secondaryText,
                                   help: "Allow, and apply the agent's own suggestion for the rest of this session", rowHovered: true) { decide(.allowForSession) }
                     }
-                    RowAction(symbol: "checkmark", label: "Allow", tint: NotchStyle.success,
-                              help: "Allow this one request", rowHovered: true) { decide(.allowOnce) }
+                    RowAction(symbol: "checkmark", label: "Allow",
+                              help: "Allow this one request", rowHovered: true, prominent: true) { decide(.allowOnce) }
                 }
                 .disabled(!armed)
                 .opacity(armed ? 1 : 0.45)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
-                .fill(NotchStyle.warning.opacity(0.12))
+                .fill(NotchStyle.warning.opacity(0.10))
         )
         .reportsRowFrame()
         .task(id: approval.id) {
@@ -178,11 +179,7 @@ private struct AgentRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-                .frame(width: 16)
-                .accessibilityHidden(true)
+            StatusDot(color: color)
             RowText {
                 Text(session.agent.displayName).font(PanelFont.titleBold).foregroundColor(NotchStyle.primaryText).layoutPriority(1)
                 if let project = session.projectName {

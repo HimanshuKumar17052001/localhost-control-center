@@ -118,6 +118,36 @@ public struct CommandEvent: Codable, Hashable, Sendable, Identifiable {
     /// Exit 130 (128 + SIGINT): stopped with Ctrl-C, usually on purpose (dev servers,
     /// watchers, port-forwards). Listed as interrupted rather than failed.
     public var wasInterrupted: Bool { exitCode == 130 }
+
+    /// The terminal's name as people know it ("Terminal", not "Apple_Terminal").
+    public var terminalName: String? { TerminalName.display(termProgram) }
+}
+
+/// Readable names for `TERM_PROGRAM` values.
+public enum TerminalName {
+    private static let known: [String: String] = [
+        "apple_terminal": "Terminal",
+        "iterm.app": "iTerm",
+        "vscode": "VS Code",
+        "warpterminal": "Warp",
+        "ghostty": "Ghostty",
+        "wezterm": "WezTerm",
+        "hyper": "Hyper",
+        "tabby": "Tabby",
+        "zed": "Zed",
+        "tmux": "tmux",
+        "rio": "Rio",
+    ]
+
+    /// A known terminal's name; otherwise the value without ".app", with "_" as spaces.
+    public static func display(_ termProgram: String?) -> String? {
+        guard let raw = termProgram?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+        if let name = known[raw.lowercased()] { return name }
+        var name = raw
+        if name.lowercased().hasSuffix(".app") { name = String(name.dropLast(4)) }
+        name = name.replacingOccurrences(of: "_", with: " ")
+        return name.isEmpty ? nil : name
+    }
 }
 
 public enum CommandEventDecoder {
