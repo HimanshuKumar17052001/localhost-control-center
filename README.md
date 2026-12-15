@@ -36,11 +36,8 @@ macOS 13 or later, on Apple silicon or Intel. No notch? The app draws one at the
 **Homebrew** (recommended):
 
 ```sh
-brew trust --cask HimanshuKumar17052001/tap/localhost-control-center
 brew install --cask HimanshuKumar17052001/tap/localhost-control-center
 ```
-
-Homebrew 6 and later install from other taps only what you trust; the first line trusts this one cask.
 
 **Or download** the DMG from the [latest release](https://github.com/HimanshuKumar17052001/localhost-control-center/releases/latest), open it and drag the app to Applications.
 

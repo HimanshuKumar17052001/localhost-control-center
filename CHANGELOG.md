@@ -10,7 +10,6 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Fixed
 
-- **Homebrew install steps:** Homebrew 6 and later install from other taps only what you trust, so the README and the release notes now start with `brew trust --cask HimanshuKumar17052001/tap/localhost-control-center`.
 - **Open in Docker Desktop** shows the Dashboard again when Docker Desktop is already running. It used to do nothing, because Docker.app itself runs in the background.
 
 ### Changed
