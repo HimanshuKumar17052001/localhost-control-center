@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-15
+
+Dialogs such as Check for Updates now always show above the panel instead of hiding beneath it, and Update finds a release that just came out.
+
 ### Fixed
 
 - **Dialogs are never hidden under the panel.** Check for Updates (and every other dialog) could open beneath the open panel, which made the app seem stuck until the hidden dialog was answered. The panel now closes first and the dialog shows above the notch.
@@ -196,7 +200,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.1
 [0.4.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.0
 [0.3.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.2
 [0.3.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.1
