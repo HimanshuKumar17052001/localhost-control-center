@@ -265,7 +265,7 @@ When the startup disk falls under 10% free, one toast says so, and the right win
 
 The app checks for a newer release a minute after it starts and every 6 hours. When one is out, a toast says so once, **Update to 0.x.y…** appears at the top of the menu, and a line appears at the top of the panel.
 
-- **Homebrew install:** **Update** runs `brew upgrade --cask localhost-control-center` in a Terminal window you can watch, then opens the new version.
+- **Homebrew install:** **Update** runs `brew upgrade --cask localhost-control-center` in a Terminal window you can watch, then opens the new version. Homebrew 6 and later upgrade it only once it's trusted: if the window says the cask isn't trusted, run `brew trust --cask HimanshuKumar17052001/tap/localhost-control-center` and click **Update** again.
 - **DMG install:** **Update** opens the release page.
 - **Turning it off:** **Check for Updates…** checks now, and **Check for Updates Automatically** turns the check off.
 

@@ -80,6 +80,7 @@ jobs:
           ## Install
 
           ```sh
+          brew trust --cask HimanshuKumar17052001/tap/localhost-control-center
           brew install --cask HimanshuKumar17052001/tap/localhost-control-center
           ```
 

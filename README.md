@@ -36,8 +36,11 @@ macOS 13 or later, on Apple silicon or Intel. No notch? The app draws one at the
 **Homebrew** (recommended):
 
 ```sh
+brew trust --cask HimanshuKumar17052001/tap/localhost-control-center
 brew install --cask HimanshuKumar17052001/tap/localhost-control-center
 ```
+
+Homebrew 6 and later install from other taps only what you trust; the first line trusts this one cask.
 
 **Or download** the DMG from the [latest release](https://github.com/HimanshuKumar17052001/localhost-control-center/releases/latest), open it and drag the app to Applications.
 
@@ -76,7 +79,7 @@ The app checks GitHub every 6 hours and tells you when a new version is out. **U
 - **Nothing happens without a click.** Before stopping a process, the app checks that it's still the same one.
 - **Agents ask you first.** A prompt is never allowed without your click on **Allow**. If you don't answer within 60 seconds, the agent asks in its terminal as usual.
 - **Secrets stay hidden.** Tokens and passwords in commands are shown as `•••`.
-- **No special permissions.** No Accessibility, Screen Recording or admin rights.
+- **No special permissions.** No Accessibility, Screen Recording or admin rights. Only when you jump to an agent in Terminal or iTerm2 does macOS ask once whether the app may select its tab.
 
 ## Uninstall
 
