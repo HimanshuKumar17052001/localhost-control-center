@@ -25,6 +25,9 @@ final class HoverMonitor {
     var onInsideChange: (Bool) -> Void = { _ in }
     /// Every pointer move, with whether it is over the visible outline (any state).
     var onPointer: (Bool) -> Void = { _ in }
+    /// True while the user types in the panel: a pointer that drifts off does not close it
+    /// then. A click elsewhere still does.
+    var holdsOpen: () -> Bool = { false }
     /// Our own window: a click in it outside the visible outline (the shadow) closes the panel too.
     weak var window: NSWindow?
 
@@ -92,7 +95,7 @@ final class HoverMonitor {
         collapseTask = delayed(HoverMonitor.collapseDelay) { [weak self] in
             guard let self else { return }
             self.collapseTask = nil
-            if self.openMenus == 0 && self.isExpanded() && !self.isInside() { self.onCollapse() }
+            if self.openMenus == 0 && !self.holdsOpen() && self.isExpanded() && !self.isInside() { self.onCollapse() }
         }
     }
 
@@ -131,11 +134,11 @@ final class HoverMonitor {
                 visitedSinceExpand = true
                 collapseTask?.cancel()
                 collapseTask = nil
-            } else if visitedSinceExpand && collapseTask == nil && openMenus == 0 {
+            } else if visitedSinceExpand && collapseTask == nil && openMenus == 0 && !holdsOpen() {
                 collapseTask = delayed(HoverMonitor.collapseDelay) { [weak self] in
                     guard let self else { return }
                     self.collapseTask = nil
-                    if self.openMenus == 0 && self.isExpanded() && !self.isInside() { self.onCollapse() }
+                    if self.openMenus == 0 && !self.holdsOpen() && self.isExpanded() && !self.isInside() { self.onCollapse() }
                 }
             }
         } else {

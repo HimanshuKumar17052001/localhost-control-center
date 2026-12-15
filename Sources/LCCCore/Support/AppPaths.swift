@@ -48,6 +48,11 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("bookmarks.json")
     }
 
+    /// <appSupport>/worktrees.json: repositories that have git worktrees.
+    public var worktreesPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("worktrees.json")
+    }
+
     /// <appSupport>/run: short-lived .command files for Re-run and Restart.
     public var runDirectory: String {
         (appSupportDirectory as NSString).appendingPathComponent("run")
@@ -65,6 +70,7 @@ public struct AppPaths: Sendable {
     public static var installedHookPath: String { current.installedHookPath }
     public static var portBookPath: String { current.portBookPath }
     public static var bookmarksPath: String { current.bookmarksPath }
+    public static var worktreesPath: String { current.worktreesPath }
     public static var agentSocketPath: String { current.agentSocketPath }
     public static var installedAgentHelperPath: String { current.installedAgentHelperPath }
     public static var runDirectory: String { current.runDirectory }

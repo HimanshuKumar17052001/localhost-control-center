@@ -4,6 +4,19 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Added
+
+- **Worktrees.** A new section lists the git worktrees of the repositories you work in, with what's uncommitted, what's merged, and which ports and agents run in each.
+  - **Open** one in your editor, terminal or Finder, or run a command in it.
+  - **New worktree** from any branch, with its `.env` files copied over (or what `.worktreeinclude` names).
+  - **Remove** one safely: the folder goes to the Trash and the branch stays. It's refused while there are uncommitted files, commits on no branch, an unfinished merge or rebase, or an agent or server running there. A branch that main already has, also after a squash merge, can be deleted with it.
+  - **Clean Up** makes git forget worktrees whose folders are gone, and **Lock** keeps one from every cleanup.
+- **Run a command from the notch.** The terminal button at the top of the panel opens a field: type, paste or pick a bookmark or recent command, choose a folder or worktree, and read the output there. Commands that may change a cluster are offered for copying only, and programs that need a real terminal open in one.
+
+### Changed
+
+- **The panel stays open while you type in it**, even when the pointer drifts off. A click elsewhere still closes it.
+
 ## [0.4.1] - 2026-12-15
 
 Dialogs such as Check for Updates now always show above the panel instead of hiding beneath it, and Update finds a release that just came out.

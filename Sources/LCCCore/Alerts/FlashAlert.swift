@@ -7,6 +7,8 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
     case agents
     /// kubectl context and AWS session.
     case context
+    /// Git worktrees; only while a repository has some.
+    case worktrees
     case ports
     case containers
     case commands
@@ -19,6 +21,7 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
         switch self {
         case .agents: return "Agents"
         case .context: return "Context"
+        case .worktrees: return "Worktrees"
         case .ports: return "Ports"
         case .containers: return "Containers"
         case .commands: return "Commands"

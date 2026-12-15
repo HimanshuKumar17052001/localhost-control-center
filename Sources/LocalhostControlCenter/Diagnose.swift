@@ -199,6 +199,7 @@ enum Diagnose {
 
     private static func reportSettings() {
         section("Settings")
+        item("git (for Worktrees)", GitTool.find()?.path ?? "not found")
         let defaults = UserDefaults.standard
         let sounds = defaults.object(forKey: AlertCenter.playSoundsKey) as? Bool ?? true
         item("playSounds", sounds ? "on" : "off")

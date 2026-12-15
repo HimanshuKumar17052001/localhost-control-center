@@ -262,6 +262,11 @@ final class NotchWindowController {
         }
         hover.isExpanded = { [weak self] in self?.state.isExpanded ?? false }
         // A toast pauses while the pointer is on it; a click on it opens the panel.
+        // Text typed in a field here (a command, a branch name, a bookmark).
+        hover.holdsOpen = { [weak self] in
+            guard let self, self.window.isKeyWindow, let editor = self.window.firstResponder as? NSTextView else { return false }
+            return editor.isEditable && !editor.string.isEmpty
+        }
         hover.expandsOnHover = { [weak self] in self?.alertCenter.current == nil }
         hover.onInsideChange = { [weak self] inside in
             guard let self, self.alertCenter.current != nil else { return }

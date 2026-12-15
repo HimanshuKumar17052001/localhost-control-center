@@ -23,6 +23,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let aws = AWSStore()
     private let disk = DiskStore()
     private let agents = AgentsStore()
+    private let worktrees = WorktreesStore()
+    private let quickRun = QuickRunStore()
     private let updates = UpdatesStore()
 
     private var notchController: NotchWindowController?
@@ -76,6 +78,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return [] }
             return self.commands.records.compactMap(\.event.cwd) + self.ports.book.holders.values.compactMap(\.cwd)
         }
+        // Repositories are found from where agents, servers and commands run.
+        worktrees.folders = { [weak self] in
+            guard let self else { return [] }
+            return self.agents.sessions.compactMap(\.cwd) + self.commands.records.compactMap(\.event.cwd) + self.ports.book.holders.values.compactMap(\.cwd)
+        }
+        worktrees.running = { [weak self] in
+            guard let self else { return [:] }
+            return WorktreeActivity.all(worktrees: self.worktrees, agents: self.agents, ports: self.ports).mapValues(\.names)
+        }
+        worktrees.showSection = { [weak self] typing in
+            self?.state.expand(tab: .worktrees)
+            if typing { self?.notchController?.focusPanel() }
+        }
+        wireQuickRun()
         disk.dockerUsage = { [weak self] in await self?.containers.diskUsage() }
         // Clicking or opening a container flash mutes that container until it recovers.
         alertCenter.onAcknowledge = { [weak self] alert in
@@ -96,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.ports.isExpanded = expanded
                 self?.containers.isExpanded = expanded
                 self?.disk.isExpanded = expanded
+                self?.worktrees.isExpanded = expanded
                 if expanded { self?.containers.markSeen() }
             }
             .store(in: &cancellables)
@@ -107,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         aws.start()
         disk.start()
         agents.start()
+        worktrees.start()
         updates.start()
 
         let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
@@ -128,7 +146,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, updates: self.updates, onHeightChange: onHeight,
+                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, worktrees: self.worktrees, quickRun: self.quickRun, updates: self.updates, onHeightChange: onHeight,
                 onShowMenu: { [unowned self] in self.showMenuFromPanel() }
             )
         }
@@ -169,6 +187,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         center.addObserver(forName: Notification.Name("dev.localhostcontrolcenter.app.closePanel"), object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.state.collapse() }
         }
+    }
+
+    // MARK: - The run box
+
+    private func wireQuickRun() {
+        quickRun.bookmarks = { [weak self] in
+            (self?.bookmarks.bookmarks ?? []).filter { !$0.requiresTerminalReview }.map {
+                CommandSuggestion(command: $0.command, name: $0.name, folder: $0.directory ?? NSHomeDirectory(), isBookmark: true)
+            }
+        }
+        quickRun.recent = { [weak self] in
+            (self?.commands.records ?? []).filter { !$0.requiresTerminalReview }.map {
+                CommandSuggestion(command: $0.event.command, folder: $0.event.cwd)
+            }
+        }
+        quickRun.folders = { [weak self] in self?.runFolders() ?? [] }
+        // Listed like a command from a shell; a toast only when nobody sees the result.
+        quickRun.onFinished = { [weak self] event in
+            guard let self else { return }
+            self.commands.record(event)
+            if !self.state.isExpanded { self.commandFinished(event) }
+        }
+        quickRun.showPanel = { [weak self] in
+            self?.state.expand()
+            self?.notchController?.focusPanel()
+        }
+    }
+
+    /// The worktrees last used, the folders commands last ran in, then the home folder.
+    private func runFolders() -> [(title: String, path: String)] {
+        let trees = worktrees.repos.flatMap { repo in repo.folders.map { (repo, $0) } }
+            .sorted { ($0.1.lastUsed ?? .distantPast) > ($1.1.lastUsed ?? .distantPast) }.prefix(8)
+            .map { (title: "\($0.1.title) · \($0.0.name)", path: $0.1.path) }
+        let recent = (commands.records.compactMap(\.event.cwd) + bookmarks.bookmarks.compactMap(\.directory)).prefix(12)
+            .map { (title: Formatting.shortenPath($0), path: $0) }
+        var seen: Set<String> = []
+        return (trees + recent + [(title: "Home", path: NSHomeDirectory())]).filter { seen.insert($0.path).inserted }
+    }
+
+    @objc private func openRunBox() {
+        quickRun.open()
     }
 
     // MARK: - Commands and port clashes
@@ -291,6 +350,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         disk.stop()
         // Waiting agents get no decision, so they ask in their terminals.
         agents.stop()
+        worktrees.stop()
+        quickRun.shutDown()
         updates.stop()
     }
 
@@ -332,6 +393,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             menu.addItem(.separator())
         }
         menu.addItem(open)
+        menu.addItem(makeItem("Run Command…", action: #selector(openRunBox)))
         if ZshrcEditor.state(of: ZshrcSetupFlow.zshrcPath) == .setUp {
             menu.addItem(makeItem("Remove zsh Hook from ~/.zshrc…", action: #selector(removeZshHook)))
         } else {
@@ -339,6 +401,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(makeItem("Copy zsh Hook Setup", action: #selector(copyHookSetup)))
         menu.addItem(makeAgentsItem())
+        if worktrees.git != nil { menu.addItem(makeWorktreeItem()) }
         menu.addItem(makeItem("Check for Updates…", action: #selector(checkForUpdates)))
         let automatic = makeItem("Check for Updates Automatically", action: #selector(toggleAutomaticUpdates))
         automatic.state = updates.automatic ? .on : .off
@@ -490,6 +553,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         submenu.addItem(makeInfoItem("Prompts wait \(AgentConnector.approvalWait) s in the notch, then the terminal asks"))
         item.submenu = submenu
         return item
+    }
+
+    /// "New Worktree" with the repositories agents, servers and commands ran in: the way
+    /// to a first worktree, since the section shows only once there is one.
+    private func makeWorktreeItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "New Worktree", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        let repos = worktrees.known.map { (name: WorktreeRepo.name(commonDirectory: $0), path: $0) }
+            .sorted { $0.name.lowercased() < $1.name.lowercased() }
+        for repo in repos.prefix(20) {
+            let entry = makeItem("\(repo.name)…", action: #selector(newWorktree(_:)))
+            entry.representedObject = repo.path
+            entry.toolTip = Formatting.shortenPath((repo.path as NSString).deletingLastPathComponent)
+            submenu.addItem(entry)
+        }
+        if repos.isEmpty { submenu.addItem(makeInfoItem("Repositories show up here once an agent, a server or a command ran in them")) }
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func newWorktree(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        worktrees.startDraft(commonDirectory: path)
     }
 
     @objc private func checkForUpdates() {

@@ -6,6 +6,8 @@ Everything Localhost Control Center does, and how to change it. For a quick star
 - [Ports](#ports)
 - [Containers](#containers)
 - [Coding agents](#coding-agents)
+- [Worktrees](#worktrees)
+- [Run a command](#run-a-command)
 - [Commands and the zsh hook](#commands-and-the-zsh-hook)
 - [Bookmarks](#bookmarks)
 - [kubectl and AWS](#kubectl-and-aws)
@@ -24,7 +26,7 @@ Everything Localhost Control Center does, and how to change it. For a quick star
 
 The counts are the last known ones, kept across launches, so the strip never shows a placeholder.
 
-**The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere. While one of its menus is open (the **⋯** menu, a row's menu), it stays open, even with the pointer on the menu outside it.
+**The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere. While one of its menus is open (the **⋯** menu, a row's menu), it stays open, even with the pointer on the menu outside it. It also stays while you're typing in it.
 
 - All sections are stacked in one scroll view. The links at the top jump to them, and a link shows a count only when its section needs you (**Agents 2** in amber while a prompt waits).
 - **Collapsing sections:** click a section's header to collapse it to one line, and click it again to expand it. Option-click collapses or expands every section. The app remembers which sections you collapsed, after a restart too; every section starts expanded. A link at the top, or a toast that opens the panel at a section, expands that section. A collapsed Agents header shows its count in amber while a prompt waits.
@@ -164,6 +166,64 @@ Safety rules:
 - **Your click only.** Nothing is allowed without your click on **Allow**.
 - **A second to arm.** **Allow** and **Deny** respond only after the prompt has been shown for a second, so a click meant for something else can't land on them.
 - **The terminal as fallback.** With no click within 60 seconds (`LCC_AGENT_WAIT`), the agent asks in its terminal as usual. **In Terminal** hands it over at once.
+
+## Worktrees
+
+Git worktrees let you, and your agents, work on several branches at once, each in its own folder. This section lists them and says what's going on in each.
+
+It shows up once a repository has more than one worktree. Repositories are found from the folders your agents, servers and commands run in, and are remembered after that.
+
+**A row** shows the branch (or the folder's name when no branch is checked out), and the repository when there's more than one. Below it: uncommitted files, commits to push or pull, or **Merged into main**. On the right: the ports and agents running there, or how long ago the worktree was last used. The ones in use come first, then the last used.
+
+**On hover:**
+
+- **Open** it in your editor or terminal. The button uses the app you chose last; the **⋯** menu has the others, and Finder.
+- **Remove** it (the trash).
+- The **⋯** menu also shows the agent running there, opens its server in the browser, runs a command in the folder, copies the path or branch, starts a new worktree from that branch, and locks the worktree.
+
+**A new worktree:** the **+** in the section's header, or **New Worktree** in the menu bar icon's menu (the way to a repository's first one). Type a branch and press Return:
+
+- **The branch** is made from the one shown at the top right, which you can change. A branch that already exists, here or on the remote, is checked out as it is.
+- **The folder** is suggested beside your other worktrees (`shop-feat-login`). You can type another.
+- **`.env` files** are copied over if you leave the box ticked: git ignores them, so a new worktree would start without them. To choose the files yourself, list them in a `.worktreeinclude` file in the repository, with the same patterns as `.gitignore`. Claude Code and Conductor read the same file.
+
+**Removing one** asks first, then moves the folder to the **Trash** and leaves the branch. The app refuses while something could be lost:
+
+- uncommitted or new files;
+- commits that are on no branch;
+- a merge, rebase, cherry-pick or bisect that isn't finished;
+- an agent, a server or any other program running there (an open terminal is only mentioned);
+- a lock, or submodules.
+
+The dialog names the files git ignores that go with the folder, such as `.env.local`. (`git worktree remove` deletes those for good without a word.) When main already has everything the branch did, also after a squash merge on GitHub, the dialog offers to delete the branch too. That box is never ticked for you, and the app then shows the branch's last commit, so you can make it again.
+
+**Folders that are gone:** when a worktree's folder was deleted by hand, git still lists it. Those are counted in one row with **Clean Up**, which makes git forget them. No file and no branch is deleted, and one whose commits are on no branch stays listed.
+
+**Lock** keeps a worktree from every cleanup, the app's and git's own, until you unlock it.
+
+**Good to know:**
+
+- The app reads a status only while the panel is open, for the rows it shows, and never takes git's lock, so it can't get in the way of a commit.
+- It looks at what's on your Mac and never fetches. **Merged** means merged as of your last `git fetch` or `pull`.
+- Worktrees in Desktop, Documents, Downloads, iCloud Drive or on other disks are left out, since reading them would raise a permission prompt.
+
+## Run a command
+
+The terminal button at the top left of the panel (or **Run Command…** in the menu) opens a field for one command: run the tests, pull, look at a log, without switching windows.
+
+- **The command:** type it, paste it, or pick one from the list below the field: your bookmarks and the commands that ran lately. Picking one only fills the field. Return or **Run** runs it.
+- **The folder** is shown below the field. Click it for your worktrees and the folders you used lately.
+- **The output** appears as it comes, with the result and the time. **Copy Output** copies it, and **Run in Terminal** runs the same command in a terminal window.
+- **Stop** ends the command and everything it started.
+- **Closing the panel** doesn't stop it: a toast tells you when it's done. Quitting the app does stop it.
+
+Commands run in zsh with your `~/.zshrc`, so your aliases work, and are listed in Commands like any other. The last 400 lines of output are kept, in memory only.
+
+**What it won't run:**
+
+- **Commands that may change a Kubernetes cluster** (`kubectl delete`, `helm upgrade`, also behind an alias) are offered for copying only, so you can check the context in your terminal first.
+- **Programs that need a real terminal** (`vim`, `top`, `ssh`, `sudo`, an agent) get **Run in Terminal** instead. A command that asks a question here gets no answer, so it usually fails right away.
+- **Folders macOS guards** (Desktop, Documents, Downloads and others) also get **Run in Terminal**. If a command itself reads one of those folders, macOS asks for access on behalf of Localhost Control Center.
 
 ## Commands and the zsh hook
 
@@ -311,6 +371,7 @@ Most settings are in the menu. A few more are set with `defaults write dev.local
 | Containers | 3s | 5s | 10s |
 | kubeconfig | 5s | 5s | 15s |
 | AWS files | 30s | 30s | 30s |
+| Worktrees | 15s | 60s | 60s |
 
 Ports are also scanned right after an app launches or quits. CPU and memory are sampled only while the panel is open.
 

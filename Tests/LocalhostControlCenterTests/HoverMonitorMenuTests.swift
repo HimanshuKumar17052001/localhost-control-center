@@ -48,4 +48,24 @@ final class HoverMonitorMenuTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.collapseDelay + 0.4))
         XCTAssertEqual(collapses, 1)
     }
+
+    func testThePanelStaysWhileTheUserTypesInIt() {
+        let monitor = HoverMonitor()
+        var (inside, typing, collapses) = (true, true, 0)
+        monitor.hitRects = { inside ? [CGRect(x: -100_000, y: -100_000, width: 200_000, height: 200_000)] : [] }
+        monitor.isExpanded = { true }
+        monitor.holdsOpen = { typing }
+        monitor.onCollapse = { collapses += 1 }
+        monitor.start()
+        defer { monitor.stop() }
+        monitor.stateDidChange(expanded: true)
+        inside = false
+        monitor.mouseMoved()
+        RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.collapseDelay + 0.2))
+        XCTAssertEqual(collapses, 0)
+        typing = false
+        monitor.mouseMoved()
+        RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.collapseDelay + 0.2))
+        XCTAssertEqual(collapses, 1)
+    }
 }
