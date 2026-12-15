@@ -45,7 +45,7 @@ body:
     attributes:
       label: App version
       description: The first lines of `--diagnose` show it.
-      placeholder: "0.3.0"
+      placeholder: "0.3.1"
     validations:
       required: true
   - type: dropdown

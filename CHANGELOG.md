@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-15
+
+Answer an agent's prompt right in its toast, and a prompt leaves the notch the moment it's answered anywhere else. The panel is calmer and easier to read, and the Homebrew cask now updates itself.
+
 ### Added
 
 - **Approve or deny an agent's prompt right in its toast.** Each prompt gets a toast saying what the agent wants and the command, with **Deny** and **Allow**. The buttons respond after the toast has been shown for a second. If the toast goes first, the prompt waits in the panel's Agents section.
@@ -156,7 +160,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.1
 [0.3.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.0
 [0.2.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.2
 [0.2.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.1
