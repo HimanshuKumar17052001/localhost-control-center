@@ -63,7 +63,11 @@ final class AlertCenter: ObservableObject {
         toastDetails = defaults.string(forKey: ToastDetails.defaultsKey).flatMap(ToastDetails.init(rawValue:)) ?? .hide
     }
 
+    /// An agent's prompt stays this long; after it the card in the panel still waits.
+    static let approvalDuration: TimeInterval = 15
+
     static func duration(for alert: FlashAlert) -> TimeInterval {
+        if alert.approvalID != nil { return approvalDuration }
         guard alert.severity.isProblem else { return successDuration }
         return alert.action == nil ? failureDuration : actionFailureDuration
     }
@@ -140,6 +144,15 @@ final class AlertCenter: ObservableObject {
             shownAt = Date()
         } else {
             startClock(AlertCenter.resultDuration)
+        }
+    }
+
+    /// An agent's prompt was answered elsewhere (the panel, the terminal) or went away:
+    /// its toast goes from the queue, and from the screen unless its button is working.
+    func retractApproval(_ id: UUID) {
+        queue.removeAll { $0.approvalID == id }
+        if current?.approvalID == id, actionPhase == .idle {
+            dismissCurrent()
         }
     }
 

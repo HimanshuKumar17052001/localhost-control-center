@@ -49,14 +49,14 @@ final class AgentConnectorTests: XCTestCase {
         XCTAssertEqual((settings["permissions"] as? [String: Any])?["allow"] as? [String], ["Bash(npm test)"])
         let hooks = try XCTUnwrap(settings["hooks"] as? [String: Any])
         XCTAssertEqual((hooks["Stop"] as? [Any])?.count, 2, "the user's own Stop hook stays")
-        XCTAssertEqual(Set(hooks.keys), ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd"])
+        XCTAssertEqual(Set(hooks.keys), ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Notification", "Stop", "StopFailure", "Interrupt", "SessionEnd"])
         let permission = try XCTUnwrap((hooks["PermissionRequest"] as? [[String: Any]])?.first)
         XCTAssertEqual(permission["matcher"] as? String, "*")
         XCTAssertEqual(((permission["hooks"] as? [[String: Any]])?.first?["timeout"]) as? Int, AgentConnector.approvalWait + 30)
 
         try AgentConnector.connect(.claude, home: home, newerClaude: true, now: now)
         settings = try json(path)
-        XCTAssertEqual(ourCommands(settings).count, 8, "connecting again replaces, never adds twice")
+        XCTAssertEqual(ourCommands(settings).count, 9, "connecting again replaces, never adds twice")
 
         try XCTUnwrap(try AgentConnector.disconnect(.claude, home: home, now: now))
         settings = try json(path)
@@ -65,6 +65,20 @@ final class AgentConnectorTests: XCTestCase {
                        "afplay /System/Library/Sounds/Glass.aiff")
         XCTAssertEqual(Set((settings["hooks"] as? [String: Any])?.keys ?? [:].keys), ["Stop"])
         XCTAssertEqual(AgentConnector.state(of: .claude, home: home), .notConnected)
+    }
+
+    func testHooksFromAnEarlierVersionAreOutdatedUntilConnectedAgain() throws {
+        try install(.claude)
+        let path = AgentConnector.configPath(for: .claude, home: home)
+        // What 0.3.0 wrote: no PostToolUse.
+        let old = AgentConnector.command(agent: .claude, event: "PermissionRequest")
+        let written = try JSONSerialization.data(withJSONObject: ["hooks": ["PermissionRequest": [["matcher": "*", "hooks": [["type": "command", "command": old]]]]]])
+        try written.write(to: URL(fileURLWithPath: path))
+        XCTAssertEqual(AgentConnector.state(of: .claude, home: home), .outdated)
+
+        try AgentConnector.connect(.claude, home: home, now: now)
+        XCTAssertEqual(AgentConnector.state(of: .claude, home: home), .connected)
+        XCTAssertEqual(ourCommands(try json(path)).filter { $0.hasSuffix("PermissionRequest") }.count, 1, "updating replaces, never doubles")
     }
 
     func testOlderClaudeCodeGetsOnlyTheEventsItKnows() {
@@ -96,7 +110,7 @@ final class AgentConnectorTests: XCTestCase {
         XCTAssertNil(try AgentConnector.connect(.codex, home: home, now: now), "no file before: nothing to back up")
         let settings = try json(AgentConnector.configPath(for: .codex, home: home))
         let hooks = try XCTUnwrap(settings["hooks"] as? [String: Any])
-        XCTAssertEqual(Set(hooks.keys), ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "Interrupt", "SessionEnd"])
+        XCTAssertEqual(Set(hooks.keys), ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "Interrupt", "SessionEnd"])
         let end = try XCTUnwrap(((hooks["SessionEnd"] as? [[String: Any]])?.first?["hooks"] as? [[String: Any]])?.first)
         XCTAssertEqual(end["timeout"] as? Int, 3, "Codex caps SessionEnd at 3 seconds")
         try AgentConnector.disconnect(.codex, home: home, now: now)
@@ -110,7 +124,7 @@ final class AgentConnectorTests: XCTestCase {
         let file = try json(path)
         XCTAssertEqual(file["version"] as? String, "v1")
         let hooks = try XCTUnwrap(file["hooks"] as? [[String: Any]])
-        XCTAssertEqual(hooks.compactMap { $0["trigger"] as? String }, ["SessionStart", "UserPromptSubmit", "PermissionRequest", "Stop", "SessionEnd"])
+        XCTAssertEqual(hooks.compactMap { $0["trigger"] as? String }, ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "Stop", "SessionEnd"])
         XCTAssertEqual((hooks[2]["action"] as? [String: Any])?["command"] as? String, AgentConnector.command(agent: .kiro, event: "PermissionRequest"))
         try AgentConnector.disconnect(.kiro, home: home, now: now)
         XCTAssertFalse(FileManager.default.fileExists(atPath: path))

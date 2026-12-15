@@ -1,7 +1,7 @@
 import Foundation
 
 /// The user's answer to a permission prompt, clicked in the notch.
-public enum AgentDecision: Equatable, Sendable {
+public enum AgentDecision: Hashable, Sendable {
     case allowOnce
     /// Allow, and apply the agent's own suggestions that last for this session only.
     case allowForSession

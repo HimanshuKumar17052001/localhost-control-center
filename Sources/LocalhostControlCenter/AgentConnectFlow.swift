@@ -19,10 +19,11 @@ enum AgentConnectFlow {
         let answers = agent.canAnswerApprovals
             ? "Permission prompts can be answered in the notch. Nothing is allowed without your click; with no click, the terminal asks after \(AgentConnector.approvalWait) seconds."
             : "\(agent.displayName) only reports its state: its permission prompts are answered in the terminal."
+        let updating = AgentConnector.state(of: agent) == .outdated
         confirm(
-            "Connect \(agent.displayName)?",
+            updating ? "Update \(agent.displayName)'s hooks?" : "Connect \(agent.displayName)?",
             "So the notch can show \(agent.displayName)'s sessions, the app \(file).\n\nEach hook runs the app's helper for one event: \(events.joined(separator: ", ")).\n\n\(answers) Disconnect takes the hooks out again.",
-            button: "Connect"
+            button: updating ? "Update" : "Connect"
         ) {
             let backup = try AgentConnector.connect(agent, newerClaude: newerClaude)
             var done = "New \(agent.displayName) sessions report to the app."

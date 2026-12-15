@@ -11,6 +11,15 @@ struct AgentsSection: View {
                 if let message = agents.actionMessage {
                     Banner(text: message) { agents.actionMessage = nil }
                 }
+                if !agents.outdated.isEmpty {
+                    let names = agents.outdated.map(\.displayName).sorted().joined(separator: ", ")
+                    CompactNote(symbol: "arrow.triangle.2.circlepath", text: "Update hooks for \(names)",
+                                detail: "So a prompt answered in the terminal leaves the notch at once", tint: NotchStyle.info) {
+                        Button("Update") { agents.updateHooks() }
+                            .buttonStyle(QuietButtonStyle())
+                            .help("Shows the change, saves a copy of each config, then adds the new hook")
+                    }
+                }
                 if let error = agents.serverError {
                     CompactNote(symbol: "exclamationmark.triangle", text: "Not listening for agents", detail: error, tint: NotchStyle.warning)
                 }

@@ -13,6 +13,8 @@ struct PendingApproval: Identifiable, Equatable {
     /// When the helper stops waiting and the terminal asks instead.
     let deadline: Date
     let projectName: String?
+    /// The tool and its input, to match the PostToolUse of a prompt answered in the terminal.
+    let fingerprint: String?
 }
 
 /// Coding agents' sessions, from their hooks and the process list, and the
@@ -26,9 +28,15 @@ final class AgentsStore: ObservableObject {
     @Published var actionMessage: String?
     /// Agents whose hooks are connected, read when the menu or the panel asks.
     @Published private(set) var connected: Set<AgentKind> = []
+    /// Connected by an earlier version: Connect again adds the hooks added since.
+    @Published private(set) var outdated: Set<AgentKind> = []
 
     /// Called for a change worth a toast.
     var onAttention: ((AgentTransition) -> Void)?
+    /// A new prompt the notch can answer: its toast offers Deny and Allow.
+    var onApprovalRequested: ((PendingApproval) -> Void)?
+    /// A prompt was answered or went away, however it happened: its toast goes too.
+    var onApprovalGone: ((UUID) -> Void)?
 
     private var state = AgentSessions()
     private var server: AgentSocketServer?
@@ -76,8 +84,17 @@ final class AgentsStore: ObservableObject {
     }
 
     func refreshConnections() {
-        let now = Set(AgentConnector.connectable.filter { AgentConnector.state(of: $0) == .connected })
+        let states = Dictionary(uniqueKeysWithValues: AgentConnector.connectable.map { ($0, AgentConnector.state(of: $0)) })
+        let now = Set(states.filter { $0.value == .connected || $0.value == .outdated }.keys)
         if now != connected { connected = now }
+        let old = Set(states.filter { $0.value == .outdated }.keys)
+        if old != outdated { outdated = old }
+    }
+
+    /// Connect again for each agent connected by an earlier version, with the same dialog.
+    func updateHooks() {
+        for agent in outdated.sorted(by: { $0.rawValue < $1.rawValue }) { AgentConnectFlow.connect(agent) }
+        refreshConnections()
     }
 
     /// Agents found on this Mac: their config folder exists.
@@ -87,43 +104,86 @@ final class AgentsStore: ObservableObject {
 
     // MARK: - Decisions
 
-    func decide(_ id: UUID, _ decision: AgentDecision) {
-        guard let approval = approvals.first(where: { $0.id == id }) else { return }
-        // A card that just appeared may sit under a click meant for something else:
-        // allow and deny count only once it has been on screen for a moment.
-        if decision != .answerInTerminal, Date().timeIntervalSince(approval.receivedAt) < AgentsStore.armDelay { return }
-        approvals.removeAll { $0.id == id }
+    /// Sends the choice to the agent. Returns why it did not reach it, or nil.
+    @discardableResult
+    func decide(_ id: UUID, _ decision: AgentDecision) -> String? {
+        guard let approval = approvals.first(where: { $0.id == id }) else { return "This request was already answered." }
+        // A card or toast that just appeared may sit under a click meant for something
+        // else: allow and deny count only once it has been on screen for a moment.
+        if decision != .answerInTerminal, Date().timeIntervalSince(approval.receivedAt) < AgentsStore.armDelay {
+            return "Too soon after it appeared; click again."
+        }
         let output = decision.hookOutput(for: approval.agent, request: approval.request)
         let delivered = server?.respond(to: id, output: output) ?? false
-        if !delivered, decision != .answerInTerminal {
-            actionMessage = "\(approval.agent.displayName) stopped waiting; answer in the terminal."
+        drop(id)
+        guard delivered || decision == .answerInTerminal else {
+            return "\(approval.agent.displayName) stopped waiting; answer in its terminal."
         }
-        apply(state.resolveApproval(id))
+        return nil
     }
 
     // MARK: - Events
 
     private func receive(_ request: AgentSocketServer.Request) {
-        guard let event = request.envelope.event else { return }
-        let pid = agentProcess(from: request.envelope.parentPIDs + [request.peerPID].compactMap { $0 }, agent: event.agent)
-        var approvalID: UUID?
-        if case .permissionRequested(let ask) = event.kind, request.awaitsDecision, event.agent.canAnswerApprovals {
-            approvalID = request.id
-            let key = AgentSessions.key(agent: event.agent, sessionID: event.sessionID, pid: pid)
-            approvals.append(PendingApproval(
-                id: request.id, agent: event.agent, sessionKey: key, request: ask, receivedAt: Date(),
-                deadline: Date().addingTimeInterval(TimeInterval(request.envelope.wait)),
-                projectName: event.cwd.map { ($0 as NSString).lastPathComponent }
-            ))
+        let envelope = request.envelope
+        guard let event = envelope.event else { return }
+        let pid = agentProcess(from: envelope.parentPIDs + [request.peerPID].compactMap { $0 }, agent: event.agent)
+        let key = AgentSessions.key(agent: event.agent, sessionID: event.sessionID, pid: pid)
+
+        // A prompt answered elsewhere leaves the notch at once: the tool it asked for ran
+        // (answered in the terminal), or the user sent a new message.
+        if envelope.isNewPrompt {
+            resolve(approvals.filter { $0.sessionKey == key }.map(\.id))
+        } else if envelope.isAfterTool, let fingerprint = envelope.toolFingerprint {
+            let same = approvals.filter { $0.sessionKey == key && $0.fingerprint == fingerprint }
+            // If the agent reworded the input, the one waiting prompt for the same tool is it.
+            let tool = approvals.filter { $0.sessionKey == key && $0.fingerprint?.hasPrefix(fingerprint.prefix { $0 != "\u{1F}" } + "\u{1F}") == true }
+            resolve((same.isEmpty && tool.count == 1 ? tool : same).map(\.id))
         }
-        apply(state.apply(event, pid: pid, approvalID: approvalID))
+
+        var added: PendingApproval?
+        if case .permissionRequested(let ask) = event.kind, request.awaitsDecision, event.agent.canAnswerApprovals {
+            let approval = PendingApproval(
+                id: request.id, agent: event.agent, sessionKey: key, request: ask, receivedAt: Date(),
+                deadline: Date().addingTimeInterval(TimeInterval(envelope.wait)),
+                projectName: event.cwd.map { ($0 as NSString).lastPathComponent },
+                fingerprint: envelope.toolFingerprint
+            )
+            approvals.append(approval)
+            added = approval
+        }
+        apply(state.apply(event, pid: pid, approvalID: added?.id))
+        reconcile()
+        if let added { onApprovalRequested?(added) }
     }
 
     /// The helper went away or ran out of time: the terminal asks now.
     private func helperLeft(_ id: UUID) {
         guard approvals.contains(where: { $0.id == id }) else { return }
+        drop(id)
+    }
+
+    /// Prompts answered elsewhere: the waiting helpers (if any are left) get no decision,
+    /// so their agents carry on with what the user chose there.
+    private func resolve(_ ids: [UUID]) {
+        for id in ids {
+            server?.respond(to: id, output: nil)
+            drop(id)
+        }
+    }
+
+    /// Removes a card, its session's claim on it and its toast.
+    private func drop(_ id: UUID) {
         approvals.removeAll { $0.id == id }
         apply(state.resolveApproval(id))
+        onApprovalGone?(id)
+    }
+
+    /// Cards whose session no longer waits on them (the turn ended, the user pressed
+    /// Esc, the process went away) go, so nothing stale stays in the notch.
+    private func reconcile() {
+        let waiting = Set(state.sessions.values.flatMap(\.pendingApprovals))
+        resolve(approvals.map(\.id).filter { !waiting.contains($0) })
     }
 
     private func apply(_ transition: AgentTransition?) {
@@ -137,7 +197,11 @@ final class AgentsStore: ObservableObject {
         case .finished:
             let started = workingSince.removeValue(forKey: key)
             if let started, now.timeIntervalSince(started) >= AgentsStore.finishedToastAfter { onAttention?(transition) }
-        case .needsApproval, .waitingForInput, .failed, .endedAbruptly:
+        case .needsApproval:
+            workingSince.removeValue(forKey: key)
+            // A prompt the notch can answer has its own toast, with Deny and Allow.
+            if transition.session.pendingApprovals.isEmpty { onAttention?(transition) }
+        case .waitingForInput, .failed, .endedAbruptly:
             workingSince.removeValue(forKey: key)
             onAttention?(transition)
         default:
@@ -167,7 +231,8 @@ final class AgentsStore: ObservableObject {
         }
         state.prune(livePIDs: live)
         // Approvals whose helper outlived its deadline (should not happen) go too.
-        approvals.removeAll { $0.deadline.addingTimeInterval(5) < Date() }
+        resolve(approvals.filter { $0.deadline.addingTimeInterval(5) < Date() }.map(\.id))
+        reconcile()
         if changes.isEmpty {
             let ordered = state.ordered
             if ordered != sessions { sessions = ordered }

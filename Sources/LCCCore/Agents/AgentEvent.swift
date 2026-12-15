@@ -175,6 +175,24 @@ public struct AgentEnvelope: Equatable, Sendable {
         )
     }
 
+    /// The tool and its input, so a later PostToolUse can say which permission prompt
+    /// was answered elsewhere (in the terminal).
+    public var toolFingerprint: String? {
+        guard let tool = string("tool_name") ?? string("tool") else { return nil }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(payload["tool_input"] ?? .null) else { return tool }
+        return tool + "\u{1F}" + String(decoding: data, as: UTF8.self)
+    }
+
+    /// A tool ran or failed: any prompt for that same call was answered.
+    public var isAfterTool: Bool {
+        ["posttooluse", "posttoolusefailure", "aftertool"].contains(hookEvent.lowercased())
+    }
+
+    /// The user sent a new message: earlier prompts are moot.
+    public var isNewPrompt: Bool { hookEvent.lowercased() == "userpromptsubmit" }
+
     // MARK: - Reading the payload
 
     private func string(_ key: String) -> String? {
