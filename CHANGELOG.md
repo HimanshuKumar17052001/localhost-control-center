@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-15
+
+Collapse the sections you don't need, clear stale agents with one click, and a new app icon. The panel now stays open while its menu is.
+
 ### Added
 
 - **Collapsible sections.** Click a section's header to collapse it to one line, and again to expand it; Option-click does every section. The app remembers what you collapsed, after a restart too, and every section starts expanded. A header link or a toast that opens a section expands it, and a collapsed Agents header turns its count amber while a prompt waits.
@@ -187,7 +191,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.0
 [0.3.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.2
 [0.3.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.1
 [0.3.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.0
