@@ -87,7 +87,6 @@ final class UpdatesStore: ObservableObject {
     func checkFromMenu() {
         Task {
             let found = await check(announce: false)
-            NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
             if let found {
                 alert.messageText = "Localhost Control Center \(found.version) is available"
@@ -95,7 +94,7 @@ final class UpdatesStore: ObservableObject {
                 alert.addButton(withTitle: "Update")
                 alert.addButton(withTitle: "Release Notes")
                 alert.addButton(withTitle: "Later")
-                switch alert.runModal() {
+                switch AppDialog.run(alert) {
                 case .alertFirstButtonReturn: _ = install()
                 case .alertSecondButtonReturn: NSWorkspace.shared.open(found.pageURL)
                 default: break
@@ -103,11 +102,11 @@ final class UpdatesStore: ObservableObject {
             } else if let lastError {
                 alert.messageText = "Could not check for updates"
                 alert.informativeText = lastError
-                alert.runModal()
+                AppDialog.run(alert)
             } else {
                 alert.messageText = "You have the latest version"
                 alert.informativeText = "Localhost Control Center \(currentText) is the newest release."
-                alert.runModal()
+                AppDialog.run(alert)
             }
         }
     }
@@ -115,7 +114,7 @@ final class UpdatesStore: ObservableObject {
     /// What Update does, in one sentence for the dialog.
     var installNote: String {
         switch InstallChannel.detect() {
-        case .homebrew: return "Update runs brew upgrade in a terminal window, then opens the new version; macOS asks once to open it."
+        case .homebrew: return "Update runs brew update and brew upgrade in a terminal window, then opens the new version; macOS asks once to open it."
         case .manual: return "Update opens the release page to download it."
         }
     }

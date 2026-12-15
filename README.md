@@ -72,7 +72,7 @@ Docker, kubectl and AWS are found on their own. **Control-Option-Command-L** ope
 
 ## Updates
 
-The app checks GitHub every 6 hours and tells you when a new version is out. **Update** runs `brew upgrade` for a Homebrew install, or opens the release page. Nothing installs without your click. **Check for Updates Automatically** in the menu turns the check off.
+The app checks GitHub every 6 hours and tells you when a new version is out. **Update** runs `brew update` and `brew upgrade` for a Homebrew install, or opens the release page. Nothing installs without your click. **Check for Updates Automatically** in the menu turns the check off.
 
 ## Privacy and safety
 

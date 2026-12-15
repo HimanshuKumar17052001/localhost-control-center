@@ -43,13 +43,12 @@ enum AgentConnectFlow {
     }
 
     private static func confirm(_ title: String, _ text: String, button: String, change: () throws -> String) {
-        NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
         alert.addButton(withTitle: button)
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard AppDialog.run(alert) == .alertFirstButtonReturn else { return }
         do {
             inform("Done", try change())
         } catch {
@@ -58,11 +57,7 @@ enum AgentConnectFlow {
     }
 
     private static func inform(_ title: String, _ text: String) {
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = text
-        alert.runModal()
+        AppDialog.inform(title, text)
     }
 
     private static func display(_ path: String) -> String {

@@ -107,7 +107,7 @@ struct BookmarksSection: View {
             panel.canChooseDirectories = false
             panel.prompt = "Import"
             panel.message = "Bookmarks in the file are added after yours. Ones you already have are skipped."
-            if panel.runModal() == .OK, let url = panel.url { bookmarks.importBookmarks(from: url) }
+            if AppDialog.run(panel) == .OK, let url = panel.url { bookmarks.importBookmarks(from: url) }
         }
     }
 
@@ -118,16 +118,14 @@ struct BookmarksSection: View {
             panel.nameFieldStringValue = "bookmarks.json"
             panel.prompt = "Export"
             panel.message = "Commands are saved as typed, including any tokens in them."
-            if panel.runModal() == .OK, let url = panel.url { bookmarks.exportBookmarks(to: url) }
+            if AppDialog.run(panel) == .OK, let url = panel.url { bookmarks.exportBookmarks(to: url) }
         }
     }
 
-    /// The panel floats above other windows and would cover the dialog, so it closes
-    /// first, then opens again at Bookmarks with the result.
+    /// The dialog closes the panel (see AppDialog), which opens again at Bookmarks
+    /// with the result. Run after the menu that asked for it has closed.
     private func presentDialog(_ run: @escaping () -> Void) {
-        state.collapse()
         DispatchQueue.main.async {
-            NSApp.activate(ignoringOtherApps: true)
             run()
             state.expand(tab: .bookmarks)
         }

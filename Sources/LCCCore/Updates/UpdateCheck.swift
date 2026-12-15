@@ -139,11 +139,12 @@ public enum InstallChannel: Equatable, Sendable {
         return .manual
     }
 
-    /// What Update runs in a new terminal window: upgrade, then quit this copy and open
-    /// the new one. macOS asks once to open the new version (see the README), since
-    /// the app is not notarized.
+    /// What Update runs in a new terminal window: refresh Homebrew's taps, upgrade, then
+    /// quit this copy and open the new one. `brew upgrade` alone refreshes the taps only
+    /// once a day, so right after a release it would find nothing to upgrade. macOS asks
+    /// once to open the new version (see the README), since the app is not notarized.
     public static func upgradeCommand(brew: String) -> String {
-        "\(brew) upgrade --cask \(caskName) && pkill -x LocalhostControlCenter; sleep 1; open -a LocalhostControlCenter"
+        "\(brew) update --quiet; \(brew) upgrade --cask \(caskName) && pkill -x LocalhostControlCenter; sleep 1; open -a LocalhostControlCenter"
     }
 }
 
