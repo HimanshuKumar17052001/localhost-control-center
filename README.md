@@ -55,7 +55,7 @@ Releases are not yet notarized by Apple, so macOS asks once before the app opens
 Every release is built on GitHub from its tag, with a build attestation you can check:
 
 ```sh
-gh attestation verify LocalhostControlCenter-0.4.0.dmg --repo HimanshuKumar17052001/localhost-control-center
+gh attestation verify LocalhostControlCenter-0.4.1.dmg --repo HimanshuKumar17052001/localhost-control-center
 ```
 
 Or [build it yourself](#build-from-source).
