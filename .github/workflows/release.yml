@@ -18,7 +18,9 @@ concurrency:
 jobs:
   release:
     name: Build and publish
-    runs-on: macos-26
+    # Intel: GitHub's free Apple silicon Macs can be hours behind, and the app is built
+    # for both kinds of Mac either way (package-release.sh makes a universal build).
+    runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
       # Only a commit on main that was merged from a pull request is released. A tag

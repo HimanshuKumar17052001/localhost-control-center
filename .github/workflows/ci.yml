@@ -16,7 +16,9 @@ concurrency:
 jobs:
   test:
     name: Build and test
-    runs-on: macos-26
+    # Intel: GitHub's free Apple silicon Macs can be hours behind, and the app is built
+    # for both kinds of Mac either way (package-release.sh makes a universal build).
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       # main takes changes only through pull requests (see CONTRIBUTING). A commit
