@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-15
+
+Click an agent's toast to jump straight to its terminal tab or editor, and Open in Docker Desktop shows the Dashboard again.
+
 ### Added
 
 - **Jump to an agent.** Click an agent's toast (*Claude Code finished*, *is waiting for you*, *failed*), or its **Show in iTerm** button, to bring the terminal or editor the agent runs in to the front. In Terminal and iTerm2 it opens the agent's own tab; macOS asks once whether the app may control that terminal. The panel's agent rows have **Show in …** too, and **In Terminal** on a prompt's card takes you there. Toasts with a button now stay 6 seconds.
@@ -172,7 +176,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.2
 [0.3.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.1
 [0.3.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.3.0
 [0.2.2]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.2.2
