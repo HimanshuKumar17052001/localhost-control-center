@@ -4,6 +4,10 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+### Changed
+
+- The Homebrew cask updates itself. Every 30 minutes, the tap takes a new release once its download's build attestation and checksum verify, so `brew upgrade` and the app's Update get each release within half an hour. The Release workflow no longer needs a `HOMEBREW_TAP_TOKEN` secret.
+
 ## [0.3.0] - 2026-12-15
 
 Coding agents in the notch, with permission prompts you can answer from it. Also: container controls and details, command bookmarks, the zsh hook set up for you, and a notice when a new version is out.
