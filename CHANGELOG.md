@@ -17,6 +17,11 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 - **The panel stays open while you type in it**, even when the pointer drifts off. A click elsewhere still closes it.
 
+### Fixed
+
+- **The links at the top always fit.** With Agents, Context and Disk all showing, they ran over the panel's edge and cut off the **⋯** button. When the names don't fit, the links now show as icons, with the names on hover.
+- **The panel no longer jumps while the disk is scanned again.** A row came and went with every scan, and Docker's row went missing for a moment.
+
 ## [0.4.1] - 2026-12-15
 
 Dialogs such as Check for Updates now always show above the panel instead of hiding beneath it, and Update finds a release that just came out.

@@ -143,19 +143,26 @@ final class DiskStore: ObservableObject {
                 DiskStore.sizeFolders(projectFolders: folders, stop: stop)
             }.value
             guard let self, !stop.isSet, let sized else { return }
-            self.scan = DiskScanResult(folders: DiskScanner.rows(sized.folders), skippedForPermission: sized.skipped, scannedAt: Date())
+            // Docker's last number stays until it answers, so its row does not blink.
+            let before = self.scan?.folders.first { $0.id == DiskStore.dockerID }
+            self.show(sized, docker: before)
             self.goneIDs = []
             let docker = await dockerBytes
             guard !stop.isSet else { return }
-            if let docker {
-                let row = DiskFolder(id: "docker", title: "Docker data", detail: "Images, containers and volumes, as Docker counts them", revealPath: nil, bytes: docker)
-                self.scan = DiskScanResult(folders: DiskScanner.rows(sized.folders + [row]), skippedForPermission: sized.skipped, scannedAt: Date())
-            }
+            self.show(sized, docker: docker.map {
+                DiskFolder(id: DiskStore.dockerID, title: "Docker data", detail: "Images, containers and volumes, as Docker counts them", revealPath: nil, bytes: $0)
+            })
             MotionProbe.note("disk-scan-done")
             self.scanTask = nil
             self.scanStop = nil
             self.isScanning = false
         }
+    }
+
+    private static let dockerID = "docker"
+
+    private func show(_ sized: (folders: [DiskFolder], skipped: Int), docker: DiskFolder?) {
+        scan = DiskScanResult(folders: DiskScanner.rows(sized.folders + (docker.map { [$0] } ?? [])), skippedForPermission: sized.skipped, scannedAt: Date())
     }
 
     /// The panel closed: the walk stops within a few thousand files. `isScanning` is

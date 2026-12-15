@@ -151,18 +151,7 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            // Section names only (the counts are in the section headers), so every
-            // link fits; narrower gaps first, then Bookmarks and Worktrees shrink to
-            // their glyphs, then Bookmarks gives way: its section is right below Commands.
-            ViewThatFits(in: .horizontal) {
-                links(gap: 12)
-                links(gap: 8)
-                links(gap: 6)
-                links(gap: 6, glyphs: [.bookmarks])
-                links(gap: 8, glyphs: [.bookmarks, .worktrees])
-                links(gap: 6, glyphs: [.bookmarks, .worktrees])
-                links(gap: 6, glyphs: [.worktrees], hidden: [.bookmarks])
-            }
+            PanelLinks(items: tabs.map { PanelLinks.Item(tab: $0, count: count(for: $0), dot: dot(for: $0)) }) { state.jump(to: $0) }
             // Room for the menu button on the right (20pt, 4pt from the edge, 6pt apart from
             // the links), the same on the left so the links stay centered under the notch.
             .padding(.horizontal, onShowMenu == nil ? 0 : 30)
@@ -231,22 +220,6 @@ struct PanelView: View {
         }
     }
 
-    /// `glyphs` show their symbol instead of their name, and `hidden` are left out, when
-    /// space is short.
-    private func links(gap: CGFloat, glyphs: Set<PanelTab> = [], hidden: Set<PanelTab> = []) -> some View {
-        let shown = tabs.filter { !hidden.contains($0) }
-        // No separators: a dot in this panel means a status.
-        return HStack(spacing: gap) {
-            ForEach(shown, id: \.self) { tab in
-                JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab),
-                         symbol: glyphs.contains(tab) ? (tab == .worktrees ? "arrow.triangle.branch" : "bookmark") : nil) {
-                    state.jump(to: tab)
-                }
-            }
-        }
-        .fixedSize()
-    }
-
     private func footer(_ proxy: ScrollViewProxy) -> some View {
         Button {
             withAnimation(.easeOut(duration: 0.25)) {
@@ -309,6 +282,49 @@ struct PanelView: View {
     }
 }
 
+/// The links at the top of the panel, one per section, in the room between the run and
+/// the menu button. Names only (the counts are in the section headers). When they don't
+/// fit, closer together, then with Bookmarks as its symbol, and then all of them as
+/// symbols: half names and half symbols would be hard to read, and a row that is too
+/// wide would push the menu button off the panel.
+struct PanelLinks: View {
+    struct Item: Identifiable {
+        let tab: PanelTab
+        var count: String?
+        var dot: Color?
+        var id: PanelTab { tab }
+    }
+
+    let items: [Item]
+    let onJump: (PanelTab) -> Void
+    /// Between the two buttons, 30pt on each side.
+    static let room = NotchLayout.panelWidth - 60
+
+    var body: some View {
+        let all = Set(PanelTab.allCases)
+        ViewThatFits(in: .horizontal) {
+            row(gap: 12)
+            row(gap: 8)
+            row(gap: 6)
+            row(gap: 6, symbols: [.bookmarks])
+            row(gap: 16, symbols: all)
+            row(gap: 10, symbols: all)
+            row(gap: 4, symbols: all)
+        }
+    }
+
+    func row(gap: CGFloat, symbols: Set<PanelTab> = []) -> some View {
+        // No separators: a dot in this panel means a status.
+        HStack(spacing: gap) {
+            ForEach(items) { item in
+                JumpLink(title: item.tab.title, count: item.count, dot: item.dot,
+                         symbol: symbols.contains(item.tab) ? item.tab.symbolName : nil) { onJump(item.tab) }
+            }
+        }
+        .fixedSize()
+    }
+}
+
 /// A link that scrolls to its section: no selected state, underlined on hover.
 private struct JumpLink: View {
     let title: String
@@ -332,6 +348,7 @@ private struct JumpLink: View {
                     Image(systemName: symbol)
                         .font(PanelFont.glyph)
                         .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
+                        .frame(minWidth: 16, minHeight: 20)
                         .accessibilityLabel(title)
                 } else {
                     Text(title)

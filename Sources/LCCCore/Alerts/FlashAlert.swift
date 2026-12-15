@@ -29,6 +29,21 @@ public enum PanelTab: String, CaseIterable, Hashable, Sendable {
         case .disk: return "Disk"
         }
     }
+
+    /// SF Symbol for its link when the names don't fit, the same as in its rows and the
+    /// collapsed notch.
+    public var symbolName: String {
+        switch self {
+        case .agents: return "sparkles"
+        case .context: return "steeringwheel"
+        case .worktrees: return "arrow.triangle.branch"
+        case .ports: return "dot.radiowaves.left.and.right"
+        case .containers: return "shippingbox"
+        case .commands: return "clock.arrow.circlepath"
+        case .bookmarks: return "bookmark"
+        case .disk: return "internaldrive"
+        }
+    }
 }
 
 public enum FlashSeverity: String, Hashable, Sendable {

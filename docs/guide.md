@@ -28,7 +28,7 @@ The counts are the last known ones, kept across launches, so the strip never sho
 
 **The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere. While one of its menus is open (the **⋯** menu, a row's menu), it stays open, even with the pointer on the menu outside it. It also stays while you're typing in it.
 
-- All sections are stacked in one scroll view. The links at the top jump to them, and a link shows a count only when its section needs you (**Agents 2** in amber while a prompt waits).
+- All sections are stacked in one scroll view. The links at the top jump to them, and a link shows a count only when its section needs you (**Agents 2** in amber while a prompt waits). When there are too many sections for their names to fit, the links show as icons, with the name on hover.
 - **Collapsing sections:** click a section's header to collapse it to one line, and click it again to expand it. Option-click collapses or expands every section. The app remembers which sections you collapsed, after a restart too; every section starts expanded. A link at the top, or a toast that opens the panel at a section, expands that section. A collapsed Agents header shows its count in amber while a prompt waits.
 - A row shows its buttons only while the pointer is over it, so nothing destructive sits on every row at rest.
 - A status dot says how something is doing: green running or done, amber waiting, red failed.
