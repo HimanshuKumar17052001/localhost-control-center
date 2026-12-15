@@ -172,15 +172,15 @@ private struct SwitchButton: View {
             }
             menu.popUpAtMouse()
         } label: {
-            HStack(spacing: 3) {
+            HStack(spacing: 4) {
                 Text("Switch").font(PanelFont.label)
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold))
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .medium))
             }
             .foregroundColor(NotchStyle.primaryText)
             .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Capsule().fill(Color.white.opacity(isHovered ? 0.18 : 0.10)))
-            .contentShape(Capsule())
+            .frame(height: 24)
+            .background(ControlShape.shape.fill(Color.white.opacity(isHovered ? 0.16 : 0.09)))
+            .contentShape(ControlShape.shape)
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

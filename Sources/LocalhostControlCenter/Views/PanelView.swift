@@ -105,9 +105,8 @@ struct PanelView: View {
                 // Rows cut by a scrolled edge fade out instead of ending mid-row.
                 .mask(EdgeFade(top: isScrollable && !atTop, bottom: isScrollable && moreBelow))
                 .onPreferenceChange(RowMetricsKey.self) { rows = $0 }
-
-                if isScrollable {
-                    footer(proxy)
+                // Every row reads the revealer, so a row that Tab focuses below the
+                // visible part can scroll itself into view.
                 .environment(\.rowRevealer, revealer)
                 .onAppear {
                     // The smallest scroll that shows the whole row.
@@ -115,6 +114,9 @@ struct PanelView: View {
                         withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo(id) }
                     }
                 }
+
+                if isScrollable {
+                    footer(proxy)
                 }
             }
             .padding(.bottom, PanelView.bottomPadding)
@@ -133,20 +135,19 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
-            // Five or six links (Disk while the disk is low) get narrower gaps to fit,
-            // then Bookmarks shrinks to its glyph, then gives way: its section is right
-            // below Commands.
+            // Section names only (the counts are in the section headers), so every
+            // link fits; narrower gaps first, then Bookmarks shrinks to its glyph, then
+            // gives way: its section is right below Commands.
             ViewThatFits(in: .horizontal) {
+                links(gap: 12)
                 links(gap: 8)
-                links(gap: 5)
-                links(gap: 3)
-                links(gap: 3, bookmarks: .glyph)
-                links(gap: 5, bookmarks: .hidden)
-                links(gap: 3, bookmarks: .hidden)
+                links(gap: 6)
+                links(gap: 6, bookmarks: .glyph)
+                links(gap: 6, bookmarks: .hidden)
             }
-            // Room for the menu button on the right, the same on the left so the links
-            // stay centered under the notch.
-            .padding(.horizontal, onShowMenu == nil ? 0 : 22)
+            // Room for the menu button on the right (20pt, 4pt from the edge, 6pt apart from
+            // the links), the same on the left so the links stay centered under the notch.
+            .padding(.horizontal, onShowMenu == nil ? 0 : 30)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .trailing) {
                 if let onShowMenu {
@@ -154,7 +155,7 @@ struct PanelView: View {
                         .padding(.trailing, 4)
                 }
             }
-            .frame(height: 22)
+            .frame(height: 24)
 
             // An agent's prompt has its own card in Agents, with its buttons.
             if let alert = alerts.current, alert.approvalID == nil {
@@ -162,11 +163,14 @@ struct PanelView: View {
                     state.jump(to: alert.targetTab)
                     alerts.dismissCurrent(acknowledge: true)
                 } label: {
-                    HStack(spacing: 6) {
+                    // A problem gets a tinted line; a success or a note is a quiet line
+                    // with its glyph, since nothing needs doing.
+                    HStack(spacing: 8) {
                         Image(systemName: alert.symbolName)
+                            .font(PanelFont.glyph)
                             .foregroundColor(NotchStyle.color(for: alert.severity))
                         Text(alert.title)
-                            .foregroundColor(NotchStyle.primaryText)
+                            .foregroundColor(alert.severity.isProblem ? NotchStyle.primaryText : NotchStyle.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Spacer(minLength: 4)
@@ -177,7 +181,7 @@ struct PanelView: View {
                     .frame(height: 24)
                     .background(
                         RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
-                            .fill(NotchStyle.color(for: alert.severity).opacity(0.16))
+                            .fill(alert.severity.isProblem ? NotchStyle.color(for: alert.severity).opacity(0.16) : .clear)
                     )
                     .contentShape(Rectangle())
                 }
@@ -209,11 +213,9 @@ struct PanelView: View {
 
     private func links(gap: CGFloat, bookmarks style: BookmarksLink = .title) -> some View {
         let shown = style == .hidden ? tabs.filter { $0 != .bookmarks } : tabs
-        return HStack(spacing: 0) {
-            ForEach(Array(shown.enumerated()), id: \.element) { index, tab in
-                if index > 0 {
-                    Text("·").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText).padding(.horizontal, gap)
-                }
+        // No separators: a dot in this panel means a status.
+        return HStack(spacing: gap) {
+            ForEach(shown, id: \.self) { tab in
                 JumpLink(title: tab.title, count: count(for: tab), dot: dot(for: tab),
                          symbol: tab == .bookmarks && style == .glyph ? "bookmark" : nil) {
                     state.jump(to: tab)
@@ -235,7 +237,7 @@ struct PanelView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: hiddenBelow > 0 ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 9, weight: .semibold))
+                    .font(.system(size: 10, weight: .medium))
                 Text(hiddenBelow > 0 ? "\(hiddenBelow) more below" : "Back to top")
             }
             .font(PanelFont.label)
@@ -293,13 +295,18 @@ private struct JumpLink: View {
     let action: () -> Void
     @State private var isHovered = false
 
-    /// Every link: the title, then its count in one style (the section headers use the same).
+    /// Every link is its section's name. Only a section that needs you says more: its
+    /// count in the status color (Agents waiting for an answer), or a status dot
+    /// before the name when it has no count (Context on a production cluster).
     var body: some View {
         Button(action: action) {
             HStack(spacing: 4) {
+                if let dot, count == nil {
+                    Circle().fill(dot).frame(width: 6, height: 6)
+                }
                 if let symbol {
                     Image(systemName: symbol)
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(PanelFont.glyph)
                         .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
                         .accessibilityLabel(title)
                 } else {
@@ -308,12 +315,11 @@ private struct JumpLink: View {
                         .foregroundColor(isHovered ? NotchStyle.primaryText : NotchStyle.secondaryText)
                         .underline(isHovered)
                 }
-                if let count {
+                if let dot, let count {
                     Text(count)
-                        .font(PanelFont.labelNumber)
-                        .foregroundColor(NotchStyle.secondaryText)
+                        .font(Font.system(size: 11, weight: .medium).monospacedDigit())
+                        .foregroundColor(dot)
                 }
-                if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
             }
             .contentShape(Rectangle())
         }
@@ -344,7 +350,7 @@ struct LimitedList<Item: Identifiable, Row: View>: View {
                 }
                 .buttonStyle(QuietButtonStyle())
                 .frame(maxWidth: .infinity)
-                .frame(height: 22)
+                .frame(height: 28)
                 .reportsRowFrame()
             }
         }

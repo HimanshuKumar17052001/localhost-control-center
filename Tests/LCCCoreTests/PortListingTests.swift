@@ -18,6 +18,40 @@ final class PortListingTests: XCTestCase {
         XCTAssertEqual(port(80, "nginx", nil).displayName, "nginx")
     }
 
+    func testAnAppWhosePathHasSpacesIsNamedInFull() {
+        let wispr = port(61732, "Wispr\\x20Flow", "/Applications/Wispr Flow.app/Contents/MacOS/Wispr Flow")
+        XCTAssertEqual(wispr.displayName, "Wispr Flow")
+        XCTAssertNil(wispr.arguments)
+        XCTAssertNil(wispr.rowDetail)
+        let helper = port(9222, "Google", "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper.app/Contents/MacOS/Google Chrome Helper --type=utility --lang=en")
+        XCTAssertEqual(helper.displayName, "Google Chrome Helper")
+        XCTAssertEqual(helper.arguments, "--type=utility --lang=en")
+        XCTAssertEqual(helper.rowDetail, "--type=utility --lang=en")
+    }
+
+    func testTheDetailLineIsTheArgumentsNotThePath() {
+        XCTAssertEqual(port(3000, "tsh", "/opt/homebrew/bin/tsh proxy kube --port 3000").rowDetail, "proxy kube --port 3000")
+        XCTAssertEqual(port(49657, "2.1.341", "claude --chrome").rowDetail, "2.1.341 --chrome")
+        XCTAssertNil(port(7265, "Raycast", "/Applications/Raycast.app/Contents/MacOS/Raycast").rowDetail)
+        XCTAssertNil(port(6379, "redis-server", "/opt/homebrew/bin/redis-server").rowDetail)
+        XCTAssertNil(port(80, "nginx", nil).rowDetail)
+        // An app path in the arguments does not make the program an app.
+        let node = port(8080, "node", "node server.js --root /Applications/X.app/Contents/Resources")
+        XCTAssertEqual(node.displayName, "node")
+        XCTAssertEqual(node.rowDetail, "server.js --root /Applications/X.app/Contents/Resources")
+    }
+
+    func testReadableTerminalNames() {
+        XCTAssertEqual(TerminalName.display("Apple_Terminal"), "Terminal")
+        XCTAssertEqual(TerminalName.display("iTerm.app"), "iTerm")
+        XCTAssertEqual(TerminalName.display("vscode"), "VS Code")
+        XCTAssertEqual(TerminalName.display("WarpTerminal"), "Warp")
+        XCTAssertEqual(TerminalName.display("ghostty"), "Ghostty")
+        XCTAssertEqual(TerminalName.display("Some_New.app"), "Some New")
+        XCTAssertNil(TerminalName.display(""))
+        XCTAssertNil(TerminalName.display(nil))
+    }
+
     func testLowAndReachablePortsSortFirst() {
         let ports = [
             port(61815, "2.1.346", "claude", pid: 9),

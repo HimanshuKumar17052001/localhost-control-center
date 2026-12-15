@@ -27,10 +27,12 @@ struct AgentsSection: View {
                     ApprovalCard(approval: approval) { agents.decide(approval.id, $0) }
                 }
                 if agents.sessions.isEmpty && agents.approvals.isEmpty {
-                    CompactNote(symbol: "sparkles", text: "No agent sessions",
+                    CompactNote(symbol: "terminal", text: "No agent sessions",
                                 detail: agents.connected.isEmpty ? "Connect your agents in the menu: Connect Agents" : "Sessions show up here when an agent starts")
                 } else {
-                    ForEach(agents.sessions) { session in
+                    // A session whose prompt has a card above is said once, by the card.
+                    let asking = Set(agents.approvals.map(\.sessionKey))
+                    ForEach(agents.sessions.filter { !asking.contains($0.id) }) { session in
                         AgentRow(session: session)
                     }
                 }
@@ -48,65 +50,80 @@ private struct ApprovalCard: View {
     /// Allow and Deny respond after the card has been shown for a moment.
     @State private var armed = false
 
+    /// "Claude Code wants to run a command", the same words as its toast.
     private var title: String {
-        let place = approval.projectName.map { " · \($0)" } ?? ""
-        return "\(approval.agent.displayName) wants to use \(approval.request.toolName)\(place)"
+        "\(approval.agent.displayName) wants to \(FlashAlertFactory.approvalVerb(tool: approval.request.toolName))"
     }
 
+    /// For VoiceOver and the keyboard menu: the title with the project.
+    private var fullTitle: String {
+        [title, approval.projectName.map { "in \($0)" }].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// The panel's one colored card: an amber dot and a faint amber fill, because it
+    /// is the one thing waiting for a decision. Allow is the light button; Deny and
+    /// In Terminal stay quiet.
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(NotchStyle.warning)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                StatusDot(color: NotchStyle.warning)
                 Text(title)
                     .font(PanelFont.titleBold)
                     .foregroundColor(NotchStyle.primaryText)
                     .lineLimit(1)
-                    .truncationMode(.middle)
+                    .truncationMode(.tail)
                 Spacer(minLength: 4)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     let left = max(0, Int(approval.deadline.timeIntervalSince(context.date).rounded()))
-                    Text("terminal in \(left)s")
-                        .font(PanelFont.labelNumber)
-                        .foregroundColor(NotchStyle.secondaryText)
-                        .help("After this the agent asks in its terminal as usual")
+                    HStack(spacing: 4) {
+                        Image(systemName: "timer").font(PanelFont.glyph)
+                        Text("\(left)s").font(PanelFont.labelNumber)
+                    }
+                    .foregroundColor(NotchStyle.secondaryText)
+                    .help("Waits \(left) more seconds for you here; then the agent asks in its terminal")
+                    .accessibilityLabel("\(left) seconds left, then the terminal asks")
                 }
             }
-            Text(approval.request.summary)
+            Text(Redactor.redact(approval.request.summary))
                 .font(PanelFont.detailCode)
                 .foregroundColor(NotchStyle.primaryText)
                 .lineLimit(3)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, 22)
-            HStack(spacing: 6) {
-                Spacer(minLength: 0)
-                Button("Answer in Terminal") { decide(.answerInTerminal) }
+                .padding(.leading, 24)
+            HStack(spacing: 8) {
+                if let project = approval.projectName {
+                    Text(project)
+                        .font(PanelFont.detail)
+                        .foregroundColor(NotchStyle.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.leading, 24)
+                }
+                Spacer(minLength: 4)
+                Button("In Terminal") { decide(.answerInTerminal) }
                     .buttonStyle(QuietButtonStyle())
-                    .help("No answer from here: the agent asks in its terminal now")
+                    .help("Answer in the terminal: the agent asks there now")
                 Group {
-                    RowAction(symbol: "xmark", label: "Deny", tint: NotchStyle.failure,
+                    RowAction(symbol: "xmark", label: "Deny", tint: NotchStyle.secondaryText,
                               help: "Deny this request. The agent is told you denied it.", rowHovered: true) { decide(.deny) }
                     if !approval.request.sessionSuggestions.isEmpty {
-                        RowAction(symbol: "checkmark.circle", label: "Allow for session", tint: NotchStyle.success,
+                        RowAction(symbol: "checkmark.circle", label: "Allow for session", tint: NotchStyle.secondaryText,
                                   help: "Allow, and apply the agent's own suggestion for the rest of this session", rowHovered: true) { decide(.allowForSession) }
                     }
-                    RowAction(symbol: "checkmark", label: "Allow", tint: NotchStyle.success,
-                              help: "Allow this one request", rowHovered: true) { decide(.allowOnce) }
+                    RowAction(symbol: "checkmark", label: "Allow",
+                              help: "Allow this one request", rowHovered: true, prominent: true) { decide(.allowOnce) }
                 }
                 .disabled(!armed)
                 .opacity(armed ? 1 : 0.45)
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(.vertical, 8)
         .background(
             RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous)
-                .fill(NotchStyle.warning.opacity(0.12))
+                .fill(NotchStyle.warning.opacity(0.10))
         )
         .reportsRowFrame()
         .task(id: approval.id) {
@@ -116,9 +133,9 @@ private struct ApprovalCard: View {
         }
         .rowFocus($focus)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(approval.request.summary)
-        .rowCommands(title, commands)
+        .accessibilityLabel(fullTitle)
+        .accessibilityValue(Redactor.redact(approval.request.summary))
+        .rowCommands(fullTitle, commands)
     }
 
     /// Allowing is the risky choice: last, below the divider, never what a stray key picks.
@@ -152,18 +169,17 @@ private struct AgentRow: View {
         }
     }
 
+    /// "Working", "Working · 3 min", "Ended 5 min ago": seconds are noise here.
     private var stateText: String {
-        let age = Formatting.formatAge(Date().timeIntervalSince(session.since))
-        return session.state.isOver ? "\(session.state.label) \(age) ago" : "\(session.state.label) · \(age)"
+        let seconds = Date().timeIntervalSince(session.since)
+        let age = Formatting.formatAge(seconds)
+        if session.state.isOver { return seconds < 60 ? "\(session.state.label) just now" : "\(session.state.label) \(age) ago" }
+        return seconds < 60 ? session.state.label : "\(session.state.label) · \(age)"
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            Circle()
-                .fill(color)
-                .frame(width: 8, height: 8)
-                .frame(width: 16)
-                .accessibilityHidden(true)
+            StatusDot(color: color)
             RowText {
                 Text(session.agent.displayName).font(PanelFont.titleBold).foregroundColor(NotchStyle.primaryText).layoutPriority(1)
                 if let project = session.projectName {

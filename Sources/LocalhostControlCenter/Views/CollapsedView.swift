@@ -78,7 +78,7 @@ struct CollapsedView: View {
                     .font(.system(size: 10.5, weight: .semibold))
                     .foregroundColor(content.containerColor)
                 if let count = content.containerCount {
-                    Text(count).font(PanelFont.number).foregroundColor(content.containerColor)
+                    Text(count).font(PanelFont.notchNumber).foregroundColor(content.containerColor)
                 }
             }
             .lineLimit(1)
@@ -92,7 +92,7 @@ struct CollapsedView: View {
                 Image(systemName: content.rightSymbol)
                     .font(.system(size: 10.5, weight: .semibold))
                 if let text = content.rightText {
-                    Text(text).font(PanelFont.number)
+                    Text(text).font(PanelFont.notchNumber)
                 }
             }
             .foregroundColor(content.rightColor)

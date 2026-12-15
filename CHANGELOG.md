@@ -11,6 +11,17 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ### Changed
 
+- **A calmer, easier-to-read panel**, after a review against [unslop](https://github.com/heydamir/unslop)'s checklist (by Damir Sokolovsky, CC BY 4.0):
+  - **Bigger text:** row titles are 13 pt and details 11 pt (were 12 and 10.5), in rows 36 pt tall. Three sizes and two weights in place of seven sizes and bold numbers.
+  - **Section headers** are quiet gray labels with their count, so the rows stand out.
+  - **Header links** show section names only. A section that needs you shows its count in its status color (*Agents 2* in amber while a prompt waits). Bookmarks now has a link too: its icon when space is short.
+  - **One status dot** everywhere: green done or running, amber waiting, red failed. Commands use it in place of colored check and cross icons, and the row still says *exit 1* in words.
+  - **Buttons** are small rounded rectangles on a neutral fill, with color on the glyph only.
+  - **Approval cards and toasts:** an amber dot in place of the yellow hand; **Allow** is the one light button; **Deny** and **In Terminal** stay quiet. The session's own row is hidden while its card shows, so a prompt is said once. Times show only from one minute up.
+  - **Ports:** every title starts in one column, group rows included. The second line shows what a program was started with, not the path to it (the tooltip keeps the full command line).
+  - **Commands** name the terminal as people know it: *Terminal*, *iTerm*, *VS Code*, not *Apple_Terminal*.
+  - A success at the top of the panel is a quiet line; only problems get a tinted one.
+- **Bookmarks:** no Add buttons. The section header has only **⋯** (New Bookmark…, Import…, Export…); the empty list has a **+**, and a list with bookmarks ends with one.
 - The Homebrew cask updates itself. Every 30 minutes, the tap takes a new release once its download's build attestation and checksum verify, so `brew upgrade` and the app's Update get each release within half an hour. The Release workflow no longer needs a `HOMEBREW_TAP_TOKEN` secret.
 
 ### Fixed
@@ -18,6 +29,8 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 - A prompt no longer stays in the notch after it was answered elsewhere. It leaves the toast and the panel at once when it's answered in the terminal (agents now report each tool that ran, through a `PostToolUse` hook), when Esc stops the turn, when the user sends a new message, when the turn ends, or when the agent's process goes away.
 - With the panel open, an agent's prompt no longer shows twice (an alert line above its card).
 - The app reads its hooks in an agent's config even when the file writes `/` as `\/`.
+- An app whose name has a space is named in full in Ports (*Wispr Flow*, was *Wispr*).
+- Tab onto a row below the visible part of the panel scrolls it into view again.
 
 ## [0.3.0] - 2026-12-15
 

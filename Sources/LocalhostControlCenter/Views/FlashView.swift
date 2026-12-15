@@ -35,8 +35,11 @@ struct ToastView: View {
 
     static let horizontalPadding: CGFloat = 14
     static let verticalPadding: CGFloat = 7
-    /// The button line: a 20pt capsule in a 28pt line, under the text.
-    static let actionLineHeight: CGFloat = 28
+    /// The button line: a 24pt button in a 32pt line, under the text.
+    static let actionLineHeight: CGFloat = 32
+    /// The leading glyph's column; the lines below start after it.
+    static let leadWidth: CGFloat = 16
+    static let leadGap: CGFloat = 8
 
     var body: some View {
         // The result of a button press fades in over the toast's own text, which stays
@@ -111,11 +114,10 @@ private struct ToastContent: View {
     private var buttons: [FlashAction] { [alert.secondaryAction, alert.action].compactMap { $0 } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: 8) {
-                Image(systemName: alert.symbolName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundColor(NotchStyle.color(for: alert.severity))
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: ToastView.leadGap) {
+                lead
+                    .frame(width: ToastView.leadWidth)
                     .accessibilityLabel(AlertCenter.lead(for: alert.severity))
                 Text(text.title)
                     .font(showsCode && alert.kind == .command ? PanelFont.code.weight(.medium) : PanelFont.titleBold)
@@ -138,10 +140,10 @@ private struct ToastContent: View {
                     .foregroundColor(NotchStyle.secondaryText)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .padding(.leading, 20)
+                    .padding(.leading, ToastView.leadWidth + ToastView.leadGap)
             }
             if !buttons.isEmpty {
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     ForEach(buttons, id: \.self) { action in
                         ToastButton(action: action, isWorking: isWorking) { onAction(action) }
                             .disabled(alert.approvalID != nil && !armed)
@@ -156,7 +158,7 @@ private struct ToastContent: View {
                             .truncationMode(.middle)
                     }
                 }
-                .padding(.leading, 20)
+                .padding(.leading, ToastView.leadWidth + ToastView.leadGap)
                 .frame(height: ToastView.actionLineHeight, alignment: .bottom)
             }
         }
@@ -164,6 +166,20 @@ private struct ToastContent: View {
             guard alert.approvalID != nil else { return }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             armed = true
+        }
+    }
+
+    /// An agent's prompt leads with the amber status dot, like its card in the panel:
+    /// it is a question, not a result. Results keep their glyph, whose shape (circle,
+    /// octagon, triangle) tells success from failure without color.
+    @ViewBuilder
+    private var lead: some View {
+        if alert.approvalID != nil {
+            Circle().fill(NotchStyle.warning).frame(width: 8, height: 8)
+        } else {
+            Image(systemName: alert.symbolName)
+                .font(.system(size: 14))
+                .foregroundColor(NotchStyle.color(for: alert.severity))
         }
     }
 
@@ -175,36 +191,39 @@ private struct ToastContent: View {
     }
 }
 
-/// The one button a toast may carry: a capsule with the glyph in the action's color
-/// and a white label, like the panel's row actions. It acts on the first click and
-/// never takes keyboard focus.
+/// A toast's button, the same as the panel's row actions: the glyph in the action's
+/// color on a neutral fill; Allow is the light button. It acts on the first click
+/// and never takes keyboard focus.
 private struct ToastButton: View {
     let action: FlashAction
     let isWorking: Bool
     let perform: () -> Void
     @State private var isHovered = false
 
-    private var tint: Color { action.isStop ? NotchStyle.failure : action.isAllow ? NotchStyle.success : NotchStyle.info }
+    /// An agent's answers stay neutral (Allow is set apart by its fill instead); other
+    /// actions keep their color on the glyph: red to stop, blue for the rest.
+    private var tint: Color {
+        if action.isApprovalAnswer { return NotchStyle.secondaryText }
+        return action.isStop ? NotchStyle.failure : NotchStyle.info
+    }
 
     var body: some View {
         Button(action: perform) {
-            HStack(spacing: 4) {
-                if isWorking {
+            if isWorking {
+                HStack(spacing: 4) {
                     ProgressView().controlSize(.mini).frame(width: 12, height: 12)
-                } else {
-                    Image(systemName: action.symbol)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(tint)
+                    Text(action.isStop && !action.isApprovalAnswer ? "Stopping…" : action.label)
+                        .font(PanelFont.label)
+                        .foregroundColor(NotchStyle.primaryText)
+                        .lineLimit(1)
                 }
-                Text(isWorking && action.isStop && !action.isApprovalAnswer ? "Stopping…" : action.label)
-                    .font(PanelFont.label)
-                    .foregroundColor(NotchStyle.primaryText)
-                    .lineLimit(1)
+                .padding(.horizontal, 8)
+                .frame(height: 24)
+                .background(ControlShape.shape.fill(Color.white.opacity(0.09)))
+            } else {
+                ControlLabel(symbol: action.symbol, label: action.label, tint: tint,
+                             prominent: action.isApprovalAnswer && action.isAllow, isHovered: isHovered)
             }
-            .padding(.horizontal, 8)
-            .frame(height: 20)
-            .background(Capsule().fill(tint.opacity(isHovered && !isWorking ? 0.26 : 0.16)))
-            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .focusable(false)

@@ -45,7 +45,7 @@ struct DiskSection: View {
                     .foregroundColor(NotchStyle.secondaryText)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8)
-                    .frame(height: 22)
+                    .frame(height: 24)
                     .reportsRowFrame()
             }
         }

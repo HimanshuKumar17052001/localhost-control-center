@@ -5,8 +5,8 @@ extension ListeningPort {
     /// ("claude"), falling back to lsof's process name. lsof reports the executable's
     /// file name, which for versioned installs is a version string ("2.1.341").
     public var displayName: String {
-        if let commandLine, let first = commandLine.split(separator: " ", maxSplits: 1).first {
-            let name = (String(first) as NSString).lastPathComponent
+        if let executable = commandParts?.executable {
+            let name = (executable as NSString).lastPathComponent
             if !name.isEmpty { return name }
         }
         return processName
@@ -17,13 +17,35 @@ extension ListeningPort {
         processName == displayName ? nil : processName
     }
 
-    /// Arguments after argv[0], for the row's second line.
-    public var arguments: String? {
-        guard let commandLine else { return nil }
-        let parts = commandLine.split(separator: " ", maxSplits: 1)
-        guard parts.count == 2 else { return nil }
-        let rest = parts[1].trimmingCharacters(in: .whitespaces)
-        return rest.isEmpty ? nil : rest
+    /// Arguments after argv[0].
+    public var arguments: String? { commandParts?.arguments }
+
+    /// The row's second line: the arguments, after the version lsof saw when argv[0]
+    /// is a bare name ("2.1.341 --chrome"). The executable's path is left out: the
+    /// title already names the program ("/Applications/Raycast.app/…/Raycast" says
+    /// nothing "Raycast" does not), and the tooltip has the whole command line.
+    public var rowDetail: String? {
+        guard let parts = commandParts else { return nil }
+        var out: [String] = []
+        if !parts.executable.contains("/"), let version = processNameDetail { out.append(version) }
+        if let arguments = parts.arguments { out.append(arguments) }
+        return out.isEmpty ? nil : out.joined(separator: " ")
+    }
+
+    /// argv[0] and the rest. ps joins argv with spaces, so an app's executable, whose
+    /// path may hold spaces ("/Applications/Wispr Flow.app/Contents/MacOS/Wispr Flow"),
+    /// ends where its options start (the first " -"), not at the first space.
+    var commandParts: (executable: String, arguments: String?)? {
+        guard let line = commandLine?.trimmingCharacters(in: .whitespaces), !line.isEmpty else { return nil }
+        let options = line.range(of: " -")
+        let head = options.map { String(line[..<$0.lowerBound]) } ?? line
+        if line.hasPrefix("/"), head.contains(".app/Contents/") {
+            let rest = options.map { String(line[$0.lowerBound...]).trimmingCharacters(in: .whitespaces) }
+            return (head, rest?.isEmpty == false ? rest : nil)
+        }
+        let parts = line.split(separator: " ", maxSplits: 1)
+        let rest = parts.count == 2 ? parts[1].trimmingCharacters(in: .whitespaces) : ""
+        return (String(parts[0]), rest.isEmpty ? nil : rest)
     }
 
     /// Bound only to 127.0.0.1 / ::1: reachable from this Mac only.

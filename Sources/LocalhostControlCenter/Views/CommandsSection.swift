@@ -103,8 +103,7 @@ private struct CommandRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            RowIcon(symbol: symbolName, color: symbolColor)
-                .accessibilityLabel(statusDescription)
+            StatusDot(color: statusColor)
 
             RowText {
                 Text(FlashAlertFactory.displayCommand(record.display, maxLength: 160))
@@ -124,8 +123,8 @@ private struct CommandRow: View {
                     if let cwd = event.cwd, !cwd.isEmpty {
                         Text(Formatting.shortenPath(cwd)).font(PanelFont.detailCode).truncationMode(.middle)
                     }
-                    if let term = event.termProgram, !term.isEmpty {
-                        Text(term.replacingOccurrences(of: ".app", with: ""))
+                    if let term = event.terminalName {
+                        Text(term)
                     }
                 }
             }
@@ -153,7 +152,7 @@ private struct CommandRow: View {
             // badge stands in for this column, which still gives the time on hover.
             if event.prodContext == nil || revealed {
             VStack(alignment: .trailing, spacing: 0) {
-                // A failure shows its exit code beside the red glyph, so it does not
+                // A failure shows its exit code beside the red dot, so it does not
                 // rely on color alone.
                 Text(failed ? "exit \(String(event.exitCode))" : Formatting.formatDuration(event.durationSeconds))
                     .font(PanelFont.number)
@@ -209,7 +208,7 @@ private struct CommandRow: View {
         if event.wasInterrupted { parts.append("interrupted") }
         if event.stoppedByApp { parts.append("you stopped it") }
         if let cwd = event.cwd, !cwd.isEmpty { parts.append(Formatting.shortenPath(cwd)) }
-        if let term = event.termProgram, !term.isEmpty { parts.append(term.replacingOccurrences(of: ".app", with: "")) }
+        if let term = event.terminalName { parts.append(term) }
         parts.append(failed ? timeLine : "\(Formatting.formatDuration(event.durationSeconds)), \(timeLine)")
         return parts.joined(separator: ", ")
     }
@@ -219,12 +218,9 @@ private struct CommandRow: View {
         return failed ? "\(Formatting.formatDuration(event.durationSeconds)) · \(relative)" : relative
     }
 
-    private var symbolName: String {
-        if event.endedOnPurpose { return "stop.circle.fill" }
-        return event.succeeded ? "checkmark.circle.fill" : "xmark.circle.fill"
-    }
-
-    private var symbolColor: Color {
+    /// Green done, red failed, gray stopped on purpose. The row says it in words too:
+    /// "exit 1", "interrupted", "you stopped it".
+    private var statusColor: Color {
         if event.endedOnPurpose { return NotchStyle.secondaryText }
         return event.succeeded ? NotchStyle.success : NotchStyle.failure
     }
