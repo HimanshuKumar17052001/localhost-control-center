@@ -121,33 +121,6 @@ public enum UpdateCheck {
     }
 }
 
-/// How the app was installed, which decides how it updates.
-public enum InstallChannel: Equatable, Sendable {
-    /// Through the Homebrew cask: Update runs `brew upgrade`, which checks the download
-    /// against the checksum pinned in the tap.
-    case homebrew(brew: String)
-    /// From the DMG or zip, or a build: Update opens the release page.
-    case manual
-
-    public static let caskName = "localhost-control-center"
-
-    public static func detect(fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> InstallChannel {
-        for prefix in ["/opt/homebrew", "/usr/local"] {
-            let brew = "\(prefix)/bin/brew"
-            if fileExists("\(prefix)/Caskroom/\(caskName)"), fileExists(brew) { return .homebrew(brew: brew) }
-        }
-        return .manual
-    }
-
-    /// What Update runs in a new terminal window: refresh Homebrew's taps, upgrade, then
-    /// quit this copy and open the new one. `brew upgrade` alone refreshes the taps only
-    /// once a day, so right after a release it would find nothing to upgrade. macOS asks
-    /// once to open the new version (see the README), since the app is not notarized.
-    public static func upgradeCommand(brew: String) -> String {
-        "\(brew) update --quiet; \(brew) upgrade --cask \(caskName) && pkill -x LocalhostControlCenter; sleep 1; open -a LocalhostControlCenter"
-    }
-}
-
 public extension FlashAlertFactory {
     /// "Localhost Control Center 0.3.1 is available", with Update.
     static func updateAlert(for release: ReleaseInfo) -> FlashAlert {
@@ -160,5 +133,19 @@ public extension FlashAlertFactory {
             action: FlashAction(kind: .installUpdate(version: release.version.description), label: "Update",
                                 symbol: "arrow.down.circle", accessibilityLabel: "Update to version \(release.version)")
         )
+    }
+
+    /// After the restart: which version runs now.
+    static func updatedAlert(to version: String) -> FlashAlert {
+        FlashAlert(kind: .update, severity: .success, title: "Updated to \(version)", subtitle: "Localhost Control Center is up to date.", targetTab: .ports)
+    }
+
+    /// The new version did not start, so the one before it is back.
+    static func updateUndoneAlert(_ version: String, current: String) -> FlashAlert {
+        FlashAlert(kind: .update, severity: .error, title: "Version \(version) did not start", subtitle: "You are back on \(current). Nothing was lost.", targetTab: .ports)
+    }
+
+    static func updateFailedAlert(_ version: String, reason: String) -> FlashAlert {
+        FlashAlert(kind: .update, severity: .error, title: "Could not update to \(version)", subtitle: reason, detail: reason, targetTab: .ports)
     }
 }

@@ -7,6 +7,9 @@ import AppKit
 @MainActor
 final class HoverMonitor {
     static let expandDelay: TimeInterval = 0.15
+    /// At an edge of the screen the pointer passes more often, and the pill needs a moment
+    /// to be grabbed before the panel takes its place.
+    static let edgeExpandDelay: TimeInterval = 0.3
     static let collapseDelay: TimeInterval = 0.4
 
     /// Current hit area in screen coordinates: the visible parts of the
@@ -28,6 +31,16 @@ final class HoverMonitor {
     /// True while the user types in the panel: a pointer that drifts off does not close it
     /// then. A click elsewhere still does.
     var holdsOpen: () -> Bool = { false }
+    var expandDelay = HoverMonitor.expandDelay
+    /// The widget is being moved: the pointer is on it all the time and means nothing.
+    var isSuspended = false {
+        didSet {
+            cancelTimers()
+            // Let go, the pointer is still on it; it opens the panel when it comes back.
+            if !isSuspended { waitsForExit = true }
+        }
+    }
+    private var waitsForExit = false
     /// Our own window: a click in it outside the visible outline (the shadow) closes the panel too.
     weak var window: NSWindow?
 
@@ -124,8 +137,10 @@ final class HoverMonitor {
 
     /// A pointer move (from the event monitors; tests call it directly).
     func mouseMoved() {
+        guard !isSuspended else { return }
         let inside = isInside()
         onPointer(inside)
+        if !inside { waitsForExit = false }
         if isExpanded() {
             expandTask?.cancel()
             expandTask = nil
@@ -148,12 +163,12 @@ final class HoverMonitor {
                 wasInside = inside
                 onInsideChange(inside)
             }
-            if inside && !expandsOnHover() {
+            if inside && (waitsForExit || !expandsOnHover()) {
                 expandTask?.cancel()
                 expandTask = nil
             } else if inside {
                 if expandTask == nil {
-                    expandTask = delayed(HoverMonitor.expandDelay) { [weak self] in
+                    expandTask = delayed(expandDelay) { [weak self] in
                         guard let self else { return }
                         self.expandTask = nil
                         if !self.isExpanded() && self.isInside() { self.onExpand() }
@@ -164,6 +179,13 @@ final class HoverMonitor {
                 expandTask = nil
             }
         }
+    }
+
+    /// Pressed on the resting widget: a click or the start of a move, so the panel does not
+    /// open under it.
+    func pressed() {
+        expandTask?.cancel()
+        expandTask = nil
     }
 
     private func clickedElsewhere() {

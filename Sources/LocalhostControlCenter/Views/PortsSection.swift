@@ -357,6 +357,8 @@ private struct PortRow: View {
     @State private var isEditing = false
     @State private var draft = ""
     @FocusState private var fieldFocused: Bool
+    /// The command that stops another user's process was just copied.
+    @State private var copied = false
 
     /// Hovered, or focused from the keyboard: the row shows its actions.
     private var revealed: Bool { isHovered || keyboard.reveals(focus) }
@@ -402,6 +404,9 @@ private struct PortRow: View {
                 if case .systemService(let label, _) = action, label != "System" {
                     Text(label).layoutPriority(1)
                 }
+                if case .otherUser(let user) = action {
+                    Text("Run by \(user)").foregroundColor(NotchStyle.primaryText).layoutPriority(1)
+                }
                 Text(path)
                     .font(PanelFont.detailCode)
                     .truncationMode(.middle)
@@ -427,6 +432,11 @@ private struct PortRow: View {
         .accessibilityLabel(accessibilityTitle)
         .accessibilityValue(accessibilityDetail)
         .rowCommands(accessibilityTitle, commands)
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            if !Task.isCancelled { copied = false }
+        }
     }
 
     private var commands: [RowCommand] {
@@ -438,6 +448,8 @@ private struct PortRow: View {
                                    : RowCommand(title: "Kill with SIGTERM", risky: true) { onKill(false) })
         case .stopContainer(let id, let name) where !busyContainerIDs.contains(id):
             list.append(RowCommand(title: "Stop container \(name)", risky: true) { onStopContainer(id) })
+        case .otherUser:
+            list.append(RowCommand(title: "Copy \(stopCommand)", action: copyStop))
         default:
             break
         }
@@ -446,6 +458,13 @@ private struct PortRow: View {
             isEditing = true
         })
         return list
+    }
+
+    private var stopCommand: String { "sudo kill \(port.pid)" }
+
+    private func copyStop() {
+        Clipboard.copy(stopCommand)
+        copied = true
     }
 
     private var accessibilityTitle: String {
@@ -474,6 +493,8 @@ private struct PortRow: View {
             parts.append("forwarded by the container runtime")
         case .systemService(let label, let hint):
             parts.append(label == "System" ? hint : "\(label), \(hint)")
+        case .otherUser(let user):
+            parts.append("run by \(user), copy the command that stops it")
         case .protected:
             parts.append("part of macOS or this app")
         }
@@ -517,6 +538,16 @@ private struct PortRow: View {
             RowStatusGlyph(symbol: "lock.fill", help: "Forwarded by the container runtime. Killing it would break every container.")
         case .systemService(_, let hint):
             RowStatusGlyph(symbol: "lock.fill", help: hint)
+        case .otherUser(let user):
+            if copied {
+                Text("Copied").font(PanelFont.label).foregroundColor(NotchStyle.secondaryText)
+            } else if revealed {
+                RowAction(symbol: "doc.on.doc", label: "Copy sudo kill", tint: NotchStyle.info,
+                          help: "\(user) runs it, and this app has no admin rights. Copies “\(stopCommand)” to run in your terminal.", rowHovered: true, action: copyStop)
+                    .focused($focus, equals: .action(1))
+            } else {
+                RowStatusGlyph(symbol: "lock.fill", help: "Run by \(user)")
+            }
         case .protected:
             RowStatusGlyph(symbol: "lock.fill", help: "Part of macOS or this app")
         }

@@ -103,6 +103,12 @@ final class BookmarksStore: ObservableObject {
         draft = Draft(command: event.command, directory: event.cwd, clusterChange: event.clusterChange || event.prodContext != nil)
     }
 
+    /// True when the command is saved for `folder`; a bookmark without a folder runs in
+    /// the home folder.
+    func has(_ command: String, in folder: String) -> Bool {
+        book.bookmark(running: command, in: folder, home: home) != nil || (folder == home && book.bookmark(running: command, in: nil, home: home) != nil)
+    }
+
     // MARK: - Run
 
     func run(_ bookmark: Bookmark) {

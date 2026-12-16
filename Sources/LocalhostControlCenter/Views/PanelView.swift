@@ -24,6 +24,10 @@ struct PanelView: View {
     /// Not observed here: the box redraws itself, so output never redraws the panel.
     let quickRun: QuickRunStore
     @State private var showsRunBox = false
+    /// Away from the notch there is no strip to drag the panel by.
+    @State private var showsGrabber = false
+    /// Commands the run box runs now; they go on while it is closed.
+    @State private var runsCommands = false
     @ObservedObject var updates: UpdatesStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
@@ -83,7 +87,7 @@ struct PanelView: View {
                             RunBox(store: quickRun).id(PanelView.runID)
                         }
                         if let release = updates.available {
-                            UpdateNote(release: release, current: updates.currentText) { _ = updates.install() }
+                            UpdateNote(release: release, updates: updates)
                         }
                         if showsAgents {
                             AgentsSection(agents: agents, state: state).id(PanelTab.agents)
@@ -131,7 +135,9 @@ struct PanelView: View {
                 }
             }
             .padding(.bottom, PanelView.bottomPadding)
+            .onReceive(state.$edge.map { $0 != nil }.removeDuplicates()) { showsGrabber = $0 }
             .onReceive(quickRun.$isOpen.removeDuplicates()) { showsRunBox = $0 }
+            .onReceive(quickRun.$runningCount.map { $0 > 0 }.removeDuplicates()) { runsCommands = $0 }
             // Asked for from a row further down: the box is at the top.
             .onReceive(quickRun.$focusRequest.dropFirst()) { _ in
                 DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.runID, anchor: .top) } }
@@ -151,13 +157,26 @@ struct PanelView: View {
 
     private var header: some View {
         VStack(spacing: 4) {
+            if showsGrabber {
+                Capsule().fill(Color.white.opacity(0.28)).frame(width: 36, height: 4)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 5)
+                    .contentShape(Rectangle())
+                    .help("Drag to move")
+                    .accessibilityHidden(true)
+            }
             PanelLinks(items: tabs.map { PanelLinks.Item(tab: $0, count: count(for: $0), dot: dot(for: $0)) }) { state.jump(to: $0) }
             // Room for the menu button on the right (20pt, 4pt from the edge, 6pt apart from
             // the links), the same on the left so the links stay centered under the notch.
             .padding(.horizontal, onShowMenu == nil ? 0 : 30)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .leading) {
-                IconButton(symbol: "terminal", help: "Run a command", tint: showsRunBox ? NotchStyle.primaryText : NotchStyle.secondaryText) { quickRun.toggle() }
+                IconButton(symbol: "terminal", help: runsCommands ? "Commands are running here" : "Run a command", tint: showsRunBox ? NotchStyle.primaryText : NotchStyle.secondaryText) { quickRun.toggle() }
+                    .overlay(alignment: .topTrailing) {
+                        if runsCommands && !showsRunBox {
+                            Circle().fill(NotchStyle.success).frame(width: 6, height: 6).padding(3).allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
                     .padding(.leading, 4)
             }
             .overlay(alignment: .trailing) {
@@ -168,8 +187,9 @@ struct PanelView: View {
             }
             .frame(height: 24)
 
-            // An agent's prompt has its own card in Agents, with its buttons.
-            if let alert = alerts.current, alert.approvalID == nil {
+            // An agent's prompt has its own card in Agents, with its buttons, and a new
+            // version its own row.
+            if let alert = alerts.current, alert.approvalID == nil, alert.kind != .update || updates.available == nil {
                 Button {
                     state.jump(to: alert.targetTab)
                     alerts.dismissCurrent(acknowledge: true)
@@ -424,22 +444,67 @@ private struct ContentHeightKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
-/// A newer version is out: what it is, and Update.
+/// A newer version is out: what it is, Update, and then how far it is.
 private struct UpdateNote: View {
     let release: ReleaseInfo
-    let current: String
-    let onUpdate: () -> Void
+    @ObservedObject var updates: UpdatesStore
 
     var body: some View {
-        CompactNote(symbol: "arrow.down.circle", text: "Version \(release.version) is available",
-                    detail: release.summary ?? "You have \(current).", tint: NotchStyle.info) {
-            HStack(spacing: 6) {
-                Button("Notes") { NSWorkspace.shared.open(release.pageURL) }
-                    .buttonStyle(QuietButtonStyle())
-                    .help("Open the release page")
-                RowAction(symbol: "arrow.down.circle", label: "Update", tint: NotchStyle.info,
-                          help: "Install version \(release.version)", rowHovered: true, action: onUpdate)
+        CompactNote(symbol: symbol, text: text, detail: detail, tint: tint) {
+            HStack(spacing: 8) {
+                switch updates.phase {
+                case .idle:
+                    Button("Notes") { NSWorkspace.shared.open(release.pageURL) }
+                        .buttonStyle(QuietButtonStyle())
+                        .help("Open the release page")
+                    RowAction(symbol: "arrow.down.circle", label: "Update", tint: NotchStyle.info, help: UpdatesStore.installNote, rowHovered: true) { updates.install() }
+                case .downloading(let share):
+                    ProgressView(value: share).progressViewStyle(.linear).tint(NotchStyle.info).frame(width: 72)
+                        .accessibilityLabel("Download, \(Int(share * 100)) percent")
+                case .checking, .restarting:
+                    ProgressView().controlSize(.small).frame(width: 24)
+                case .ready:
+                    RowAction(symbol: "arrow.clockwise", label: "Restart", tint: NotchStyle.info, help: "Stops what runs here and opens version \(release.version)", rowHovered: true) { updates.install() }
+                case .failed:
+                    Button("Download") { updates.openReleasePage() }
+                        .buttonStyle(QuietButtonStyle())
+                        .help("Open the release page to install it by hand")
+                    RowAction(symbol: "arrow.clockwise", label: "Try Again", tint: NotchStyle.info, help: UpdatesStore.installNote, rowHovered: true) { updates.install() }
+                }
             }
+        }
+        .help(detail)
+    }
+
+    private var symbol: String {
+        if case .failed = updates.phase { return "exclamationmark.triangle" }
+        return "arrow.down.circle"
+    }
+
+    private var tint: Color {
+        if case .failed = updates.phase { return NotchStyle.warning }
+        return NotchStyle.info
+    }
+
+    private var text: String {
+        switch updates.phase {
+        case .idle: return "Version \(release.version) is available"
+        case .downloading: return "Downloading \(release.version)"
+        case .checking: return "Checking \(release.version)"
+        case .ready: return "Version \(release.version) is ready"
+        case .restarting: return "Restarting"
+        case .failed: return "Could not update to \(release.version)"
+        }
+    }
+
+    private var detail: String {
+        switch updates.phase {
+        case .idle: return release.summary ?? "You have \(updates.currentText)."
+        case .downloading: return "From GitHub"
+        case .checking: return "Against its published checksum"
+        case .ready(let busy): return "\(busy). Restarting stops it."
+        case .restarting: return "Opening version \(release.version)"
+        case .failed(let reason): return reason
         }
     }
 }

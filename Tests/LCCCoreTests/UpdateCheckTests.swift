@@ -46,17 +46,6 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertNil(UpdateCheck.testFeed(URL(string: "https://example.com/latest.json")!))
     }
 
-    func testHomebrewInstallsUpgradeThroughBrew() {
-        let brewInstall: Set<String> = ["/opt/homebrew/Caskroom/localhost-control-center", "/opt/homebrew/bin/brew"]
-        XCTAssertEqual(InstallChannel.detect { brewInstall.contains($0) }, .homebrew(brew: "/opt/homebrew/bin/brew"))
-        let intel: Set<String> = ["/usr/local/Caskroom/localhost-control-center", "/usr/local/bin/brew"]
-        XCTAssertEqual(InstallChannel.detect { intel.contains($0) }, .homebrew(brew: "/usr/local/bin/brew"))
-        XCTAssertEqual(InstallChannel.detect { $0 == "/opt/homebrew/bin/brew" }, .manual, "brew alone, the app from the DMG")
-        XCTAssertEqual(InstallChannel.upgradeCommand(brew: "/opt/homebrew/bin/brew"),
-                       "/opt/homebrew/bin/brew update --quiet; /opt/homebrew/bin/brew upgrade --cask localhost-control-center && pkill -x LocalhostControlCenter; sleep 1; open -a LocalhostControlCenter",
-                       "the taps are refreshed first: brew upgrade alone looks only once a day")
-    }
-
     func testTheToastOffersUpdate() {
         let release = ReleaseInfo(version: AppVersion(0, 3, 1), tag: "v0.3.1", pageURL: UpdateCheck.releasesPage, summary: "Fixes.")
         let alert = FlashAlertFactory.updateAlert(for: release)

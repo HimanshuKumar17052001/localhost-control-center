@@ -40,4 +40,22 @@ enum ScreenGeometry {
     static func current() -> NotchGeometry {
         targetScreen().map(geometry(for:)) ?? fallback
     }
+
+    /// Every display, for moving the widget. The notch is where the app puts it by default:
+    /// on the display with a notch, else at the top of the main one.
+    @MainActor
+    static func dockScreens() -> [DockScreen] {
+        let home = targetScreen()
+        return NSScreen.screens.map { screen in
+            let notch = screen == home ? geometry(for: screen).collapsedFrame(sideWidth: NotchLayout.wing) : nil
+            return DockScreen(id: id(of: screen), frame: screen.frame, visible: screen.visibleFrame, notch: notch)
+        }
+    }
+
+    /// The same after a restart and when displays are plugged in again.
+    private static func id(of screen: NSScreen) -> String {
+        let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? 0
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(number)?.takeRetainedValue() else { return "display-\(number)" }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
 }

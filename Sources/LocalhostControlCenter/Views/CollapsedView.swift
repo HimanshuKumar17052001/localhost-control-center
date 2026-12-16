@@ -54,7 +54,7 @@ struct WingContent: Equatable {
     }
 }
 
-/// The resting notch: in the left wing the kubectl dot and the containers
+/// The resting widget, the same counters wherever it is. In the notch: in the left wing the kubectl dot and the containers
 /// ("0/1" running of all), in the right wing the listening ports, or an AWS
 /// countdown when temporary credentials run out within 10 minutes. Each wing is
 /// at most 52pt; names live in the panel.
@@ -68,45 +68,99 @@ struct CollapsedView: View {
 
     var body: some View {
         let content = WingContent(ports: ports, containers: containers, kube: kube, aws: aws, disk: disk)
-        let side = NotchLayout.wing - NotchLayout.flare
-        HStack(spacing: 0) {
-            HStack(spacing: 3) {
-                if let dot = content.kubeDot {
-                    Circle().fill(dot).frame(width: 6, height: 6).padding(.trailing, 1)
-                }
-                Image(systemName: content.containerSymbol)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundColor(content.containerColor)
-                if let count = content.containerCount {
-                    Text(count).font(PanelFont.notchNumber).foregroundColor(content.containerColor)
-                }
+        Group {
+            switch state.edge {
+            case nil: wings(content)
+            case .top, .bottom: flat(content)
+            case .left, .right: upright(content)
             }
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .frame(width: side, alignment: .trailing)
-            .padding(.trailing, 2)
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 3) {
-                Image(systemName: content.rightSymbol)
-                    .font(.system(size: 10.5, weight: .semibold))
-                if let text = content.rightText {
-                    Text(text).font(PanelFont.notchNumber)
-                }
-            }
-            .foregroundColor(content.rightColor)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .frame(width: side, alignment: .leading)
-            .padding(.leading, 2)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(content.rightAccessibility)
         }
-        .padding(.horizontal, NotchLayout.flare)
+        .lineLimit(1)
+        .minimumScaleFactor(0.6)
         .contentShape(Rectangle())
         .onTapGesture { state.toggle() }
         .help(helpText)
+    }
+
+    /// Beside the notch.
+    private func wings(_ content: WingContent) -> some View {
+        let side = NotchLayout.wing - NotchLayout.flare
+        return HStack(spacing: 0) {
+            HStack(spacing: 3) {
+                kubeDot(content).padding(.trailing, 1)
+                containerGlyph(content)
+                containerCount(content)
+            }
+            .frame(width: side, alignment: .trailing)
+            .padding(.trailing, 2)
+            Spacer(minLength: 0)
+            HStack(spacing: 3) {
+                rightGlyph(content)
+                rightText(content)
+            }
+            .frame(width: side, alignment: .leading)
+            .padding(.leading, 2)
+            .modifier(RightCounter(content: content))
+        }
+        .padding(.horizontal, NotchLayout.flare)
+    }
+
+    /// The pill along the top or the bottom of a screen.
+    private func flat(_ content: WingContent) -> some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 4) {
+                kubeDot(content)
+                containerGlyph(content)
+                containerCount(content)
+            }
+            HStack(spacing: 4) {
+                rightGlyph(content)
+                rightText(content)
+            }
+            .modifier(RightCounter(content: content))
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// The pill at a side: each number under its glyph, as wide as the pill allows.
+    private func upright(_ content: WingContent) -> some View {
+        VStack(spacing: 8) {
+            VStack(spacing: 1) {
+                containerGlyph(content).overlay(alignment: .topLeading) { kubeDot(content).offset(x: -8, y: -3) }
+                containerCount(content)
+            }
+            VStack(spacing: 1) {
+                rightGlyph(content)
+                rightText(content)
+            }
+            .modifier(RightCounter(content: content))
+        }
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func kubeDot(_ content: WingContent) -> some View {
+        if let dot = content.kubeDot { Circle().fill(dot).frame(width: 6, height: 6) }
+    }
+
+    private func containerGlyph(_ content: WingContent) -> some View {
+        Image(systemName: content.containerSymbol).font(.system(size: 10.5, weight: .semibold)).foregroundColor(content.containerColor)
+    }
+
+    @ViewBuilder
+    private func containerCount(_ content: WingContent) -> some View {
+        if let count = content.containerCount { Text(count).font(PanelFont.notchNumber).foregroundColor(content.containerColor) }
+    }
+
+    private func rightGlyph(_ content: WingContent) -> some View {
+        Image(systemName: content.rightSymbol).font(.system(size: 10.5, weight: .semibold))
+    }
+
+    @ViewBuilder
+    private func rightText(_ content: WingContent) -> some View {
+        if let text = content.rightText { Text(text).font(PanelFont.notchNumber) }
     }
 
     private var helpText: String {
@@ -124,6 +178,19 @@ struct CollapsedView: View {
         if disk.showsLow, let space = disk.space {
             parts.append("Disk: \(space.percentLabel) free (\(space.availableLabel))")
         }
+        parts.append("Drag it to any edge of the screen")
         return parts.joined(separator: "\n")
+    }
+}
+
+/// The ports, the credentials' time or the disk: one element with one name.
+private struct RightCounter: ViewModifier {
+    let content: WingContent
+
+    func body(content view: Content) -> some View {
+        view
+            .foregroundColor(content.rightColor)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(content.rightAccessibility)
     }
 }

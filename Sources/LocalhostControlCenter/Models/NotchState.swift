@@ -45,6 +45,11 @@ final class NotchState: ObservableObject {
         menuBarHeight: 24, wing: NotchLayout.wing, flare: NotchLayout.flare
     )
 
+    /// The edge the widget is at; nil in the notch.
+    @Published var edge: WidgetPlace.Edge?
+    /// The panel stands on the pill there and grows up.
+    @Published var growsUp = false
+
     var notchHeight: CGFloat { geometry.notchHeight }
     var menuBarHeight: CGFloat { geometry.menuBarHeight }
     var stripWidth: CGFloat { geometry.notchWidth + 2 * geometry.wing }

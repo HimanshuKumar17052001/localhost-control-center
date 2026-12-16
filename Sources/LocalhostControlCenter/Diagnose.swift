@@ -93,6 +93,7 @@ enum Diagnose {
                 case .stopContainer(_, let name): action = "container \(name)"
                 case .managedByContainerRuntime: action = "managed by container runtime"
                 case .systemService(let label, _): action = "macOS system service: \(label)"
+                case .otherUser(let user): action = "run by \(user), not stoppable here"
                 case .protected: action = "protected"
                 }
                 print("  :\(port.port)  pid \(port.pid)  \(port.processName)  [\(port.addresses.joined(separator: ", "))]\(lan)  (\(action))")
