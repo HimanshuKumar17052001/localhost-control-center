@@ -80,7 +80,9 @@ function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
 function Uninvited {
   Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | ForEach-Object {
     $up = $_; $line = @(); while ($up -and $line.Count -lt 8) { $line += "$($up.Name) [$($up.ProcessId) $($up.CreationDate.ToString('HH:mm:ss'))] $($up.CommandLine)"; $last = $up.ParentProcessId; $up = Get-CimInstance Win32_Process -Filter "ProcessId=$last" }
-    Write-Host "wsl.exe: $($line -join '  <-  ')  <-  $last"; Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore
+    Write-Host "wsl.exe: $($line -join '  <-  ')  <-  $last"
+    Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction Ignore | Sort-Object TimeCreated | ForEach-Object { $x = ([xml]$_.ToXml()).Event.EventData.Data; $g = { param($n) ($x | Where-Object Name -eq $n).'#text' }; Write-Host "PROBE $($_.TimeCreated.ToString('HH:mm:ss.fff')) $([int](& $g 'NewProcessId')) $(& $g 'NewProcessName')  <-  $([int](& $g 'ProcessId')) $(& $g 'ParentProcessName')" } # PROBE
+    Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore
   }
 }
 function Close_ { Away; Until 3 { Small } | Out-Null }
@@ -96,6 +98,7 @@ for ($i = 0; $i -lt 5 -and (Front) -in 'Search', 'Start'; $i++) { Key 27; Start-
 # A plain background: the widget is found by its color, which a picture may hold as well.
 [void][U]::SystemParametersInfo(20, 0, '', 0); [void][U]::SetSysColors(1, @(1), @(0x806040))
 $data = Join-Path $Out 'data'
+auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null # PROBE
 trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Content "$data\errors.txt" | Select-Object -First 25 | Write-Host }; Write-Host "app running: $(-not $app.HasExited)"; break }
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
 $server = Start-Process python -ArgumentList '-m', 'http.server', 3000, '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
@@ -143,6 +146,10 @@ Click_ '^Run a command$'; Away; Check 'it waits while there are words in the fie
 Button $true; Button $false; Check 'a click elsewhere closes it' (Until 3 { Small }); Start-Sleep 1; $s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500
 Check 'pointing at it leaves the keyboard alone' ((Value '^Command$') -eq 'left here' -and (Front) -eq $typing) (Front)
 Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center'); Type_ 'Command' ''; Press '^Close the run box$'
+
+$other = Start-Process notepad -PassThru; Until 15 { $script:w = Get-Process -Id $other.Id -ErrorAction Ignore; $w.MainWindowHandle -ne 0 } | Out-Null; Start-Sleep 1
+$s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }; Click_ '^Run a command$'; Stop-Process -Id $other.Id; Start-Sleep 1; Press '^Close the run box$'
+Check 'closed meanwhile, the next program gets the keyboard' (Until 3 { (Front) -eq $typing }) (Front)
 
 # Ports and containers
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'

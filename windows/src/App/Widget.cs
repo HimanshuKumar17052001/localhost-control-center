@@ -225,7 +225,7 @@ sealed class Widget : Window
         Native.SetActivatable(handle, false);
         System.Windows.Input.Keyboard.ClearFocus();
         // Once WPF is done moving its own focus, which would bring this window forward again.
-        if (had && back != 0) Dispatcher.BeginInvoke(() => Native.SetForegroundWindow(back), DispatcherPriority.ContextIdle);
+        if (had) Dispatcher.BeginInvoke(() => Native.GiveKeyboard(back), DispatcherPriority.ContextIdle);
     }
 
     bool IsUnderPointer()

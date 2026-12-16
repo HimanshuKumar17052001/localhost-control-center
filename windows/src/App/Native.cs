@@ -47,6 +47,20 @@ static partial class Native
             or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "Xaml_WindowedPopupClass" or "");
     }
 
+    /// There to be seen. Apps that are suspended and windows on other desktops are cloaked.
+    static bool IsShown(nint window) => IsWindowVisible(window) && !IsIconic(window) && !(DwmGetWindowAttribute(window, 14, out int cloaked, 4) == 0 && cloaked != 0);
+
+    /// Who gets the keyboard back: the program that had it, or the next one below when that
+    /// one was closed or minimized meanwhile, or the desktop.
+    public static void GiveKeyboard(nint before)
+    {
+        if (before != 0 && IsShown(before) && SetForegroundWindow(before)) return;
+        for (nint window = GetWindow(GetForegroundWindow(), 0); window != 0; window = GetWindow(window, 2))
+            // Not tool windows and ones that never take the keyboard.
+            if (IsShown(window) && IsProgram(window) && (GetWindowLongPtrW(window, ExtendedStyle) & 0x08000080) == 0 && SetForegroundWindow(window)) return;
+        SetForegroundWindow(GetShellWindow());
+    }
+
     /// How much of its display the topmost program at a point takes: all of it (a film, a
     /// game), or all but the taskbar, with its title bar or its tabs at the top.
     public static (bool FullScreen, bool Maximized) Below(nint widget, Point at, System.Drawing.Rectangle display)
@@ -54,11 +68,10 @@ static partial class Native
         // From the top down, window by window.
         for (nint window = GetWindow(widget, 0); window != 0; window = GetWindow(window, 2))
         {
-            if (window == widget || !IsWindowVisible(window) || IsIconic(window) || !GetWindowRect(window, out var rect)) continue;
+            if (window == widget || !IsShown(window) || !GetWindowRect(window, out var rect)) continue;
             if (at.X < rect.Left || at.X >= rect.Right || at.Y < rect.Top || at.Y >= rect.Bottom) continue;
-            // Windows that take no clicks, and ones that are there but not shown (apps that
-            // are suspended, other desktops).
-            if ((GetWindowLongPtrW(window, ExtendedStyle) & 0x20) != 0 || (DwmGetWindowAttribute(window, 14, out int cloaked, 4) == 0 && cloaked != 0)) continue;
+            // Windows that take no clicks.
+            if ((GetWindowLongPtrW(window, ExtendedStyle) & 0x20) != 0) continue;
             if (Kind(window) is "WorkerW" or "Progman") return default;
             if (!IsProgram(window)) continue;
             bool covers = rect.Left <= display.Left && rect.Top <= display.Top && rect.Right >= display.Right && rect.Bottom >= display.Bottom;
