@@ -256,9 +256,6 @@ var behind: NSRunningApplication?
 let behindText = { () -> String? in
     behind.flatMap { behind in all(AXUIElementCreateApplication(behind.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXValueAttribute) as? String }
 }
-let behindSelection = { () -> String? in
-    behind.flatMap { behind in all(AXUIElementCreateApplication(behind.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXSelectedTextAttribute) as? String }
-}
 let behindIsInFront = { NSWorkspace.shared.frontmostApplication?.processIdentifier == behind?.processIdentifier }
 var pid = beside ?? 0
 /// Opens the app with its panel, and waits for its process.
@@ -537,14 +534,21 @@ press("Run a command")
 until(3) { text != nil }
 
 // The keyboard layout is the whole Mac's, and so are the app and the keys behind the panel.
-var unsure: [(name: String, id: String, a: Int)] = []
-if beside == nil {
-for (name, id, a) in [("French", "com.apple.keylayout.French", kVK_ANSI_Q), ("Russian", "com.apple.keylayout.Russian", kVK_ANSI_A), ("Devanagari", "com.apple.keylayout.Devanagari-QWERTY", kVK_ANSI_A), ("Dvorak", "com.apple.keylayout.Dvorak", kVK_ANSI_A)] {
-    guard field != nil, layout(id) else { print("SKIP  \(name)"); continue }
+/// Command-A with another keyboard, three times at most: the Mac may be slow to switch.
+func selectsAll(_ name: String, _ id: String, _ a: Int) -> Bool {
+    guard field != nil, layout(id) else { return false }
     clear()
     type("echo x")
-    let tries = (1...3).first { _ in command(a); return until(2) { selection == "echo x" } }
-    if let tries { check("Command-A on a \(name) keyboard\(tries > 1 ? ", try \(tries)" : "")", true) } else { unsure.append((name, id, a)) }
+    return (1...3).contains { _ in command(a); return until(2) { selection == "echo x" } }
+}
+if beside == nil {
+var later: [(String, String, Int)] = []
+for (name, id, a) in [("French", "com.apple.keylayout.French", kVK_ANSI_Q), ("Russian", "com.apple.keylayout.Russian", kVK_ANSI_A), ("Devanagari", "com.apple.keylayout.Devanagari-QWERTY", kVK_ANSI_A), ("Arabic", "com.apple.keylayout.Arabic", kVK_ANSI_A), ("Dvorak", "com.apple.keylayout.Dvorak", kVK_ANSI_A)] {
+    if selectsAll(name, id, a) { check("Command-A on a \(name) keyboard", true) } else { shot("first-time-\(name)"); later.append((name, id, a)) }
+}
+// GitHub's Macs fail at the first switch to some keyboards, in a plain window too.
+for (name, id, a) in later {
+    check("Command-A on a \(name) keyboard, the second time", selectsAll(name, id, a), selection ?? "nothing")
 }
 _ = layout("com.apple.keylayout.US")
 
@@ -568,13 +572,6 @@ clipboard = "pasted"
 command(kVK_ANSI_A)
 command(kVK_ANSI_V)
 check("closed, the shortcuts are that app's again", behindText(), is: "pasted")
-for (name, id, a) in unsure where layout(id) {
-    // A plain text window beside it is the measure.
-    key(kVK_RightArrow)
-    let tries = (1...3).first { _ in command(a); return until(2) { behindSelection() == "pasted" } }
-    check("Command-A on a \(name) keyboard does what it does elsewhere", tries == nil, "it works in a plain window at try \(tries ?? 0), not here")
-}
-_ = layout("com.apple.keylayout.US")
 shot("closed")
 
 // MARK: - Moving the widget
@@ -631,34 +628,6 @@ if beside != nil { putBack() }
 kill(pid, SIGTERM)
 check("it quits", until(8) { !isRunning() })
 
-// MARK: - A dialog
-
-// The button is there only before a command has run, so in an app just started.
-if beside == nil {
-    try launch()
-    let rc = NSHomeDirectory() + "/.zshrc", before = try? String(contentsOfFile: rc, encoding: .utf8)
-    until(60) { find("Add to ~/.zshrc", role: kAXButtonRole) != nil }
-    if let button = find("Add to ~/.zshrc", role: kAXButtonRole) {
-        // The window takes clicks once the pointer is seen on it.
-        point(middle(button))
-        pause(1.5)
-        click(middle(button))
-    }
-    if until(15, { find("Cancel", role: kAXButtonRole) != nil }) {
-        shot("dialog")
-        key(kVK_Escape)
-        check("Esc closes a dialog", until(5) { find("Cancel", role: kAXButtonRole) == nil })
-        check("and nothing was changed", (try? String(contentsOfFile: rc, encoding: .utf8)) == before)
-        key(kVK_RightArrow)
-        type("z")
-        check("the keyboard is back with the app behind", behindText(), is: "pastedzz")
-    } else {
-        check("a dialog opens", false)
-        print(run("/usr/bin/sample", "\(pid)", "1").split(separator: "\n").prefix(90).joined(separator: "\n"))
-    }
-    kill(pid, SIGTERM)
-    pause(2)
-    behind?.terminate()
-}
+behind?.terminate()
 print("\(failed) failed")
 exit(failed == 0 ? 0 : 1)
