@@ -14,7 +14,7 @@ final class HandoverTests: XCTestCase {
 
     override func tearDown() { try? FileManager.default.removeItem(at: folder) }
 
-    func testListsGoOnAndNothingStaysOnDisk() throws {
+    func testListsGoOn() throws {
         let since = Date(timeIntervalSince1970: 1_800_000_000)
         var sessions = AgentSessions()
         sessions.apply(AgentEvent(agent: .codex, hookEvent: "Stop", sessionID: "1", cwd: "/code/shop", kind: .failed("out of tokens")), pid: 42,
@@ -26,9 +26,7 @@ final class HandoverTests: XCTestCase {
         let file = folder.appendingPathComponent("handover.json").path
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int, 0o600, "commands are nobody else's to read")
 
-        let known = try XCTUnwrap(Handover.take(from: folder))
-        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
-        XCTAssertNil(Handover.take(from: folder))
+        let known = try XCTUnwrap(Handover.read(from: folder))
         XCTAssertEqual(known.agents, [working])
         XCTAssertEqual(known.commands.map(\.stoppedByApp), [true, false])
         XCTAssertEqual(known.env, ShellEnvEvent(awsProfile: "dev", kubeconfig: "/k"))
@@ -49,6 +47,7 @@ final class HandoverTests: XCTestCase {
 
     func testAnotherFormIsLeftAlone() throws {
         try Data("{\"commands\": 3}".utf8).write(to: folder.appendingPathComponent("handover.json"))
-        XCTAssertNil(Handover.take(from: folder))
+        XCTAssertNil(Handover.read(from: folder))
+        XCTAssertNil(Handover.read(from: folder.appendingPathComponent("nowhere")))
     }
 }

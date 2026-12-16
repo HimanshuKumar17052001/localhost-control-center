@@ -46,8 +46,12 @@ enum UpdateRelaunch {
             return
         }
         do { try AppUpdater.swap(previous, app) } catch { return }
-        // It never quit: it goes on running, from its own place again.
-        if quit { _ = open(app, [undoneFlag, version] + rest) }
+        // It has not quit yet: it goes on, from its own place again. Should it end after all
+        // (the Mac slept meanwhile), it is opened again.
+        guard quit || wait(10 * 60, until: { !ProcessControl.isAlive(pid: pid) }) else { return discard(previous) }
+        _ = open(app, [undoneFlag, version, markerFlag, started.path] + rest)
+        // It reads what was handed over in its first moments.
+        sleep(15)
         discard(previous)
     }
 
@@ -94,7 +98,7 @@ enum UpdateRelaunch {
     static var handover: Handover? {
         let arguments = CommandLine.arguments
         guard let flag = arguments.firstIndex(of: markerFlag), arguments.indices.contains(flag + 1) else { return nil }
-        return Handover.take(from: URL(fileURLWithPath: arguments[flag + 1]).deletingLastPathComponent())
+        return Handover.read(from: URL(fileURLWithPath: arguments[flag + 1]).deletingLastPathComponent())
     }
 
     /// Says that it works, after a few seconds of doing so.
@@ -117,9 +121,10 @@ enum UpdateRelaunch {
         try? FileManager.default.removeItem(at: previous.deletingLastPathComponent())
     }
 
+    /// By a clock that stands still while the Mac sleeps.
     private static func wait(_ limit: TimeInterval, until done: () -> Bool) -> Bool {
-        let deadline = Date().addingTimeInterval(limit)
-        while Date() < deadline {
+        let deadline = ProcessInfo.processInfo.systemUptime + limit
+        while ProcessInfo.processInfo.systemUptime < deadline {
             if done() { return true }
             usleep(100_000)
         }

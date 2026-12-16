@@ -220,15 +220,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Updates
 
-    /// When the panel was last opened or closed.
+    /// When the panel was last opened or closed, or a command in the run box ended.
     private var lastUse = Date()
 
     /// Nobody would notice a restart, and nothing would be lost by it: the panel has been
     /// closed for a minute, nothing runs, is typed or waits for an answer, and output in the
-    /// run box has been there for half an hour.
+    /// run box has been there for half an hour. What is new in the app and can be
+    /// interrupted belongs here.
     private var isQuiet: Bool {
-        guard !state.isExpanded, alertCenter.current == nil, notchController?.isMoving == false, NSApp.modalWindow == nil,
-              quickRun.runningCount == 0, quickRun.command.isEmpty, agents.approvals.isEmpty else { return false }
+        guard !state.isExpanded, alertCenter.isIdle, notchController?.isMoving == false, NSApp.modalWindow == nil,
+              quickRun.runningCount == 0, quickRun.command.isEmpty, agents.approvals.isEmpty,
+              worktrees.busy == nil, worktrees.draft == nil, bookmarks.draft == nil else { return false }
         var delay: TimeInterval = quickRun.runs.isEmpty ? 60 : 30 * 60
         #if DEBUG
         if let test = UserDefaults.standard.string(forKey: "updateQuietDelay").flatMap(Double.init) { delay = test }
@@ -284,6 +286,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         quickRun.onFinished = { [weak self] event in
             guard let self else { return }
             self.commands.record(event)
+            self.lastUse = Date()
             if !self.state.isExpanded { self.commandFinished(event) }
         }
         quickRun.prepare = { HookInstaller.installGuard() }

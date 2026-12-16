@@ -509,7 +509,7 @@ private struct UpdateNote: View {
         case .idle: return release.summary ?? "You have \(updates.currentText)."
         case .downloading: return "From GitHub"
         case .checking: return "Against its published checksum"
-        case .ready: return updates.whatWouldStop().map { "Restarting now stops \($0)" } ?? "Installs when you're not using it"
+        case .ready: return updates.whatWouldStop().map { "Restarting now stops \($0)" } ?? (updates.installsSoon ? "Installs when you're not using it" : "Restart installs it")
         case .restarting: return "Opening version \(release.version)"
         case .failed(let reason): return reason
         }

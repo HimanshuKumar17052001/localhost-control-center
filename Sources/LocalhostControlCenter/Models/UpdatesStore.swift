@@ -45,8 +45,6 @@ final class UpdatesStore: ObservableObject {
     @Published var installsItself: Bool {
         didSet {
             defaults.set(installsItself, forKey: UpdatesStore.installsKey)
-            quietTimer?.invalidate()
-            if installsItself, phase == .ready { waitForQuiet() }
             if automatic { schedule() }
         }
     }
@@ -159,7 +157,8 @@ final class UpdatesStore: ObservableObject {
     @discardableResult
     func check(announce: Bool) async -> ReleaseInfo? {
         // An update under way keeps what it was started for.
-        guard let current, !checking, !phase.isWorking, staged == nil else { return available }
+        // One that waits by itself may have been withdrawn or followed by a newer one.
+        guard let current, !checking, !phase.isWorking, staged == nil || isUnasked else { return available }
         checking = true
         defer { checking = false }
         do {
@@ -168,7 +167,9 @@ final class UpdatesStore: ObservableObject {
             let found = latest.version > current ? try await AppUpdater.fetchPackage(testFolder: testFolder) : nil
             lastChecked = Date()
             lastError = nil
+            let before = package
             package = found?.version == latest.version ? found : nil
+            if staged != nil, package != before { dropStaged() }
             available = package == nil ? nil : latest
             upcoming = latest.version > current && package == nil ? latest : nil
             if let found = available, announce { self.announce(found) }
@@ -253,13 +254,22 @@ final class UpdatesStore: ObservableObject {
         return nil
     }
 
+    /// The version that waits goes in by itself; otherwise it waits for a click on Restart.
+    var installsSoon: Bool { !isUnasked || (installsItself && automatic) }
+
+    private func dropStaged() {
+        quietTimer?.invalidate()
+        if let workFolder { AppUpdater.discard(workFolder) }
+        (staged, workFolder, phase) = (nil, nil, .idle)
+    }
+
     private func waitForQuiet() {
         phase = .ready
         quietTimer?.invalidate()
         // In the default mode only: never while a menu or a dialog is open.
         let timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, self.phase == .ready, self.isQuiet() else { return }
+                guard let self, self.phase == .ready, self.installsSoon, self.isQuiet() else { return }
                 self.restart()
             }
         }
@@ -279,8 +289,14 @@ final class UpdatesStore: ObservableObject {
         phase = .restarting
         quietTimer?.invalidate()
         do {
-            handover().write(beside: new)
             try AppUpdater.checkAgain(new, version: package.version, target: target, current: currentText)
+        } catch {
+            // After days of waiting macOS may have cleaned it away: the next check gets it again.
+            if isUnasked { dropStaged() } else { giveUp(new, error) }
+            return
+        }
+        do {
+            handover().write(beside: new)
             try AppUpdater.swap(new, target)
             do {
                 try UpdateRelaunch.start(app: target, previous: new, from: currentText, to: package.version.description)
@@ -293,9 +309,13 @@ final class UpdatesStore: ObservableObject {
             workFolder = nil
             quit()
         } catch {
-            AppUpdater.discard(new.deletingLastPathComponent())
-            fail(error)
+            giveUp(new, error)
         }
+    }
+
+    private func giveUp(_ new: URL, _ error: Error) {
+        AppUpdater.discard(new.deletingLastPathComponent())
+        fail(error)
     }
 
     private func fail(_ error: Error) {

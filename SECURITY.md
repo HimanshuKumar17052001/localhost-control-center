@@ -28,7 +28,7 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - run the commands you typed, pasted or picked in the run box, in zsh, and show their output, which is kept in memory only. List the folders inside a folder while you choose where to run them;
 - add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600);
 - ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When there is a newer one, it also reads the Homebrew tap's cask from `raw.githubusercontent.com` for the version and checksum listed there;
-- download a newer version and replace itself with it, unless Install Updates Automatically is off; then only when you click Update (see below). Across that restart, the command list, the agent sessions and the run box's folder go through a file that only you can read and that is deleted when the new version has read it.
+- download a newer version and replace itself with it, unless Install Updates Automatically is off; then only when you click Update (see below). Across that restart, the command list, the agent sessions and the run box's folder go through a file that only you can read and that is deleted seconds later.
 
 ### How an update is checked
 

@@ -3,7 +3,7 @@ import LCCCore
 
 /// What an update takes along, so the new version goes on where the old one stopped. These
 /// lists are otherwise only kept in memory: the file lies in the update's own folder, is
-/// readable by the user only, and is deleted as soon as it is read.
+/// readable by the user only, and goes with that folder seconds later.
 struct Handover: Codable {
     var commands: [Command] = []
     /// The newest shell's AWS_PROFILE and KUBECONFIG.
@@ -28,9 +28,8 @@ struct Handover: Codable {
     }
 
     /// Nil also when another version wrote it in another form: then the lists start empty.
-    static func take(from folder: URL) -> Handover? {
-        let file = folder.appendingPathComponent(name)
-        defer { try? FileManager.default.removeItem(at: file) }
-        return (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(Handover.self, from: $0) }
+    /// The helper deletes the folder, once it is clear which version stays.
+    static func read(from folder: URL) -> Handover? {
+        (try? Data(contentsOf: folder.appendingPathComponent(name))).flatMap { try? JSONDecoder().decode(Handover.self, from: $0) }
     }
 }

@@ -130,6 +130,12 @@ final class AgentsStore: ObservableObject {
     /// Goes on with what the version before an update knew. Processes that ended meanwhile
     /// are noticed as ever.
     func restore(_ known: [AgentSession]) {
+        // The agents whose prompts waited here ask in their terminals now.
+        let known = known.map { session in
+            var session = session
+            session.pendingApprovals = []
+            return session
+        }
         state = AgentSessions(known)
         for session in known {
             hostLookedUp[session.id] = session.pid ?? 0
