@@ -12,6 +12,7 @@ The usual text shortcuts work in the run box and every other text field.
 
 - **Command-A, C, V, X and Z** now work in the run box, the folder search, and the fields for bookmarks, worktrees and port names. So do Shift-Command-Z, and Option-Shift-Command-V to paste without formatting.
 - **Arrow keys with Shift, Option or Command** move and select in the text, also while suggestions are listed.
+- **After a dialog closes**, the keyboard goes back to the app you were using. Before, typing went nowhere until you clicked.
 - **A huge paste can't freeze the panel.** The run box takes up to 200 lines; with more on the clipboard, such as a whole log, it says so and keeps what you had typed.
 
 ## [0.6.0] - 2026-12-16

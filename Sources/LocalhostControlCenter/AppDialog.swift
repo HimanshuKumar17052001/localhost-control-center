@@ -19,12 +19,14 @@ enum AppDialog {
     @discardableResult
     static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
         prepare(alert.window)
+        defer { giveBack() }
         return alert.runModal()
     }
 
     /// An open or save panel.
     static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
         prepare(panel)
+        defer { giveBack() }
         return panel.runModal()
     }
 
@@ -36,7 +38,23 @@ enum AppDialog {
         run(alert)
     }
 
+    /// The app that was in front, kept through one dialog after another.
+    private static var before: NSRunningApplication?
+
+    /// This app has no window to stay in front for: without this, what is typed next goes
+    /// nowhere until a click.
+    private static func giveBack() {
+        guard let before, NSApp.isActive else { return }
+        if #available(macOS 14, *) {
+            NSApp.yieldActivation(to: before)
+            before.activate()
+        } else {
+            before.activate(options: .activateIgnoringOtherApps)
+        }
+    }
+
     private static func prepare(_ window: NSWindow) {
+        if let front = NSWorkspace.shared.frontmostApplication, front != .current { before = front }
         closePanel()
         NSApp.activate(ignoringOtherApps: true)
         // Timers wake the run loop (a queued block alone may wait for the next event),
