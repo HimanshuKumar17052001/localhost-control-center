@@ -1,5 +1,6 @@
 // Presses real keys in the real app and checks what they do: shortcuts in the text fields,
-// what is pasted, and that no key ever lands in the app behind it, here TextEdit.
+// what is pasted, and that no key ever lands in the app behind it, here a small text window
+// of its own (`keys --behind`): TextEdit often opens no document on GitHub's Macs.
 //
 //   swiftc Tests/keys/main.swift -o keys && ./keys build/LocalhostControlCenter.app shots
 //
@@ -12,6 +13,29 @@ import ApplicationServices
 import Carbon.HIToolbox
 
 setvbuf(stdout, nil, _IOLBF, 0)
+let mine = "mine, not to be touched"
+if CommandLine.arguments[1] == "--behind" {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.regular)
+    let window = NSWindow(contentRect: NSRect(x: 150, y: 150, width: 400, height: 250), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+    let text = NSTextView(frame: window.contentLayoutRect)
+    text.allowsUndo = true
+    text.string = mine
+    window.title = "Behind"
+    window.contentView = text
+    // What a key meant for the panel would do here, should it arrive.
+    let menu = NSMenu()
+    for (title, action, key) in [("Quit", #selector(NSApplication.terminate(_:)), "q"), ("Hide", #selector(NSApplication.hide(_:)), "h"), ("Close", #selector(NSWindow.performClose(_:)), "w"), ("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"), ("Undo", Selector(("undo:")), "z"), ("Paste", #selector(NSText.paste(_:)), "v"), ("Select All", #selector(NSText.selectAll(_:)), "a")] {
+        menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+    }
+    app.mainMenu = NSMenu()
+    app.mainMenu!.addItem(NSMenuItem())
+    app.mainMenu!.items[0].submenu = menu
+    window.makeKeyAndOrderFront(nil)
+    window.makeFirstResponder(text)
+    app.activate(ignoringOtherApps: true)
+    app.run()
+}
 let beside = CommandLine.arguments[1] == "--beside" ? pid_t(CommandLine.arguments[2]) : nil
 guard beside != nil || ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
     print("This types on the Mac it runs on, so it only runs on a test machine.")
@@ -216,20 +240,21 @@ func clear() {
 // MARK: - The machine
 
 print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), may read the screen: \(AXIsProcessTrusted()), may post keys: \(CGPreflightPostEventAccess())")
-let mine = "mine, not to be touched\n"
-var editor: NSRunningApplication?
-let editorText = { () -> String? in
-    editor.flatMap { editor in all(AXUIElementCreateApplication(editor.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXValueAttribute) as? String }
+var behind: NSRunningApplication?
+let behindText = { () -> String? in
+    behind.flatMap { behind in all(AXUIElementCreateApplication(behind.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXValueAttribute) as? String }
 }
+let behindIsInFront = { NSWorkspace.shared.frontmostApplication?.processIdentifier == behind?.processIdentifier }
 var pid = beside ?? 0
 if beside == nil {
-    let note = "\(NSTemporaryDirectory())behind.txt"
-    try mine.write(toFile: note, atomically: true, encoding: .utf8)
-    run("/usr/bin/open", "-a", "TextEdit", note)
+    let other = Process()
+    other.executableURL = Bundle.main.executableURL
+    other.arguments = ["--behind"]
+    try other.run()
     // A machine that was just started can take minutes for this.
-    until(240) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
-    editor = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" }
-    check("TextEdit is behind it", until(240) { editorText() == mine }, editorText() ?? "nothing")
+    until(120) { behind = NSRunningApplication(processIdentifier: other.processIdentifier); return behindText() == mine }
+    if !until(5, behindIsInFront) { click(CGPoint(x: 350, y: CGDisplayBounds(CGMainDisplayID()).maxY - 250)) }
+    check("another app is behind it", until(10) { behindIsInFront() && behindText() == mine }, behindText() ?? "nothing")
     // What a Mac may do to typed text: none of it belongs in a command.
     let corrections = ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled"]
     let process = Process()
@@ -345,11 +370,12 @@ if beside == nil, let field {
         CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: place, mouseButton: .right)!.post(tap: .cghidEventTap)
         pause(0.1)
     }
-    var paste: AXUIElement?
-    until(8) { paste = all(app).first { value($0, kAXRoleAttribute) as? String == kAXMenuItemRole && value($0, kAXTitleAttribute) as? String == "Paste" }; return paste != nil }
+    pause(1)
     shot("field-menu")
-    if let paste { AXUIElementPerformAction(paste, kAXPressAction as CFString) }
-    check("and from the field's menu", paste != nil && until(10) { find("lines, and this box takes up to 200") != nil }, paste == nil ? "no menu" : text ?? "nothing")
+    // Cut and Copy are off without a selection: the first one the arrow reaches is Paste.
+    key(kVK_DownArrow)
+    key(kVK_Return)
+    check("and from the field's menu", until(10) { find("lines, and this box takes up to 200") != nil }, text ?? "nothing")
     press("Dismiss")
 }
 key(kVK_RightArrow, .maskCommand)
@@ -358,7 +384,7 @@ check("and goes on", text, is: "ls -a")
 clear()
 
 NSPasteboard.general.clearContents()
-NSPasteboard.general.setData(NSImage(named: NSImage.folderName)!.tiffRepresentation!, forType: .tiff)
+NSPasteboard.general.setData(NSImage(size: NSSize(width: 8, height: 8), flipped: false) { NSColor.red.setFill(); $0.fill(); return true }.tiffRepresentation!, forType: .tiff)
 command(kVK_ANSI_V)
 check("a picture is not pasted", text, is: "")
 let rich = NSAttributedString(string: "echo rich", attributes: [.font: NSFont.boldSystemFont(ofSize: 40), .foregroundColor: NSColor.red])
@@ -467,7 +493,7 @@ clear()
 type("x")
 for (name, code) in [("Q", kVK_ANSI_Q), ("W", kVK_ANSI_W), ("H", kVK_ANSI_H), ("M", kVK_ANSI_M), ("N", kVK_ANSI_N), ("S", kVK_ANSI_S), ("P", kVK_ANSI_P)] {
     command(code)
-    check("Command-\(name) quits, closes and hides nothing", isRunning() && editor?.isTerminated == false && editor?.isHidden == false && editorText() == mine, editorText() ?? "no text")
+    check("Command-\(name) quits, closes and hides nothing", isRunning() && behind?.isTerminated == false && behind?.isHidden == false && behindText() == mine, behindText() ?? "no text")
 }
 shot("before-closing")
 clear()
@@ -475,14 +501,62 @@ key(kVK_Escape)
 pause(0.5)
 key(kVK_Escape)
 pause(1.5)
-check("nothing was typed into TextEdit", editorText(), is: mine)
-check("TextEdit is still in front", NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "", is: "com.apple.TextEdit")
+check("nothing was typed into the app behind", behindText(), is: mine)
+check("which is still in front", behindIsInFront())
 clipboard = "pasted"
 command(kVK_ANSI_A)
 command(kVK_ANSI_V)
-check("closed, the shortcuts are TextEdit's again", editorText(), is: "pasted")
+check("closed, the shortcuts are that app's again", behindText(), is: "pasted")
 command(kVK_ANSI_Z)
 shot("closed")
+
+// MARK: - Moving the widget
+
+/// Its window: much larger than what shows of it.
+func window() -> CGRect {
+    let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return all.filter { $0[kCGWindowOwnerPID as String] as? Int32 == pid }
+        .compactMap { CGRect(dictionaryRepresentation: $0[kCGWindowBounds as String] as! CFDictionary) }.first { $0.height > 600 } ?? .zero
+}
+
+func drag(from: CGPoint, to: CGPoint, escape: Bool = false) {
+    point(from)
+    let mouse = { (kind: CGEventType, place: CGPoint) in
+        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: place, mouseButton: .left)!.post(tap: .cghidEventTap)
+        pause(0.03)
+    }
+    mouse(.leftMouseDown, from)
+    for step in 1...25 { mouse(.leftMouseDragged, CGPoint(x: from.x + (to.x - from.x) * Double(step) / 25, y: from.y + (to.y - from.y) * Double(step) / 25)) }
+    pause(0.5)
+    if escape { key(kVK_Escape) } else if to.x > from.x { shot("dragging") }
+    mouse(.leftMouseUp, to)
+    // It opens under the pointer, so the pointer goes where nothing is.
+    point(CGPoint(x: 700, y: 700))
+    pause(2)
+}
+
+let screen = CGDisplayBounds(CGMainDisplayID()), home = window(), strip = CGPoint(x: screen.midX, y: 10)
+let isAtHome = { abs(window().midX - home.midX) < 3 && abs(window().minY - home.minY) < 3 }
+drag(from: strip, to: CGPoint(x: screen.maxX - 300, y: 500), escape: true)
+check("Esc puts it back", until(5, isAtHome), "\(home) -> \(window())")
+drag(from: strip, to: CGPoint(x: screen.maxX - 20, y: 500))
+check("it goes to the right edge", until(5) { window().maxX > screen.maxX && window().minY < 500 && window().maxY > 500 }, "\(home) -> \(window())")
+shot("right-edge")
+point(CGPoint(x: screen.maxX - 22, y: 500))
+var links: AXUIElement?
+check("and opens there, on the screen", until(8) { links = find("Run a command", role: kAXButtonRole); return links.map { frame($0).height > 5 && screen.contains(frame($0)) } ?? false }, links.map { "\(frame($0))" } ?? "no panel")
+shot("right-edge-open")
+point(CGPoint(x: 700, y: 700))
+pause(2)
+drag(from: CGPoint(x: screen.maxX - 22, y: 500), to: CGPoint(x: 20, y: 600))
+check("it goes to the left edge", until(5) { window().minX < 0 }, "\(window())")
+drag(from: CGPoint(x: 22, y: 600), to: CGPoint(x: screen.midX, y: 12))
+check("and home again", until(5, isAtHome), "\(home) -> \(window())")
+shot("home-again")
+let before = behindText() ?? ""
+type("z")
+check("the keyboard stayed with the app behind", until(3) { behindText()?.count == before.count + 1 }, behindText() ?? "nothing")
+behind?.terminate()
 }
 
 if beside != nil { putBack() }
