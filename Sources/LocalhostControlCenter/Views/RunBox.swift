@@ -78,6 +78,7 @@ struct RunBox: View {
                 } else {
                     TextField(store.runningCount > 0 ? "Run another command" : "Run a command", text: $store.command, axis: .vertical)
                         .lineLimit(1...6)
+                        .id(store.fieldID)
                         .help("Return runs it. Option-Return adds a line; several lines run in order.")
                 }
             }

@@ -370,4 +370,13 @@ final class QuickCommandRunTests: XCTestCase {
         wait(for: [done], timeout: CommandRun.grace + 5)
         XCTAssertEqual(box.end, .exited(137))
     }
+
+    func testTextTooLongForTheBox() {
+        XCTAssertNil(QuickCommand.tooLong(""))
+        XCTAssertNil(QuickCommand.tooLong(Array(repeating: "echo a", count: 200).joined(separator: "\n")))
+        XCTAssertNil(QuickCommand.tooLong(Array(repeating: "echo a", count: 200).joined(separator: "\r\n")))
+        XCTAssertEqual(QuickCommand.tooLong(String(repeating: "\n", count: 9999)), "That is \(10_000.formatted()) lines, and this box takes up to 200. Save it as a file and run that instead.")
+        XCTAssertNil(QuickCommand.tooLong(String(repeating: "é", count: 16_000)), "characters, not bytes")
+        XCTAssertEqual(QuickCommand.tooLong(String(repeating: "é", count: 16_001)), "That is \(16_001.formatted()) characters, and this box takes up to \(16_000.formatted()). Save it as a file and run that instead.")
+    }
 }

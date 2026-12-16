@@ -227,9 +227,9 @@ if beside == nil {
     try mine.write(toFile: note, atomically: true, encoding: .utf8)
     run("/usr/bin/open", "-a", "TextEdit", note)
     // A machine that was just started can take minutes for this.
-    until(120) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
+    until(240) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
     editor = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" }
-    check("TextEdit is behind it", until(120) { editorText() == mine }, editorText() ?? "nothing")
+    check("TextEdit is behind it", until(240) { editorText() == mine }, editorText() ?? "nothing")
     // What a Mac may do to typed text: none of it belongs in a command.
     let corrections = ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled"]
     let process = Process()
@@ -318,15 +318,44 @@ check("lines from Windows run", until(15) { all(app).flatMap(words).contains { $
 shot("windows-lines")
 
 clear()
-let long = (1...4000).map { "echo line number \($0)" }.joined(separator: "\n")
-clipboard = long
-let began = Date()
+let lines = { (count: Int) in (1...count).map { "echo line number \($0)" }.joined(separator: "\n") }
+clipboard = lines(200)
+var began = Date()
 command(kVK_ANSI_V)
-check("a very long paste", text, is: long)
+check("200 lines are pasted", text, is: lines(200))
+print("      in \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
 command(kVK_ANSI_A)
 command(kVK_ANSI_X)
-check("and cutting it", text, is: "")
-print("      \(long.count) characters, \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+check("and cut", text, is: "")
+type("ls")
+clipboard = lines(20_000)
+for (name, more) in [("Command-V", CGEventFlags()), ("Option-Shift-Command-V", [.maskAlternate, .maskShift])] {
+    began = Date()
+    command(kVK_ANSI_V, more)
+    check("20,000 lines are turned down, \(name)", until(10) { find("lines, and this box takes up to 200") != nil }, text ?? "nothing")
+    print("      in \(String(format: "%.1f", Date().timeIntervalSince(began))) s")
+    check("and the field stays as it was", text, is: "ls")
+    if more.isEmpty { shot("too-long") }
+    press("Dismiss")
+}
+if beside == nil, let field {
+    // The field's own menu.
+    let place = middle(field)
+    for kind in [CGEventType.rightMouseDown, .rightMouseUp] {
+        CGEvent(mouseEventSource: nil, mouseType: kind, mouseCursorPosition: place, mouseButton: .right)!.post(tap: .cghidEventTap)
+        pause(0.1)
+    }
+    var paste: AXUIElement?
+    until(8) { paste = all(app).first { value($0, kAXRoleAttribute) as? String == kAXMenuItemRole && value($0, kAXTitleAttribute) as? String == "Paste" }; return paste != nil }
+    shot("field-menu")
+    if let paste { AXUIElementPerformAction(paste, kAXPressAction as CFString) }
+    check("and from the field's menu", paste != nil && until(10) { find("lines, and this box takes up to 200") != nil }, paste == nil ? "no menu" : text ?? "nothing")
+    press("Dismiss")
+}
+key(kVK_RightArrow, .maskCommand)
+type(" -a")
+check("and goes on", text, is: "ls -a")
+clear()
 
 NSPasteboard.general.clearContents()
 NSPasteboard.general.setData(NSImage(named: NSImage.folderName)!.tiffRepresentation!, forType: .tiff)
@@ -383,6 +412,9 @@ command(kVK_ANSI_A)
 check("the folder field: select", selection, is: "Lib")
 command(kVK_ANSI_X)
 check("the folder field: cut", text, is: "")
+clipboard = lines(20_000)
+command(kVK_ANSI_V)
+check("the folder field: 20,000 lines are turned down", text, is: "")
 clipboard = "/usr/"
 command(kVK_ANSI_V)
 check("the folder field: paste", text, is: "/usr/")

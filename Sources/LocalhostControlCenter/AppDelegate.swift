@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = EditMenu.make()
+        (NSApp as? PanelApplication)?.runBoxRefuses = { [quickRun] in quickRun.refusesPaste($0) }
         quitOnTermination()
         hookInstallError = HookInstaller.install()
         DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }

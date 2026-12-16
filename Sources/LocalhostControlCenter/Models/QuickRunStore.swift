@@ -44,7 +44,19 @@ final class QuickRunStore: ObservableObject {
     @Published private(set) var isOpen = false
     /// Bumped when the box should take the keyboard.
     @Published private(set) var focusRequest = 0
-    @Published var command = "" { didSet { if command != oldValue { refreshListing() } } }
+    @Published var command = "" {
+        didSet {
+            guard command != oldValue else { return }
+            guard refusesPaste(command) else { return refreshListing() }
+            // Dragged or dictated in: PanelApplication stops a paste before this. The field
+            // would go on showing the text, so a new one is made.
+            command = oldValue
+            fieldID += 1
+            focusRequest += 1
+        }
+    }
+    /// A new field, where SwiftUI would not take back what the old one shows.
+    @Published private(set) var fieldID = 0
     /// Where the next command runs. Starts at the home folder and stays where the user
     /// (or a `cd`) leaves it until the app restarts.
     @Published private(set) var folder: String
@@ -378,6 +390,13 @@ final class QuickRunStore: ObservableObject {
     func clearFinished() { runs.removeAll { !$0.isRunning } }
 
     func dismissRefusal() { refused = nil }
+
+    /// Too long for the field: says so, and leaves what is there.
+    func refusesPaste(_ text: String) -> Bool {
+        guard let message = QuickCommand.tooLong(text) else { return false }
+        refused = Refused(message: message)
+        return true
+    }
 
     private func trim() {
         while runs.count > QuickRunStore.maxKept, let last = runs.lastIndex(where: { !$0.isRunning }) { runs.remove(at: last) }

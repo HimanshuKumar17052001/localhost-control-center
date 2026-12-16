@@ -1,4 +1,5 @@
 import AppKit
+import LCCCore
 
 /// Command-A, C, V, X and Z in the panel's text fields. macOS finds these shortcuts in
 /// the app's Edit menu, and an app without a menu bar has none unless it makes one. The
@@ -30,5 +31,30 @@ enum EditMenu {
     /// Without a target, an item goes to the text being edited, and is off without one.
     private static func add(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command) {
         menu.addItem(withTitle: title, action: action, keyEquivalent: key).keyEquivalentModifierMask = modifiers
+    }
+}
+
+/// Turns down a paste that is too long for the app's fields. Command-V and a field's own
+/// menu both pass here, before the text does: once it is in a field, macOS measures all
+/// of it, and the panel stands still for minutes.
+final class PanelApplication: NSApplication {
+    /// Asked about text for the run box, which says why when it does not take it.
+    var runBoxRefuses: (String) -> Bool = { _ in false }
+
+    override func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool {
+        if action == #selector(NSText.paste(_:)) || action == #selector(NSTextView.pasteAsPlainText(_:)),
+           let field = (keyWindow?.firstResponder as? NSTextView)?.delegate as? NSTextField,
+           let text = NSPasteboard.general.string(forType: .string), refuses(text, field) {
+            return true
+        }
+        return super.sendAction(action, to: target, from: sender)
+    }
+
+    private func refuses(_ text: String, _ field: NSTextField) -> Bool {
+        // The run box is the only field of several lines.
+        guard field.usesSingleLineMode else { return runBoxRefuses(text) }
+        guard QuickCommand.tooLong(text) != nil else { return false }
+        NSSound.beep()
+        return true
     }
 }
