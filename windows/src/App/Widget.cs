@@ -66,6 +66,13 @@ sealed class Widget : Window
         {
             handle = new WindowInteropHelper(this).Handle;
             Native.SetActivatable(handle, false);
+            // WM_MOUSEACTIVATE: a click acts, but takes the keyboard only for the run box.
+            HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
+            {
+                if (message != 0x21 || Panel.RunView.IsOpen) return 0;
+                handled = true;
+                return 3;
+            });
             Settle(false);
         };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!carried) Settle(false); });
@@ -181,14 +188,19 @@ sealed class Widget : Window
         Shape(true);
     }
 
+    /// The program the keyboard was with last, other than this one.
+    void NoteFront()
+    {
+        var front = Native.GetForegroundWindow();
+        if (front != 0 && front != handle) before = front;
+    }
+
     /// The run box needs the keyboard; afterwards the program that had it gets it back.
     void TakeKeyboard(bool wanted)
     {
         if (wanted)
         {
-            var front = Native.GetForegroundWindow();
-            if (front != handle) before = front;
-            Trace($"take: front {front}, handle {handle}");
+            NoteFront();
             Native.SetActivatable(handle, true);
             Activate();
             Native.SetForegroundWindow(handle);
@@ -196,15 +208,11 @@ sealed class Widget : Window
         }
         bool had = Native.GetForegroundWindow() == handle;
         var back = before;
-        before = 0;
         Native.SetActivatable(handle, false);
         System.Windows.Input.Keyboard.ClearFocus();
         // Once WPF is done moving its own focus, which would bring this window forward again.
-        Trace($"give back: had {had}, back {back}, front {Native.GetForegroundWindow()}, handle {handle}");
-        if (had && back != 0) Dispatcher.BeginInvoke(() => { bool ok = Native.SetForegroundWindow(back); Trace($"asked: {ok}, front {Native.GetForegroundWindow()}"); }, DispatcherPriority.ContextIdle);
+        if (had && back != 0) Dispatcher.BeginInvoke(() => Native.SetForegroundWindow(back), DispatcherPriority.ContextIdle);
     }
-
-    static void Trace(string text) => System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lcc-trace.txt"), $"{DateTime.Now:HH:mm:ss.fff} {text}\n");
 
     bool IsUnderPointer()
     {
@@ -223,6 +231,7 @@ sealed class Widget : Window
         // The keyboard is with another program during a drag, so Esc is asked for.
         if (carried) { if (Native.IsEscape) { LetGo(false); ReleaseMouseCapture(); } return; }
         var (_, screen, _) = Mine();
+        NoteFront();
         var (fullScreen, maximized) = Native.InFront(screen.Bounds);
         if (fullScreen != hidden)
         {

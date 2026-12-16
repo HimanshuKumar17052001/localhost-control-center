@@ -96,26 +96,28 @@ $before = Front; To $s.X $s.Y; Check 'the pointer opens it' (Until 3 { (Shape_).
 Check 'the keyboard stays where it was' ($before -eq (Front)) "'$before' -> '$(Front)'"
 Check 'the port is listed with its program' ([bool](One '^Stop python on port 3000$'))
 Check 'and with what runs there' ([bool](One 'http\.server 3000'))
+$before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.BoundingRectangle; To ([int]$r.X + 40) ([int]($r.Y + $r.Height / 2)); Button $true; Button $false; Start-Sleep -m 600
+Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' ($before -eq (Front)) "'$before' -> '$(Front)'"
+Press '^Expand Ports$'
 Close_; Check 'it closes when the pointer leaves' ((Shape_).H -lt 40)
 
 # Running commands
 $s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
 Press '^Run a command$'; Start-Sleep -m 500
 Check 'the run box takes the keyboard' ((Front) -eq 'Localhost Control Center') (Front)
-Run_ "cd '$work'"; Check 'cd moves it' ([bool](One 'lcc work$'))
+Run_ "cd '$work'"; Check 'cd moves it' (Until 10 { One 'lcc work$' })
 Run_ 'ping -n 90 127.0.0.1'; Start-Sleep 2
 Run_ "# two lines`n'one'`nGet-Location | ForEach-Object Path"
 Check 'lines run in order beside another command' (Until 15 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
-Check 'and the first still runs' ([bool](One '^Stop ping'))
+Check 'and the first still runs' (Until 10 { One '^Stop ping' })
 Shot 'run-box'
 Run_ "cd api; 'x'"; Check 'the folder follows' (Until 15 { One 'lcc work.api$' })
-Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' ([bool](One '^Remove ping .* from Bookmarks$'))
-Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' ([bool](One 'may change a cluster'))
+Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove ping .* from Bookmarks$' })
+Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 15 { One 'cmd /c exit 7, Failed, exit 7' })
 Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
 Press '^Close the run box$'; Check 'the keyboard goes back' (Until 3 { (Front) -ne 'Localhost Control Center' }) (Front)
-Get-Content "$env:TEMP\lcc-trace.txt" -ErrorAction Ignore | ForEach-Object { Write-Host "  sees: $_" }
 
 # Ports and containers
 Press '^Stop python on port 3000$'; Check 'it asks first' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))

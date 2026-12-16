@@ -5,6 +5,18 @@ using System.Windows.Media;
 
 namespace Lcc.App;
 
+/// A button that leaves the keyboard where it is when the mouse clicks it: WPF would give
+/// it the focus, and with it bring the whole window forward.
+sealed class QuietButton : Button
+{
+    protected override void OnMouseLeftButtonDown(System.Windows.Input.MouseButtonEventArgs e)
+    {
+        Focusable = false;
+        base.OnMouseLeftButtonDown(e);
+        Focusable = true;
+    }
+}
+
 /// The few kinds of things the panel is made of.
 static class Ui
 {
@@ -38,7 +50,7 @@ static class Ui
 
     public static Button Button(UIElement face, string name, Action click)
     {
-        var button = new Button { Content = face, Style = (Style)Theme["Face"], ToolTip = name };
+        var button = new QuietButton { Content = face, Style = (Style)Theme["Face"], ToolTip = name };
         AutomationProperties.SetName(button, name);
         button.Click += (_, _) => click();
         return button;
