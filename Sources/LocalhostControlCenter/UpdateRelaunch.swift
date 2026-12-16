@@ -61,7 +61,8 @@ enum UpdateRelaunch {
     private static func open(_ app: URL, _ arguments: [String]) -> Bool {
         let opener = Process()
         opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        opener.arguments = ["-n"]
+        // In the background: someone may be typing in another app.
+        opener.arguments = ["-n", "-g"]
         #if DEBUG
         if let home = ProcessInfo.processInfo.environment["CFFIXED_USER_HOME"] { opener.arguments? += ["--env", "CFFIXED_USER_HOME=\(home)"] }
         #endif
@@ -88,6 +89,13 @@ enum UpdateRelaunch {
     // MARK: - In the new version
 
     @MainActor private static var markerPath: String?
+
+    /// What the old version left for this one.
+    static var handover: Handover? {
+        let arguments = CommandLine.arguments
+        guard let flag = arguments.firstIndex(of: markerFlag), arguments.indices.contains(flag + 1) else { return nil }
+        return Handover.take(from: URL(fileURLWithPath: arguments[flag + 1]).deletingLastPathComponent())
+    }
 
     /// Says that it works, after a few seconds of doing so.
     @MainActor

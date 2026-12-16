@@ -471,7 +471,7 @@ private struct UpdateNote: View {
                 case .checking, .restarting:
                     ProgressView().controlSize(.small).frame(width: 24)
                 case .ready:
-                    RowAction(symbol: "arrow.clockwise", label: "Restart", tint: NotchStyle.info, help: "Stops what runs here and opens version \(release.version)", rowHovered: true) { updates.install() }
+                    RowAction(symbol: "arrow.clockwise", label: "Restart", tint: NotchStyle.info, help: "Opens version \(release.version) now", rowHovered: true) { updates.install() }
                 case .failed:
                     Button("Download") { updates.openReleasePage() }
                         .buttonStyle(QuietButtonStyle())
@@ -509,7 +509,7 @@ private struct UpdateNote: View {
         case .idle: return release.summary ?? "You have \(updates.currentText)."
         case .downloading: return "From GitHub"
         case .checking: return "Against its published checksum"
-        case .ready(let busy): return "Restarting stops \(busy)"
+        case .ready: return updates.whatWouldStop().map { "Restarting now stops \($0)" } ?? "Installs when you're not using it"
         case .restarting: return "Opening version \(release.version)"
         case .failed(let reason): return reason
         }

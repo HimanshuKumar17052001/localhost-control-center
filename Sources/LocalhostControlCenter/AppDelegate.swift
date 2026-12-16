@@ -52,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let count = self?.quickRun.runningCount, count > 0 else { return nil }
             return count == 1 ? "a running command" : "\(count) running commands"
         }
+        updates.isQuiet = { [weak self] in self?.isQuiet ?? false }
+        updates.handover = { [weak self] in self?.handover ?? Handover() }
         agents.onAttention = { [weak self] transition in
             guard let alert = FlashAlertFactory.agentAlert(for: transition) else { return }
             self?.alertCenter.post(alert)
@@ -120,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         state.$isExpanded
             .removeDuplicates()
             .sink { [weak self] expanded in
+                self?.lastUse = Date()
                 self?.ports.isExpanded = expanded
                 self?.containers.isExpanded = expanded
                 self?.disk.isExpanded = expanded
@@ -131,6 +134,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             .store(in: &cancellables)
 
+        if let known = UpdateRelaunch.handover {
+            commands.restore(known.commands.map { command in
+                var event = command.event
+                event.stoppedByApp = command.stoppedByApp
+                return event
+            }, env: known.env)
+            agents.restore(known.agents)
+            if let folder = known.folder { quickRun.folder = folder }
+            // macOS ties the login item to the signature, which every version has its own of.
+            if known.opensAtLogin, SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+        }
         commands.start()
         ports.start()
         containers.start()
@@ -204,6 +218,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    // MARK: - Updates
+
+    /// When the panel was last opened or closed.
+    private var lastUse = Date()
+
+    /// Nobody would notice a restart, and nothing would be lost by it: the panel has been
+    /// closed for a minute, nothing runs, is typed or waits for an answer, and output in the
+    /// run box has been there for half an hour.
+    private var isQuiet: Bool {
+        guard !state.isExpanded, alertCenter.current == nil, notchController?.isMoving == false, NSApp.modalWindow == nil,
+              quickRun.runningCount == 0, quickRun.command.isEmpty, agents.approvals.isEmpty else { return false }
+        var delay: TimeInterval = quickRun.runs.isEmpty ? 60 : 30 * 60
+        #if DEBUG
+        if let test = UserDefaults.standard.string(forKey: "updateQuietDelay").flatMap(Double.init) { delay = test }
+        #endif
+        return Date().timeIntervalSince(lastUse) >= delay
+    }
+
+    private var handover: Handover {
+        Handover(
+            commands: commands.records.map { Handover.Command(event: $0.event, stoppedByApp: $0.event.stoppedByApp) },
+            env: commands.latestEnv, agents: agents.sessions, folder: quickRun.folder, opensAtLogin: SMAppService.mainApp.status == .enabled
+        )
+    }
+
     /// Started by an update (see UpdateRelaunch): says how it went, once the notch is there.
     private func noteUpdate() {
         func value(after flag: String) -> String? {
@@ -214,6 +253,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UpdateRelaunch.confirm()
             alert = FlashAlertFactory.updatedAlert(to: updates.currentText)
         } else if let version = value(after: UpdateRelaunch.undoneFlag) {
+            updates.didNotStart(version)
             alert = FlashAlertFactory.updateUndoneAlert(version, current: updates.currentText)
         } else {
             return
@@ -441,7 +481,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             open.keyEquivalentModifierMask = PanelHotKey.modifiers
         }
         if let release = updates.available {
-            let update = makeItem("Update to \(release.version)…", action: #selector(installUpdateFromMenu))
+            let update = makeItem(updates.phase == .ready ? "Restart to Update to \(release.version)" : "Update to \(release.version)…", action: #selector(installUpdateFromMenu))
             update.toolTip = UpdatesStore.installNote
             menu.addItem(update)
             menu.addItem(.separator())
@@ -462,6 +502,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         automatic.state = updates.automatic ? .on : .off
         automatic.toolTip = "Asks GitHub for the newest version a minute after launch and every 6 hours. Nothing about you or your Mac is sent."
         menu.addItem(automatic)
+        let installs = makeItem("Install Updates Automatically", action: #selector(toggleInstallingUpdates))
+        installs.state = updates.installsItself && updates.automatic ? .on : .off
+        installs.toolTip = "Downloads a new version, checks it and restarts the app when you are not using it. Off: a toast offers it."
+        if !updates.automatic { installs.action = nil }
+        menu.addItem(installs)
         if let hookInstallError {
             menu.addItem(makeInfoItem("Hook not installed: \(hookInstallError)"))
         }
@@ -669,10 +714,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updates.automatic.toggle()
     }
 
+    @objc private func toggleInstallingUpdates() {
+        updates.installsItself.toggle()
+    }
+
     /// The panel's first row shows the progress. When a restart would stop commands, it
     /// says so there, and only its button restarts.
     @objc private func installUpdateFromMenu() {
-        if case .ready = updates.phase {} else { updates.install() }
+        if updates.phase != .ready || updates.whatWouldStop() == nil { updates.install() }
         state.expand()
     }
 

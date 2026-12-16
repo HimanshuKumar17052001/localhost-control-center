@@ -135,9 +135,11 @@ public extension FlashAlertFactory {
         )
     }
 
-    /// After the restart: which version runs now.
+    /// After the restart: which version runs now. Silent: it may come at any time.
     static func updatedAlert(to version: String) -> FlashAlert {
-        FlashAlert(kind: .update, severity: .success, title: "Updated to \(version)", subtitle: "Localhost Control Center is up to date.", targetTab: .ports)
+        var alert = FlashAlert(kind: .update, severity: .success, title: "Updated to \(version)", subtitle: "Localhost Control Center is up to date.", targetTab: .ports)
+        alert.isSilent = true
+        return alert
     }
 
     /// The new version did not start, so the one before it is back.

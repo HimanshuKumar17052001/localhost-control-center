@@ -213,6 +213,9 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
     /// toast details shown.
     public var note: String?
 
+    /// Shown without a sound.
+    public var isSilent = false
+
     /// The agent's prompt this toast answers, if it does.
     public var approvalID: UUID? {
         for candidate in [action, secondaryAction] {

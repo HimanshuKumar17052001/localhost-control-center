@@ -184,7 +184,7 @@ final class AlertCenter: ObservableObject {
         actionPhase = .idle
         current = alert
         isPaused = false
-        if playSounds {
+        if playSounds, !alert.isSilent {
             NSSound(named: NSSound.Name(alert.soundName))?.play()
         }
         // VoiceOver reads the toast as it appears ("Failed. Port 3000 is in use. ..."),

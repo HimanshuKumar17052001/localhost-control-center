@@ -63,7 +63,7 @@ final class QuickRunStore: ObservableObject {
     @Published private(set) var fieldID = 0
     /// Where the next command runs. Starts at the home folder and stays where the user
     /// (or a `cd`) leaves it until the app restarts.
-    @Published private(set) var folder: String
+    @Published var folder: String
     /// Newest first.
     @Published private(set) var runs: [Run] = []
     /// The run whose output shows: one at a time, so the box stays short.
