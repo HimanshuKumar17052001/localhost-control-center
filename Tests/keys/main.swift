@@ -79,7 +79,15 @@ func shot(_ name: String) {
 
 func check(_ name: String, _ passed: Bool, _ detail: @autoclosure () -> String = "") {
     if !passed { failed += 1; shot("failed-\(name)") }
-    print("\(passed ? "PASS" : "FAIL")  \(name)\(passed ? "" : "  \(detail().debugDescription)")")
+    print("\(passed ? "PASS" : "FAIL")  \(name)\(passed ? "" : "  \(detail().debugDescription), the keyboard is with \(keyboardOwner())")")
+}
+
+/// The program the keys go to: something of macOS's own may take them.
+func keyboardOwner() -> String {
+    guard let focused = value(AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() else { return "nobody" }
+    var id: pid_t = 0
+    AXUIElementGetPid(focused as! AXUIElement, &id)
+    return NSRunningApplication(processIdentifier: id)?.localizedName ?? "process \(id)"
 }
 
 /// Checks that a text is what it should be, and says what it was if not.
