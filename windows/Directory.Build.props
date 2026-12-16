@@ -10,6 +10,5 @@
     <Company>Himanshu Kumar</Company>
     <Product>Localhost Control Center</Product>
     <Copyright>Copyright © 2026 Himanshu Kumar. MIT License.</Copyright>
-    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 </Project>
