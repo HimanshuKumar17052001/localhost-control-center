@@ -79,7 +79,8 @@ sealed class Widget : Window
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(() => Settle(false));
         watch.Tick += (_, _) => Watch();
         watch.Start();
-        model.Changed += () => { DrawPill(); Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded); };
+        model.Changed += DrawPill;
+        Panel.Resized += () => Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
         DrawPill();
     }
 

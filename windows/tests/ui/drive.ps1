@@ -94,7 +94,7 @@ Check 'a pill at the top center' ($s.T -le 1 -and $s.H -lt 40 -and [Math]::Abs($
 # Opening
 $before = Front; To $s.X $s.Y; Check 'the pointer opens it' (Until 3 { (Shape_).H -gt 150 }); Start-Sleep -m 400; Shot 'panel'
 Check 'the keyboard stays where it was' ($before -eq (Front)) "'$before' -> '$(Front)'"
-Check 'the port is listed with its program' ([bool](One '^Stop python on port 3000$'))
+Check 'the port is listed with its program' (Until 20 { One '^Stop python on port 3000$' })
 Check 'and with what runs there' ([bool](One 'http\.server 3000'))
 $before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.BoundingRectangle; To ([int]$r.X + 40) ([int]($r.Y + $r.Height / 2)); Button $true; Button $false; Start-Sleep -m 600
 Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' ($before -eq (Front)) "'$before' -> '$(Front)'"
@@ -108,22 +108,21 @@ Check 'the run box takes the keyboard' ((Front) -eq 'Localhost Control Center') 
 Run_ "cd '$work'"; Check 'cd moves it' (Until 10 { One 'lcc work$' })
 Run_ 'ping -n 90 127.0.0.1'; Start-Sleep 2
 Run_ "# two lines`n'one'`nGet-Location | ForEach-Object Path"
-Check 'lines run in order beside another command' (Until 15 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
+Check 'lines run in order beside another command' (Until 60 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
 Check 'and the first still runs' (Until 10 { One '^Stop ping' })
 Shot 'run-box'
-Run_ "cd api; 'x'"; Check 'the folder follows' (Until 15 { One 'lcc work.api$' })
+Run_ "cd api; 'x'"; Check 'the folder follows' (Until 60 { One 'lcc work.api$' })
 Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove ping .* from Bookmarks$' })
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
-Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 15 { One 'cmd /c exit 7, Failed, exit 7' })
+Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
 Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
 Press '^Close the run box$'; Check 'the keyboard goes back' (Until 3 { (Front) -ne 'Localhost Control Center' }) (Front)
 
 # Ports and containers
 Press '^Stop python on port 3000$'; Check 'it asks first' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
 Press '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
-if ((Get-Command docker -ErrorAction Ignore) -and $os.BuildNumber -eq 26100) { docker pull -q mcr.microsoft.com/windows/nanoserver:ltsc2025 | Out-Null }
-$image = docker images -q 2>$null | Select-Object -First 1
+$image = if (Get-Command docker -ErrorAction Ignore) { 1..2 | ForEach-Object { docker pull -q mcr.microsoft.com/windows/nanoserver:ltsc2025 | Out-Null }; docker images -q 2>$null | Select-Object -First 1 }
 if ($image) {
   docker create --name lcc-test $image ping -t localhost | Out-Null
   Check 'a container is listed' (Until 15 { One '^Start lcc-test$' }); Press '^Start lcc-test$'

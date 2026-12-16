@@ -26,6 +26,8 @@ sealed class Panel : Grid
     public FrameworkElement Header { get; }
     public Action ShowMenu { get; set; } = () => { };
     public RunView RunView => run;
+    /// What is in it needs more or less room than before.
+    public event Action? Resized;
 
     public Panel(Model model, Action<bool> keyboard)
     {
@@ -50,6 +52,7 @@ sealed class Panel : Grid
 
         foreach (var section in (UIElement[])[run, notice, ports, containers, bookmarks]) sections.Children.Add(section);
         scroller.Content = sections;
+        sections.SizeChanged += (_, _) => Resized?.Invoke();
         SetRow(scroller, 1);
         Children.Add(scroller);
         forget.Tick += (_, _) => { forget.Stop(); asking = null; Update(); };
