@@ -51,7 +51,9 @@ jobs:
             Compress-Archive "windows/dist/$arch/LocalhostControlCenter.exe", LICENSE "release/LocalhostControlCenter-$env:VERSION-windows-$arch.zip"
           }
           Push-Location release
-          Get-ChildItem *.zip | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS
+          # Unix line ends, or `shasum -c` looks for files with a name that ends in one.
+          $sums = Get-ChildItem *.zip | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)`n" }
+          Set-Content SHA256SUMS ($sums -join '') -NoNewline
           Pop-Location; Get-Content release/SHA256SUMS
       - name: Drive the app that is released
         run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\x64\LocalhostControlCenter.exe" -Out "$PWD\shots"
