@@ -12,7 +12,7 @@
 Your Mac's notch, turned into a control center for local development. See what's running and what's wrong (ports, containers, coding agents, worktrees, commands, your cluster and cloud session) and fix it in one click.
 
 <p align="center">
-  <img src="docs/images/panel-top.png" width="380" alt="The open panel. Agents: Claude Code wants to run npm run db:migrate in shop, with Deny and Allow; Codex is working in api. Context: the kubectl cluster prod-eks, marked Prod, in namespace payments, and the AWS SSO profile shop-prod with 47 minutes left. Ports: a port-forward to svc/api on 8080, bun on 5173, OrbStack's two ports and shop web on 3000.">
+  <img src="docs/images/panel-top.png" width="380" alt="The open panel. Agents: Claude Code wants to run npm run db:migrate in shop, with Deny and Allow; Codex is working in api. Context: the kubectl cluster prod-eks, marked Prod, in namespace payments, and the AWS SSO profile shop-prod with 48 minutes left. Ports: a port-forward to svc/api on 8080, bun on 5173, OrbStack's two ports and shop web on 3000.">
   <img src="docs/images/panel-end.png" width="380" alt="The same panel scrolled down. Containers: shop-redis-1 at 20% CPU, and worker, which ran out of memory 12 minutes ago. Commands: pytest failed with exit 1; npm run build, docker compose up and kubectl rollout status succeeded. Bookmarks: three saved commands and a plus to add one.">
 </p>
 
