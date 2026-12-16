@@ -225,6 +225,15 @@ func press(_ label: String) {
     pause(0.5)
 }
 
+/// Whether the panel shows there: the desktop behind it is black.
+func shows(_ place: CGPoint) -> Bool {
+    let file = NSTemporaryDirectory() + "spot.png"
+    run("/usr/sbin/screencapture", "-x", "-R", "\(Int(place.x)),\(Int(place.y)),2,2", file)
+    let color = (try? Data(contentsOf: URL(fileURLWithPath: file))).flatMap { NSBitmapImageRep(data: $0) }?.colorAt(x: 0, y: 0)?.usingColorSpace(.deviceRGB)
+    return (color?.brightnessComponent ?? 0) > 0.06
+}
+let screen = CGDisplayBounds(CGMainDisplayID()), strip = CGPoint(x: screen.midX, y: 10), nowhere = CGPoint(x: 700, y: 700)
+
 /// The text field that has the keyboard.
 var field: AXUIElement? {
     guard let focused = value(app, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
@@ -246,6 +255,9 @@ print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), may read t
 var behind: NSRunningApplication?
 let behindText = { () -> String? in
     behind.flatMap { behind in all(AXUIElementCreateApplication(behind.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXValueAttribute) as? String }
+}
+let behindSelection = { () -> String? in
+    behind.flatMap { behind in all(AXUIElementCreateApplication(behind.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXSelectedTextAttribute) as? String }
 }
 let behindIsInFront = { NSWorkspace.shared.frontmostApplication?.processIdentifier == behind?.processIdentifier }
 var pid = beside ?? 0
@@ -275,6 +287,22 @@ let isRunning = { kill(pid, 0) == 0 }
 check("the panel is open", until(180) { find("Run a command", role: kAXButtonRole) != nil })
 pause(1)
 shot("panel")
+if beside == nil {
+    // Here, while no command has run: later there is no such button.
+    let rc = NSHomeDirectory() + "/.zshrc", before = try? String(contentsOfFile: rc, encoding: .utf8)
+    press("Add to ~/.zshrc")
+    check("a dialog opens", until(8) { find("Cancel", role: kAXButtonRole) != nil })
+    shot("dialog")
+    key(kVK_Escape)
+    check("Esc closes it", until(5) { find("Cancel", role: kAXButtonRole) == nil } && isRunning())
+    check("and nothing was changed", (try? String(contentsOfFile: rc, encoding: .utf8)) == before)
+    pause(1)
+    type("z")
+    check("the keyboard is back with the app behind", until(3) { behindText()?.contains("z") == true }, behindText() ?? "nothing")
+    key(kVK_Delete)
+    point(strip)
+    check("pointing at the strip opens the panel", until(8) { shows(CGPoint(x: screen.midX - 165, y: 300)) })
+}
 if beside == nil, let button = find("Run a command", role: kAXButtonRole) { point(CGPoint(x: middle(button).x + 60, y: middle(button).y + 60)) }
 press("Run a command")
 until(5) { text != nil }
@@ -494,6 +522,13 @@ until(3) { text != nil }
 clear()
 key(kVK_Escape)
 until(3) { find("Run a command", role: kAXTextFieldRole) == nil }
+if beside == nil {
+    // The shortcut opens the panel with the keyboard in it; pointing at it does not.
+    point(nowhere)
+    check("it closes when the pointer leaves", until(8) { !shows(CGPoint(x: screen.midX - 165, y: 300)) })
+    key(kVK_ANSI_L, [.maskControl, .maskAlternate, .maskCommand])
+    check("Control-Option-Command-L opens it", until(8) { shows(CGPoint(x: screen.midX - 165, y: 300)) })
+}
 clipboard = "before"
 for _ in 1...30 where clipboard == "before" {
     key(kVK_Tab)
@@ -505,13 +540,14 @@ press("Run a command")
 until(3) { text != nil }
 
 // The keyboard layout is the whole Mac's, and so are the app and the keys behind the panel.
+var unsure: [(name: String, id: String, a: Int)] = []
 if beside == nil {
 for (name, id, a) in [("French", "com.apple.keylayout.French", kVK_ANSI_Q), ("Russian", "com.apple.keylayout.Russian", kVK_ANSI_A), ("Devanagari", "com.apple.keylayout.Devanagari-QWERTY", kVK_ANSI_A), ("Dvorak", "com.apple.keylayout.Dvorak", kVK_ANSI_A)] {
     guard field != nil, layout(id) else { print("SKIP  \(name)"); continue }
     clear()
     type("echo x")
     command(a)
-    check("Command-A on a \(name) keyboard", selection, is: "echo x")
+    if until(3, { selection == "echo x" }) { check("Command-A on a \(name) keyboard", true) } else { unsure.append((name, id, a)) }
 }
 _ = layout("com.apple.keylayout.US")
 
@@ -535,7 +571,14 @@ clipboard = "pasted"
 command(kVK_ANSI_A)
 command(kVK_ANSI_V)
 check("closed, the shortcuts are that app's again", behindText(), is: "pasted")
-command(kVK_ANSI_Z)
+for (name, id, a) in unsure where layout(id) {
+    // A plain text window beside it is the measure.
+    key(kVK_RightArrow)
+    command(a)
+    pause(0.5)
+    check("Command-A on a \(name) keyboard does what it does elsewhere", behindSelection() != "pasted", "it works in a plain window, not here")
+}
+_ = layout("com.apple.keylayout.US")
 shot("closed")
 
 // MARK: - Moving the widget
@@ -559,11 +602,11 @@ func drag(from: CGPoint, to: CGPoint, escape: Bool = false) {
     if escape { key(kVK_Escape) } else if to.x > from.x { shot("dragging") }
     mouse(.leftMouseUp, to)
     // It opens under the pointer, so the pointer goes where nothing is.
-    point(CGPoint(x: 700, y: 700))
+    point(nowhere)
     pause(2)
 }
 
-let screen = CGDisplayBounds(CGMainDisplayID()), home = window(), strip = CGPoint(x: screen.midX, y: 10)
+let home = window()
 let isAtHome = { abs(window().midX - home.midX) < 3 && abs(window().minY - home.minY) < 3 }
 drag(from: strip, to: CGPoint(x: screen.maxX - 300, y: 500), escape: true)
 check("Esc puts it back", until(5, isAtHome), "\(home) -> \(window())")
@@ -571,35 +614,21 @@ drag(from: strip, to: CGPoint(x: screen.maxX - 20, y: 500))
 check("it goes to the right edge", until(5) { window().maxX > screen.maxX && window().minY < 500 && window().maxY > 500 }, "\(home) -> \(window())")
 shot("right-edge")
 point(CGPoint(x: screen.maxX - 22, y: 500))
-var links: AXUIElement?
-check("and opens there, on the screen", until(8) { links = find("Run a command", role: kAXButtonRole); return links.map { frame($0).height > 5 && screen.contains(frame($0)) } ?? false }, links.map { "\(frame($0))" } ?? "no panel")
+check("and opens there", until(8) { shows(CGPoint(x: screen.maxX - 200, y: 500)) })
+let links = find("Run a command", role: kAXButtonRole).map(frame) ?? .zero
+check("on the screen", links.height > 5 && screen.contains(links), "\(links)")
 shot("right-edge-open")
-point(CGPoint(x: 700, y: 700))
+point(nowhere)
 pause(2)
 drag(from: CGPoint(x: screen.maxX - 22, y: 500), to: CGPoint(x: 20, y: 600))
 check("it goes to the left edge", until(5) { window().minX < 0 }, "\(window())")
 drag(from: CGPoint(x: 22, y: 600), to: CGPoint(x: screen.midX, y: 12))
 check("and home again", until(5, isAtHome), "\(home) -> \(window())")
 shot("home-again")
-let before = behindText() ?? ""
+key(kVK_RightArrow)
 type("z")
-check("the keyboard stayed with the app behind", until(3) { behindText()?.count == before.count + 1 }, behindText() ?? "nothing")
+check("the keyboard stayed with the app behind", behindText(), is: "pastedz")
 
-// MARK: - A dialog
-
-let rc = NSHomeDirectory() + "/.zshrc", rcBefore = try? String(contentsOfFile: rc, encoding: .utf8)
-point(strip)
-until(8) { links = find("Add to ~/.zshrc", role: kAXButtonRole); return links.map { frame($0).height > 5 } ?? false }
-press("Add to ~/.zshrc")
-check("a dialog opens", until(8) { find("Cancel", role: kAXButtonRole) != nil }, all(app).flatMap(words).joined(separator: " / "))
-shot("dialog")
-key(kVK_Escape)
-check("Esc closes it", until(5) { find("Cancel", role: kAXButtonRole) == nil } && isRunning())
-check("and nothing was changed", (try? String(contentsOfFile: rc, encoding: .utf8)) == rcBefore)
-point(CGPoint(x: 700, y: 700))
-pause(2)
-type("z")
-check("the keyboard is back with the app behind", until(3) { behindText()?.count == before.count + 2 }, behindText() ?? "nothing")
 behind?.terminate()
 }
 
