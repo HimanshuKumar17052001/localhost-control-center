@@ -38,8 +38,9 @@ jobs:
       - name: Test
         env:
           LCC_GUARD_EXE: ${{ github.workspace }}\windows\obj\guard-${{ matrix.arch }}\guard.exe
-        run: dotnet test windows/tests/Core.Tests
+        run: dotnet run --project windows/tests/Core.Tests
       - name: Drive the app
+        if: ${{ !cancelled() }}
         run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\${{ matrix.arch }}\LocalhostControlCenter.exe" -Out "$PWD\shots"
       - uses: actions/upload-artifact@v6
         if: always()
