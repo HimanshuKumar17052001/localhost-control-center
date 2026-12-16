@@ -216,9 +216,11 @@ sealed class Widget : Window
             Native.SetForegroundWindow(handle);
             return;
         }
-        if (!hasKeyboard) return;
-        hasKeyboard = false;
+        // Also when it never asked for it: a screen reader that presses a button brings the
+        // window to the front.
         bool had = Native.GetForegroundWindow() == handle;
+        if (!hasKeyboard && !had) return;
+        hasKeyboard = false;
         var back = before;
         Native.SetActivatable(handle, false);
         System.Windows.Input.Keyboard.ClearFocus();

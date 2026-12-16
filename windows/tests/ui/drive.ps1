@@ -106,8 +106,8 @@ Check 'the port is listed with its program' (Until 20 { One '^Stop python on por
 Check 'and with what runs there' ([bool](One 'http\.server 3000'))
 $before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.BoundingRectangle; To ([int]$r.X + 40) ([int]($r.Y + $r.Height / 2)); Button $true; Button $false; Start-Sleep -m 600
 Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' ($before -eq (Front)) "'$before' -> '$(Front)'"
-Write-Host "  front before expanding: $(Front)"; Press '^Expand Ports$'; Write-Host "  after: $(Front)"
-Close_; Write-Host "  after closing: $(Front)"; $s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
+Press '^Expand Ports$'; Close_; Check 'the keyboard is back after a screen reader pressed a button' (Until 3 { (Front) -eq $before }) "'$before' -> '$(Front)'"
+$s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
 
 # Running commands
 $s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
@@ -164,8 +164,8 @@ $window = (Get-Process -Id $notepad.Id -ErrorAction Ignore).MainWindowHandle; if
 Check 'only a lip over a maximized window' ($s.H -le 8 -and $s.W -gt 60) "$($s.W)x$($s.H)"
 To $s.X 2; Check 'which still opens' (Until 3 { (Shape_).H -gt 150 }); Close_
 [void][U]::ShowWindow($window, 9)
-$film = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.FormBorderStyle = 'None'; `$f.WindowState = 'Normal'; `$f.StartPosition = 'Manual'; `$f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; `$f.BackColor = 'Navy'; `$f.Add_Shown({ `$f.Activate() }); [void]`$f.ShowDialog()"
-Start-Sleep 5; Shot 'full-screen'; Check 'gone in full screen' ((Shape_).R -lt 0); Stop-Process -Id $film.Id; Start-Sleep 2
+$film = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.Text = 'A film'; `$f.FormBorderStyle = 'None'; `$f.WindowState = 'Normal'; `$f.StartPosition = 'Manual'; `$f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; `$f.BackColor = 'Navy'; `$f.Add_Shown({ `$f.Activate() }); [void]`$f.ShowDialog()"
+Until 40 { (Front) -eq 'A film' } | Out-Null; Start-Sleep 1; Shot 'full-screen'; Check 'gone in full screen' ((Front) -eq 'A film' -and (Shape_).R -lt 0) (Front); Stop-Process -Id $film.Id; Start-Sleep 2
 Check 'and back after it' (Until 5 { (Shape_).R -gt 0 })
 
 # A browser keeps its window maximized in full screen.
@@ -177,6 +177,7 @@ if (Test-Path $chrome) {
   Get-Process chrome -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; Start-Sleep 2
 } else { Write-Host 'SKIP  a browser' }
 
+Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | ForEach-Object { $up = $_; $line = @(); while ($up -and $line.Count -lt 8) { $line += "$($up.Name) [$($up.CreationDate.ToString('HH:mm:ss'))] $($up.CommandLine)"; $up = Get-CimInstance Win32_Process -Filter "ProcessId=$($up.ParentProcessId)" }; Write-Host "wsl.exe: $($line -join '  <-  ')" }
 $p = Get-Process -Id $app.Id; $cpu = $p.CPU; Start-Sleep 10; $p.Refresh()
 Write-Host "at rest: $([int]($p.WorkingSet64 / 1MB)) MB, $([Math]::Round(($p.CPU - $cpu) * 10, 1))% of one core; the program is $([int]((Get-Item $Exe).Length / 1MB)) MB"
 Stop-Process -Id $app.Id; Stop-Process -Id $notepad.Id -ErrorAction Ignore
