@@ -18,8 +18,9 @@ if (ClusterRule.Changes([tool, .. args]))
 var root = Path.GetDirectoryName(Path.GetDirectoryName(self))!;
 var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
     .Where(folder => !folder.Trim('"').StartsWith(root, StringComparison.OrdinalIgnoreCase)).ToArray();
-// The copy that was asked for by its full path, else the first one there is.
-var asked = Environment.GetEnvironmentVariable("LCC_GUARD_REAL") is { Length: > 0 } path && File.Exists(path) ? path : null;
+// The copy that was asked for by its full path, if it is one of this tool, else the first
+// one there is.
+var asked = Environment.GetEnvironmentVariable("LCC_GUARD_REAL") is { Length: > 0 } path && ClusterRule.Name(path) == tool && File.Exists(path) ? path : null;
 var real = asked ?? folders.SelectMany(folder => new[] { ".exe", ".cmd", ".bat" }.Select(extension => Path.Combine(folder.Trim('"'), tool + extension))).FirstOrDefault(File.Exists);
 if (real is null)
 {

@@ -47,7 +47,9 @@ public static class ClusterRule
     /// Programs that run a command line of their own, some of them where the stand-ins are
     /// not: in Linux, in a container, on another machine.
     static readonly HashSet<string> Shells = ["cmd", "powershell", "pwsh", "bash", "sh", "zsh", "wsl", "ssh"];
-    static readonly Dictionary<string, HashSet<string>> ShellVerbs = new() { ["docker"] = ["exec", "run", "compose"], ["podman"] = ["exec", "run"], ["docker-compose"] = ["exec", "run"], ["tsh"] = ["ssh"], ["minikube"] = ["ssh"] };
+    static readonly Dictionary<string, HashSet<string>> ShellVerbs = new() { ["docker"] = ["exec", "run", "compose"], ["podman"] = ["exec", "run"], ["docker-compose"] = ["exec", "run"], ["tsh"] = ["ssh"], ["minikube"] = ["ssh"], ["az"] = ["invoke"] };
+    /// They only look for a tool's name or install it.
+    static readonly HashSet<string> Harmless = ["grep", "findstr", "which", "where", "apt", "apt-get"];
 
     /// "kubectl" for `C:\tools\kubectl.exe`.
     public static string Name(string word)
@@ -69,7 +71,7 @@ public static class ClusterRule
             if (name.Length == 0 || word is "&" or "." or "!" || IsAssignment(word)) continue;
             if (Shells.Contains(name) || (ShellVerbs.TryGetValue(name, out var verbs) && words.Skip(i).Any(verbs.Contains))) return Inside(string.Join(" ", words.Skip(i)));
             // The cluster itself.
-            if (name == "minikube" && Positional(words.Skip(i)).FirstOrDefault() == "delete") return true;
+            if (name == "minikube" && Positional(words.Skip(i), Wrappers[name]).FirstOrDefault() == "delete") return true;
             if (Wrappers.TryGetValue(name, out var valued))
             {
                 while (i < words.Count && (words[i].StartsWith('-') || (name == "start" && words[i].StartsWith('/'))))
@@ -88,9 +90,19 @@ public static class ClusterRule
     }
 
     /// A command line for another shell. Its options, its keywords (`do`, `then`) and its
-    /// quotes are not known here, so it is read from every word on, without quotes.
-    static bool Inside(string text) => Commands(text.Replace("\"", "").Replace("'", "").Replace("\\", ""))
-        .Any(words => Enumerable.Range(0, words.Count).Any(start => IsTool(words[start]) && Changes(words.Skip(start).ToList())));
+    /// quotes are not known here, so it is read from every word on, without quotes. A
+    /// backslash is part of a path in one shell and an escape in another: both are read.
+    static bool Inside(string text)
+    {
+        text = text.Replace("\\\r\n", " ").Replace("\\\n", " ").Replace("\"", "").Replace("'", "");
+        bool nested = text.Contains('`') || text.Contains("$(");
+        return ((string[])[text, text.Replace("\\", "")]).SelectMany(Commands).Any(words =>
+        {
+            var first = words.Find(word => word is not ("~" or "sudo") && !word.StartsWith('-') && !(word.StartsWith('/') && word.Length == 2));
+            if (!nested && first is not null && Harmless.Contains(Name(first))) return false;
+            return Enumerable.Range(0, words.Count).Any(start => IsTool(words[start]) && Changes(words.Skip(start).ToList()));
+        });
+    }
 
     static bool IsTool(string word) => Name(word) is var name && (Tools.Contains(name) || name.StartsWith("kubectl."));
 
@@ -101,14 +113,14 @@ public static class ClusterRule
         return !KubeReadPairs.TryGetValue(words[0], out var reads) || (words.Count > 1 && !reads.Contains(words[1]));
     }
 
-    static IEnumerable<string> Positional(IEnumerable<string> arguments)
+    static IEnumerable<string> Positional(IEnumerable<string> arguments, HashSet<string>? valued = null)
     {
         bool skip = false;
         foreach (var word in arguments)
         {
             if (skip) skip = false;
             else if (!word.StartsWith('-')) yield return word;
-            else skip = ValueOptions.Contains(word);
+            else skip = (valued ?? ValueOptions).Contains(word);
         }
     }
 

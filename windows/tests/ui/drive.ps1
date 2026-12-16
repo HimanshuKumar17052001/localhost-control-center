@@ -148,7 +148,24 @@ Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
-Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
+Press '^Stop ping'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
+Run_ 'mkdir shop | Out-Null'; Check 'a folder is made' (Until 60 { One 'mkdir shop.*, Done' })
+Click_ '^Command$'; Keys 'cd sh{TAB}'; Check 'Tab knows the new folder' (Until 5 { (Value '^Command$') -eq 'cd shop\' }) (Value '^Command$')
+Type_ 'Command' ''; Click_ '^Command$'; Keys 'cd zz{TAB}x'; Check 'Tab stays in the field' ((Value '^Command$') -eq 'cd zzx') (Value '^Command$')
+
+# The keys everyone knows
+Type_ 'Command' 'echo one two'; Click_ '^Command$'; Set-Clipboard 'before'; Keys '^a^c'; Check 'Ctrl+A and Ctrl+C copy it' ((Get-Clipboard -Raw) -eq 'echo one two') (Get-Clipboard -Raw)
+Keys '^a^x'; Check 'Ctrl+X cuts' ((Value '^Command$') -eq ''); Keys '^v'; Check 'Ctrl+V pastes' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
+Keys '^z'; Check 'Ctrl+Z undoes it' ((Value '^Command$') -eq '') (Value '^Command$'); Keys '^y'; Check 'Ctrl+Y does it again' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
+$block = "echo `"a`" 'b' -- é`r`necho two"; Set-Clipboard $block; Keys '^a^v'; Check 'a pasted block stays as it is, and does not run' ((Value '^Command$').Trim() -replace "`r", '' -eq ($block -replace "`r", '') -and -not (One '^echo .*output$')) (Value '^Command$')
+Type_ 'Command' ''; Run_ "'copy me'"; Check 'it ran' (Until 60 { One "'copy me', Done" }); Click_ "^Output of 'copy me'"; Set-Clipboard 'before'; Keys '^a^c'; Check 'the output can be copied' ((Get-Clipboard -Raw).Trim() -eq 'copy me') (Get-Clipboard -Raw)
+Click_ '^Command$'
+
+# The menu
+Click_ '^Menu$'; function Menu_ { $uia::RootElement.FindFirst($tree::Descendants, (New-Object Windows.Automation.PropertyCondition $uia::NameProperty, 'Quit Localhost Control Center')) }
+Check 'the menu opens' (Until 5 { Menu_ }); Shot 'menu'; [void][U]::SetCursorPos(200, 560); Start-Sleep -m 30; [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 15; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+Check 'a quick click elsewhere closes it' (Until 2 { -not (Menu_) }); Start-Sleep 1
+$s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
 # Left open with words in it: a click elsewhere closes it, and it must not ask for the
 # keyboard again when the pointer only passes.
 Type_ 'Command' 'left here'; Click_ '^Command$'; Away; Check 'it waits while there are words in the field' ((Shape_).H -gt 100)

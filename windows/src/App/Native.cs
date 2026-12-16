@@ -27,7 +27,13 @@ static partial class Native
 
     public static double ScaleAt(Point point) => GetDpiForMonitor(MonitorFromPoint(point, 2), 0, out uint dpi, out _) == 0 ? dpi / 96.0 : 1;
 
-    public static bool IsButtonDown => (GetAsyncKeyState(1) & 0x8000) != 0;
+    /// Whether the left button is down, and whether either was pressed since last asked: a
+    /// quick click comes and goes between two looks.
+    public static (bool Down, bool Clicked) Buttons()
+    {
+        int left = GetAsyncKeyState(1), right = GetAsyncKeyState(2);
+        return ((left & 0x8000) != 0, ((left | right) & 0x8001) != 0);
+    }
 
     /// While the widget is dragged the keyboard is with another program: Windows hands Esc
     /// over for that long (WM_HOTKEY).
@@ -47,6 +53,10 @@ static partial class Native
             or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "Xaml_WindowedPopupClass" or "");
     }
 
+    /// Windows come and go while they are looked at, so going from one to the next may never
+    /// end by itself.
+    const int Most = 2000;
+
     /// There to be seen. Apps that are suspended and windows on other desktops are cloaked.
     static bool IsShown(nint window) => IsWindowVisible(window) && !IsIconic(window) && !(DwmGetWindowAttribute(window, 14, out int cloaked, 4) == 0 && cloaked != 0);
 
@@ -55,7 +65,8 @@ static partial class Native
     public static void GiveKeyboard(nint before)
     {
         if (before != 0 && IsShown(before) && SetForegroundWindow(before)) return;
-        for (nint window = GetWindow(GetForegroundWindow(), 0); window != 0; window = GetWindow(window, 2))
+        int left = Most;
+        for (nint window = GetWindow(GetForegroundWindow(), 0); window != 0 && left-- > 0; window = GetWindow(window, 2))
             // Not tool windows and ones that never take the keyboard.
             if (IsShown(window) && IsProgram(window) && (GetWindowLongPtrW(window, ExtendedStyle) & 0x08000080) == 0 && SetForegroundWindow(window)) return;
         SetForegroundWindow(GetShellWindow());
@@ -66,12 +77,14 @@ static partial class Native
     public static (bool FullScreen, bool Maximized) Below(nint widget, Point at, System.Drawing.Rectangle display)
     {
         // From the top down, window by window.
-        for (nint window = GetWindow(widget, 0); window != 0; window = GetWindow(window, 2))
+        int left = Most;
+        for (nint window = GetWindow(widget, 0); window != 0 && left-- > 0; window = GetWindow(window, 2))
         {
             if (window == widget || !IsShown(window) || !GetWindowRect(window, out var rect)) continue;
             if (at.X < rect.Left || at.X >= rect.Right || at.Y < rect.Top || at.Y >= rect.Bottom) continue;
-            // Windows that take no clicks.
-            if ((GetWindowLongPtrW(window, ExtendedStyle) & 0x20) != 0) continue;
+            // Windows that take no clicks, and tool windows: what a drawing tool or a game
+            // lays over the whole display.
+            if ((GetWindowLongPtrW(window, ExtendedStyle) & 0x080000A0) != 0) continue;
             if (Kind(window) is "WorkerW" or "Progman") return default;
             if (!IsProgram(window)) continue;
             bool covers = rect.Left <= display.Left && rect.Top <= display.Top && rect.Right >= display.Right && rect.Bottom >= display.Bottom;

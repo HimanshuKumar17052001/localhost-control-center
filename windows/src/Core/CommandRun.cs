@@ -138,19 +138,25 @@ public sealed partial class CommandRun
     }
 
     /// Ctrl-C, so that `docker compose up` takes its containers down and a server closes its
-    /// files. What still runs three seconds later is ended, with everything it started.
+    /// files. Docker gives a container ten seconds; what still runs after twelve is ended,
+    /// with everything it started. So it is at once when asked a second time.
     public void Stop()
     {
         lock (gate)
         {
-            if (ended || stopped) return;
-            stopped = true;
+            if (ended) return;
+            if (!stopped)
+            {
+                stopped = true;
+                Task.Run(async () =>
+                {
+                    if (Interrupt(pid)) await Task.Delay(12000);
+                    End();
+                });
+                return;
+            }
         }
-        Task.Run(async () =>
-        {
-            if (Interrupt(pid)) await Task.Delay(3000);
-            End();
-        });
+        End();
     }
 
     /// At once, for when the app quits.

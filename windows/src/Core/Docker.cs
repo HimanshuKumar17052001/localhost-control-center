@@ -76,7 +76,7 @@ public sealed class Docker : IDisposable
     void Connect(string name)
     {
         if (pipe == name && client is not null) return;
-        client?.Dispose();
+        // The old one is not closed: it may still wait for a container to stop.
         pipe = name;
         client = new HttpClient(new SocketsHttpHandler
         {

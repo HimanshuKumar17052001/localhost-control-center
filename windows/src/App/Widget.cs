@@ -32,8 +32,8 @@ sealed class Widget : Window
 
     public Panel Panel { get; }
     public Action ShowMenu { get; set; } = () => { };
-    /// True while a menu of the app is open; the panel waits for it.
-    public Func<bool> HasMenu { get; set; } = () => false;
+    /// True while a menu of the app is open; the panel waits for it. Told of every click.
+    public Func<bool, bool> HasMenu { get; set; } = _ => false;
 
     public Widget(Model model)
     {
@@ -225,7 +225,8 @@ sealed class Widget : Window
         Native.SetActivatable(handle, false);
         System.Windows.Input.Keyboard.ClearFocus();
         // Once WPF is done moving its own focus, which would bring this window forward again.
-        if (had) Dispatcher.BeginInvoke(() => Native.GiveKeyboard(back), DispatcherPriority.ContextIdle);
+        // And only if it has not gone elsewhere by then, with a click.
+        if (had) Dispatcher.BeginInvoke(() => { if (Native.GetForegroundWindow() == handle) Native.GiveKeyboard(back); }, DispatcherPriority.ContextIdle);
     }
 
     bool IsUnderPointer()
@@ -260,14 +261,15 @@ sealed class Widget : Window
         if (hidden) return;
         // A maximized window has its tabs or its title there: only a lip stays.
         if (maximized != slim && !isOpen) { slim = maximized; if (layout.Edge == Edge.Home) Settle(true); }
-        bool over = IsUnderPointer(), down = Native.IsButtonDown;
+        bool over = IsUnderPointer();
+        var (down, clicked) = Native.Buttons();
         if (!isOpen)
         {
             entered = over && !down && !pressed ? entered ?? DateTime.UtcNow : null;
             if (entered is { } since && (DateTime.UtcNow - since).TotalSeconds >= OpenAfter) SetOpen(true, byHand: false);
             return;
         }
-        bool menu = HasMenu();
+        bool menu = HasMenu(clicked);
         if (over) { left = DateTime.MaxValue; return; }
         // Opened from the menu or the keyboard, it waits for the pointer to come first.
         if (left is null && !down) return;

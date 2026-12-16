@@ -28,9 +28,13 @@ static class RunScript
         if (-not (Test-Path -LiteralPath $lcc.check)) { & $lcc.mark 'unchecked'; exit 1 }
         $lcc.tokens = $null; $lcc.errors = $null
         $lcc.tree = [System.Management.Automation.Language.Parser]::ParseInput($lcc.command, [ref]$lcc.tokens, [ref]$lcc.errors)
+        # What Get-Command finds at a path is called without being looked up again.
+        if ($lcc.command -match 'get-command|gcm' -and $lcc.command -match "[\\/]($($lcc.tools -join '|'))") { & $lcc.mark 'cluster'; exit 1 }
         foreach ($call in $lcc.tree.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
             $words = @($call.CommandElements | ForEach-Object { if ($_ -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $_.Value } else { $_.Extent.Text } })
             for ($i = 0; $i -lt 10 -and ($alias = Get-Alias -Name $words[0] -ErrorAction Ignore); $i++) { $words[0] = $alias.Definition }
+            # A path in a variable cannot be read here, and Start-Process asks nobody.
+            if ($words[0] -eq 'Start-Process' -and $lcc.command -match ($lcc.tools -join '|') -and @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] }).Count) { & $lcc.mark 'cluster'; exit 1 }
             if (($words -join ' ') -match ($lcc.tools -join '|')) {
                 # Not a 0 left over from the profile, should the check not start.
                 $global:LASTEXITCODE = -1
@@ -43,23 +47,34 @@ static class RunScript
         # such as mise may have changed it. Only for what is installed, so nothing looks
         # installed that is not.
         $lcc.front = {
+            if ($lcc.busy) { return }
+            $lcc.busy = $true
             $folders = @($env:PATH -split ';' | Where-Object { $_ -and -not $_.StartsWith($lcc.guard, 'OrdinalIgnoreCase') })
             $env:PATH = $folders -join ';'
             $installed = @($lcc.tools | Where-Object { Get-Command $_ -CommandType Application -ErrorAction Ignore })
-            $env:PATH = (@($installed | ForEach-Object { Join-Path $lcc.guard $_ }) + $folders) -join ';'
+            $lcc.lead = @($installed | ForEach-Object { Join-Path $lcc.guard $_ }) -join ';'
+            $env:PATH = (@($lcc.lead | Where-Object { $_ }) + $folders) -join ';'
+            $lcc.busy = $false
         }
-        # Called by its full path, from a variable or a function, a tool is not looked for on
-        # the PATH: its stand-in takes the call all the same, and runs that copy of it.
-        $ExecutionContext.InvokeCommand.PreCommandLookupAction = {
-            param($name, $found)
-            if ($name -notmatch '[\\/]' -or $name.StartsWith($lcc.guard, 'OrdinalIgnoreCase')) { return }
-            $tool = [IO.Path]::GetFileNameWithoutExtension($name).ToLowerInvariant()
-            if ($lcc.tools -notcontains $tool) { return }
-            $real = $name; $standIn = [IO.Path]::Combine($lcc.guard, $tool, "$tool.exe")
-            $found.CommandScriptBlock = { [Environment]::SetEnvironmentVariable('LCC_GUARD_REAL', $real); try { & $standIn @args } finally { [Environment]::SetEnvironmentVariable('LCC_GUARD_REAL', $null) } }.GetNewClosure()
-            $found.StopSearch = $true
-        }
+        # Called by its full path, from a variable, a function or an alias, a tool is not
+        # looked for on the PATH: its stand-in takes the call all the same, and runs that
+        # copy of it.
+        $lcc.standIns = @{}
+        foreach ($tool in $lcc.tools) { $lcc.standIns[$tool] = $ExecutionContext.InvokeCommand.GetCommand([IO.Path]::Combine($lcc.guard, $tool, "$tool.exe"), 'Application') }
         & $lcc.front
+        $ExecutionContext.InvokeCommand.PostCommandLookupAction = {
+            param($name, $found)
+            $real = $found.Command
+            for ($i = 0; $i -lt 10 -and $real -is [System.Management.Automation.AliasInfo]; $i++) { $real = $real.ResolvedCommand }
+            if ($real -isnot [System.Management.Automation.ApplicationInfo] -and $real -isnot [System.Management.Automation.ExternalScriptInfo]) { return }
+            # A program or a script is about to start, and it looks for its tools itself.
+            if (-not "$env:PATH".StartsWith($lcc.lead, 'OrdinalIgnoreCase')) { & $lcc.front }
+            $tool = [IO.Path]::GetFileNameWithoutExtension($real.Path).ToLowerInvariant()
+            if (-not $lcc.standIns[$tool]) { return }
+            if ($real.Path.StartsWith($lcc.guard, 'OrdinalIgnoreCase')) { [Environment]::SetEnvironmentVariable('LCC_GUARD_REAL', $null); return }
+            [Environment]::SetEnvironmentVariable('LCC_GUARD_REAL', $real.Path)
+            $found.Command = $lcc.standIns[$tool]
+        }
 
         & $lcc.mark 'start'
         if ($lcc.errors.Count) {

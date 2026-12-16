@@ -24,7 +24,7 @@ public class RunTests
         GuardInstaller.Install(() => File.OpenRead(program), guard);
         // Stand-ins for the real tools: they write down how they were called.
         Directory.CreateDirectory(bin);
-        foreach (var tool in (string[])["kubectl", "helm", "tsh"]) File.WriteAllText(Path.Combine(bin, tool + ".cmd"), $"@echo {tool} %*>>\"{calls}\"\r\n@echo {tool} ran: %*\r\n");
+        foreach (var tool in (string[])["kubectl", "helm", "tsh"]) File.WriteAllText(Path.Combine(bin, tool + ".cmd"), $"@echo {tool} %*>>\"{calls}\"\r\n@echo {tool} ran: %*\r\n@if \"%1\"==\"diff\" findstr \"^\"\r\n");
         Environment.SetEnvironmentVariable("PATH", bin + ";" + Environment.GetEnvironmentVariable("PATH"));
         File.WriteAllText(Path.Combine(root, "deploy.cmd"), "@kubectl delete pod x\r\n");
         Directory.CreateDirectory(Path.Combine(root, "api", "src"));
@@ -108,6 +108,38 @@ public class RunTests
         Until(() => Process.GetProcessesByName("PING").Length == 0, 5);
     }
 
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern bool FreeConsole();
+
+    /// Ctrl-C first, so a program can close its files; a second Stop does not wait for it.
+    [TestMethod]
+    public void StopPressesCtrlC()
+    {
+        // The app has no console of its own either.
+        FreeConsole();
+        File.WriteAllText(Path.Combine(root, "serve.py"), "import sys, time\nprint('up', flush=True)\ntry:\n    time.sleep(60)\nexcept KeyboardInterrupt:\n    open(sys.argv[1], 'w').write('closed')\n    time.sleep(float(sys.argv[2]))\n");
+        foreach (var shell in Shells)
+        {
+            var box = Box(shell);
+            foreach (var (name, lingers, again) in new[] { ("quick.txt", 0, false), ("slow.txt", 4, false), ("stuck.txt", 50, true) })
+            {
+                var file = Path.Combine(root, name);
+                Assert.IsTrue(box.Start($"python serve.py '{file}' {lingers}"));
+                var run = box.Runs[0];
+                Until(() => run.Output.Text.Contains("up"));
+                var clock = Stopwatch.StartNew();
+                box.Stop(run);
+                Until(() => File.Exists(file), 5);
+                Assert.IsTrue(run.State == RunState.Stopped || run.IsStopping);
+                if (again) box.Stop(run);
+                Until(() => run.State != RunState.Running, again ? 3 : lingers + 5);
+                Assert.AreEqual(RunState.Stopped, run.State);
+                if (!again) Assert.IsTrue(clock.Elapsed.TotalSeconds >= lingers, "it was left the time it needed");
+                File.Delete(file);
+            }
+            Assert.AreEqual("x", Result(box, "'x'").Output.Text.Trim(), "what starts next is not stopped");
+        }
+    }
+
     /// Every way to hide a change, against a stand-in kubectl: it must never be called
     /// with one.
     [TestMethod]
@@ -122,7 +154,11 @@ public class RunTests
                 // The PATH changed on the way, as by a script that reads it again or by mise.
                 $"$env:PATH = '{bin};' + $env:PATH\n.\\deploy.cmd", $"$env:PATH = '{bin};' + $env:PATH; $k = 'kubectl'\n& $k delete pod x",
                 // The tool by its full path, where no PATH is asked.
-                $"$k = '{bin}\\kubectl.cmd'\n& $k delete pod x", $"function d {{ & '{bin}\\kubectl.cmd' @args }}\nd delete pod x"])
+                $"$k = '{bin}\\kubectl.cmd'\n& $k delete pod x", $"function d {{ & '{bin}\\kubectl.cmd' @args }}\nd delete pod x",
+                $"Set-Alias k '{bin}\\kubectl.cmd'\nk delete pod x", $"Set-Alias k '{bin}\\kubectl.cmd'; Set-Alias kk k; kk delete pod x", $"$k = '{bin}\\kubectl'\n& $k delete pod x",
+                $"$k = '{bin}\\kubectl.cmd'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", $"$c = Get-Command '{bin}\\kubectl.cmd'\n& $c delete pod x",
+                // Changed and used on one line.
+                $"$env:PATH = '{bin};' + $env:PATH; .\\deploy.cmd", $"$env:PATH = '{bin};' + $env:PATH; cmd /c deploy.cmd"])
             {
                 Run? run = null;
                 if (box.Start(command)) { run = box.Runs[0]; Until(() => !box.Runs.Contains(run) || run.State != RunState.Running); }
@@ -136,6 +172,13 @@ public class RunTests
             StringAssert.Contains(read.Output.Text, "kubectl ran: get pods -n");
             Assert.AreEqual(0, read.Code);
             StringAssert.Contains(Result(box, $"$k = '{bin}\\kubectl.cmd'\n& $k get nodes").Output.Text, "kubectl ran: get nodes", "reading by the full path works");
+            // By its full path it gets its arguments and what is piped in as they are, and
+            // another tool after it is still that other tool.
+            string full = $"$k = '{bin}\\kubectl.cmd'\n";
+            StringAssert.Contains(Result(box, full + "& $k get pods,svc -l \"a=b c\"").Output.Text, "kubectl ran: get pods,svc -l");
+            StringAssert.Contains(Result(box, full + "'kind: Pod' | & $k diff -f -").Output.Text, "kind: Pod");
+            StringAssert.Contains(Result(box, $"Set-Alias k '{bin}\\kubectl'\nk get nodes").Output.Text, "kubectl ran: get nodes");
+            StringAssert.Contains(Result(box, full + "& $k get pods | ForEach-Object { helm list }").Output.Text, "helm ran: list");
             StringAssert.Contains(Result(box, "if (Get-Command microk8s -ErrorAction Ignore) { 'there' } else { 'none' }").Output.Text, "none");
         }
     }

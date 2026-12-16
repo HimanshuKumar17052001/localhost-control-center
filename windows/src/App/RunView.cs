@@ -67,7 +67,8 @@ sealed class RunView : Border
         foreach (var part in (UIElement[])[entry, controls, list, refused, rows]) all.Children.Add(part);
         Child = all;
         Box.OutputGrew += run => { if (run.Id == expanded) grew = true; };
-        Box.Finished += run => { if (run.Id == expanded) grew = true; };
+        // It may have made folders.
+        Box.Finished += run => { inside = ("", []); if (run.Id == expanded) grew = true; };
         clock.Tick += (_, _) => Tick();
         Update();
     }
@@ -114,7 +115,12 @@ sealed class RunView : Border
     {
         if (e.Key == Key.Return && Keyboard.Modifiers == ModifierKeys.None) { Start(); e.Handled = true; }
         else if (e.Key == Key.Escape) { Close(); e.Handled = true; }
-        else if (e.Key == Key.Tab && Completions() is [var first, ..]) { Complete(first); e.Handled = true; }
+        else if (e.Key == Key.Tab && Keyboard.Modifiers == ModifierKeys.None && input.Text.StartsWith("cd ", StringComparison.OrdinalIgnoreCase))
+        {
+            // As in a shell, also when no folder fits or the list is still on its way.
+            if (Completions() is [var first, ..]) Complete(first);
+            e.Handled = true;
+        }
     }
 
     void Start()
@@ -338,17 +344,20 @@ sealed class RunView : Border
     void Tick()
     {
         if (!IsVisible) return;
+        bool waits = false;
         foreach (var run in Box.Runs)
         {
             if (!shown.TryGetValue(run.Id, out var row)) continue;
             var took = run.State == RunState.Running ? DateTime.UtcNow - run.Started : run.Took;
-            row.Time.Text = run.State switch { RunState.Running => Words(took), RunState.Stopped => "Stopped", _ when run.Code == 0 => $"Done in {Words(took)}", _ => $"Exit {run.Code}" };
+            row.Time.Text = run.State switch { RunState.Running => run.IsStopping ? "Stopping…" : Words(took), RunState.Stopped => "Stopped", _ when run.Code == 0 => $"Done in {Words(took)}", _ => $"Exit {run.Code}" };
             if (!grew || row.Output is null) continue;
+            // Some of it is selected, to be copied: new text waits that long.
+            if (row.Output.SelectionLength > 0 && row.Output.IsKeyboardFocused) { waits = true; continue; }
             var text = Redact.Text(run.State == RunState.Running ? run.Output.Tail(LiveLines) : run.Output.Text).TrimEnd('\n');
             row.Output.Text = text.Length > 0 ? text : run.State == RunState.Running ? "No output yet" : "No output";
             row.Output.ScrollToEnd();
         }
-        grew = false;
+        grew = waits;
     }
 
     static string Words(TimeSpan time) => time.TotalSeconds < 60 ? $"{Math.Max(1, (int)time.TotalSeconds)}s" : time.TotalMinutes < 60 ? $"{(int)time.TotalMinutes}m {time.Seconds}s" : $"{(int)time.TotalHours}h {time.Minutes}m";

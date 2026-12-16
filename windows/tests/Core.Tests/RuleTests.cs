@@ -10,7 +10,8 @@ public class ClusterRuleTests
     {
         foreach (var text in (string[])["kubectl get pods -n a", "kubectl.exe logs x", "kubectl rollout status deploy/x", "kubectl auth can-i delete pods", "helm list", "helm template .", "kubectl --context prod get pods",
             "tsh login", "tsh kubectl get pods", "minikube start", "wsl kubectl get pods", "git commit -m \"kubectl delete\"", "echo kubectl delete pod x", "npm test", "kubectl", "",
-            "wsl ~ kubectl logs x", "docker run --rm -t app", "docker build -t app .", "docker exec kind kubectl get pods", "minikube status", "wsl bash -c \"for p in a b; do kubectl get pod $p; done\""])
+            "wsl ~ kubectl logs x", "docker run --rm -t app", "docker build -t app .", "docker exec kind kubectl get pods", "minikube status", "wsl bash -c \"for p in a b; do kubectl get pod $p; done\"",
+            "wsl grep -rn kubectl .", "wsl which kubectl helm", "wsl sudo apt install kubectl helm", "cmd /c findstr kubectl README.md", @"cmd /c C:\tools\kubectl.exe get pods", "minikube -p delete status", "az aks command invoke -g a -n b --command \"kubectl get pods\""])
             Assert.IsFalse(ClusterRule.TextChanges(text), text);
     }
 
@@ -23,7 +24,9 @@ public class ClusterRuleTests
             "# don't do this twice\nkubectl delete pod x", "kubectl `\n  delete pod x", "oc delete pod x", "start /b kubectl delete pod x", "x=$(kubectl delete pod x)",
             "wsl ~ kubectl delete pod x", "wsl bash -c \"for p in a b; do kubectl delete pod $p; done\"", "wsl bash -c 'if true; then kubectl delete pod x; fi'", "wsl timeout 60 kubectl delete pod x", "wsl xargs -a pods.txt kubectl delete pod",
             "wsl bash -c \"bash -c 'kubectl delete pod x'\"", "docker exec kind-control-plane kubectl delete pod x", "docker compose exec tools helm upgrade api .", "tsh ssh node kubectl delete pod x", "minikube ssh kubectl delete pod x", "minikube delete",
-            "cmd /c \"if exist x kubectl delete pod x\""])
+            "cmd /c \"if exist x kubectl delete pod x\"",
+            @"cmd /c C:\tools\kubectl.exe delete pod x", @"powershell -Command ""& C:\tools\kubectl.exe delete pod x""", @"cmd /c .\kubectl.exe delete pod x", "wsl bash -c \"kubectl \\\n delete pod x\"", "minikube -p staging delete",
+            "az aks command invoke -g a -n b --command \"kubectl delete pod x\"", "wsl grep -q x a.txt && kubectl delete pod x", "wsl bash -c \"grep $(kubectl delete pod x) y\"", "wsl k\\ubectl delete pod x"])
             Assert.IsTrue(ClusterRule.TextChanges(text), text);
     }
 }

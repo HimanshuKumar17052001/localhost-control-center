@@ -14,6 +14,8 @@ public sealed class Run
     public TimeSpan Took { get; internal set; }
     public OutputText Output { get; } = new();
     internal CommandRun? Process;
+    /// Asked to stop, and still at it.
+    public bool IsStopping => State == RunState.Running && Process?.WasStopped == true;
 }
 
 /// Why a command was not run. `InTerminal`: a terminal can.

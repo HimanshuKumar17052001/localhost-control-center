@@ -22,8 +22,8 @@ To remove it, turn **Start with Windows** off, quit it, and delete the program a
 - **Out of the way:** over a maximized window, whose tabs or title are up there, only a thin strip stays. In full screen it hides.
 - **Ports:** programs of yours can be stopped. Windows can't ask a console program to end nicely, so **Stop** asks once more and then ends it. Windows' own ports are in one row. Ports of other users and Docker's forwarders are listed, never stopped.
 - **Containers** show up while Docker Desktop, Docker Engine or Podman runs.
-- **The run box** (the terminal button) runs PowerShell with your profile: version 7 when you have it, else the one that comes with Windows. Run several at once, or several lines in order (Shift+Enter adds one), which stop at the first that fails. **Stop** presses Ctrl-C, so `docker compose up` takes its containers down, and ends what still runs after three seconds. Click the folder to go to another, or type `cd` with Tab.
-- **Clusters:** a command that may change a Kubernetes cluster is never run from here, also not by a script that the command starts, or in WSL, a container or another machine when the command line shows it. A program that calls `kubectl` by its full path and a script inside WSL are out of reach.
+- **The run box** (the terminal button) runs PowerShell with your profile: version 7 when you have it, else the one that comes with Windows. Run several at once, or several lines in order (Shift+Enter adds one), which stop at the first that fails. **Stop** presses Ctrl-C, so `docker compose up` takes its containers down, and ends what still runs after twelve seconds, or at once when you click it again. Click the folder to go to another, or type `cd` with Tab.
+- **Clusters:** a command that may change a Kubernetes cluster is never run from here, also not by a script that the command starts, or in WSL, a container or another machine when the command line shows it. A program or a `.cmd` script that calls `kubectl` by its full path and a script inside WSL are out of reach.
 
 ## Not there yet
 

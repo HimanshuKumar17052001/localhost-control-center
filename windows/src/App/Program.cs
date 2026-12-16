@@ -28,14 +28,14 @@ static class Program
         using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream) tray.Icon = new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize);
         var menu = tray.ContextMenuStrip = new Forms.ContextMenuStrip();
         // Shown from the panel, the menu does not notice a click in another program.
-        widget.HasMenu = () =>
+        widget.HasMenu = clicked =>
         {
-            if (menu.Visible && Native.IsButtonDown && !Holds(menu, Forms.Cursor.Position)) menu.Close();
+            if (menu.Visible && clicked && !Holds(menu, Forms.Cursor.Position)) menu.Close();
             return menu.Visible;
         };
         tray.ContextMenuStrip.Opening += (_, e) => { Fill(tray.ContextMenuStrip, widget, model, app); e.Cancel = false; };
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) widget.SetOpen(!widget.IsOpen); };
-        widget.ShowMenu = () => { Fill(tray.ContextMenuStrip, widget, model, app); tray.ContextMenuStrip.Show(Forms.Cursor.Position); };
+        widget.ShowMenu = () => { Fill(tray.ContextMenuStrip, widget, model, app); tray.ContextMenuStrip.Show(Forms.Cursor.Position); Native.Buttons(); };
         app.SessionEnding += (_, _) => model.RunBox.StopAll();
         widget.Show();
         app.Run();
