@@ -3,18 +3,21 @@
 //
 //   swiftc Tests/keys/main.swift -o keys && ./keys build/LocalhostControlCenter.app shots
 //
-// Made for GitHub's Macs. It types, clicks and fills the clipboard, so it refuses to run
-// anywhere else.
+// Made for GitHub's Macs: it types, clicks and fills the clipboard. On a Mac that someone
+// uses, `./keys --beside <pid> shots` tests a copy of the app that runs already, with its
+// run box open: the keys go to that process only, it waits until nobody has touched the
+// Mac for a while, and as soon as someone does it ends the copy and puts the clipboard back.
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 
 setvbuf(stdout, nil, _IOLBF, 0)
-guard ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
+let beside = CommandLine.arguments[1] == "--beside" ? pid_t(CommandLine.arguments[2]) : nil
+guard beside != nil || ProcessInfo.processInfo.environment["GITHUB_ACTIONS"] == "true" else {
     print("This types on the Mac it runs on, so it only runs on a test machine.")
     exit(2)
 }
-let bundle = URL(fileURLWithPath: CommandLine.arguments[1]), shots = CommandLine.arguments[2]
+let shots = CommandLine.arguments.last!
 try? FileManager.default.createDirectory(atPath: shots, withIntermediateDirectories: true)
 var failed = 0, taken = 0
 
@@ -43,6 +46,8 @@ func run(_ tool: String, _ arguments: String...) -> String {
 
 func shot(_ name: String) {
     taken += 1
+    // Someone's own windows are not for pictures.
+    guard beside == nil else { return }
     run("/usr/sbin/screencapture", "-x", "\(shots)/\(String(format: "%02d", taken))-\(name.replacingOccurrences(of: " ", with: "-")).png")
 }
 
@@ -57,13 +62,49 @@ func check(_ name: String, _ found: @autoclosure () -> String?, is wanted: Strin
     check(name, passed, "\((found() ?? "nothing").prefix(160)) instead of \(wanted.prefix(160))")
 }
 
+// MARK: - Someone at the Mac
+
+/// Seconds since the keyboard, the mouse or the trackpad was touched.
+func idle() -> Double { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) }
+let saved = (NSPasteboard.general.pasteboardItems ?? []).map { item in
+    item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { $0[$1] = item.data(forType: $1) }
+}
+
+func putBack() {
+    NSPasteboard.general.clearContents()
+    NSPasteboard.general.writeObjects(saved.map { types in
+        let item = NSPasteboardItem()
+        types.forEach { item.setData($1, forType: $0) }
+        return item
+    })
+}
+
+if let beside {
+    print("waiting until nobody uses the Mac")
+    guard until(1500, { idle() > 20 }) else { print("someone is at the Mac"); kill(beside, SIGTERM); exit(75) }
+    Thread.detachNewThread {
+        while true {
+            usleep(15_000)
+            guard idle() < 1 else { continue }
+            kill(beside, SIGKILL)
+            putBack()
+            print("stopped: someone is back at the Mac")
+            exit(75)
+        }
+    }
+}
+
 // MARK: - Keys, mouse and clipboard
+
+func send(_ event: CGEvent) {
+    if let beside { event.postToPid(beside) } else { event.post(tap: .cghidEventTap) }
+}
 
 func key(_ code: Int, _ flags: CGEventFlags = []) {
     for down in [true, false] {
         let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(code), keyDown: down)!
         event.flags = flags
-        event.post(tap: .cghidEventTap)
+        send(event)
         usleep(20_000)
     }
     pause(0.25)
@@ -78,7 +119,7 @@ func type(_ text: String) {
             let event = CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: down)!
             event.flags = []
             event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: &units)
-            event.post(tap: .cghidEventTap)
+            send(event)
             usleep(8000)
         }
     }
@@ -173,46 +214,43 @@ func clear() {
 
 // MARK: - The machine
 
-print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), may use the keyboard: \(AXIsProcessTrusted()), may post: \(CGPreflightPostEventAccess())")
-let home = FileManager.default.homeDirectoryForCurrentUser.path
-// What a Mac may do to typed text: none of it belongs in a command.
-for name in ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled", "WebAutomaticSpellingCorrectionEnabled"] {
-    run("/usr/bin/defaults", "write", "-g", name, "-bool", "true")
-}
-run("/usr/bin/defaults", "write", "dev.localhostcontrolcenter.app", "checkForUpdates", "-bool", "false")
-
-let mine = "mine, not to be touched\n", note = "\(NSTemporaryDirectory())behind.txt"
-try mine.write(toFile: note, atomically: true, encoding: .utf8)
-run("/usr/bin/open", "-a", "TextEdit", note)
-until(20) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
-pause(2)
-let editor = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" }!
+print("macOS \(ProcessInfo.processInfo.operatingSystemVersionString), may read the screen: \(AXIsProcessTrusted()), may post keys: \(CGPreflightPostEventAccess())")
+let mine = "mine, not to be touched\n"
+var editor: NSRunningApplication?
 let editorText = { () -> String? in
-    all(AXUIElementCreateApplication(editor.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole }.flatMap { value($0, kAXValueAttribute) as? String }
+    editor.flatMap { editor in all(AXUIElementCreateApplication(editor.processIdentifier)).first { value($0, kAXRoleAttribute) as? String == kAXTextAreaRole } }.flatMap { value($0, kAXValueAttribute) as? String }
 }
-check("TextEdit is behind it", editorText(), is: mine)
-
-let server = Process()
-server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
-server.arguments = ["-m", "http.server", "4917", "--bind", "127.0.0.1"]
-server.standardError = FileHandle.nullDevice
-try server.run()
-
-run("/usr/bin/open", "-g", bundle.path, "--args", "--open-panel")
-var pid: pid_t = 0
-until(20) {
-    pid = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "dev.localhostcontrolcenter.app" }?.processIdentifier ?? 0
-    return pid != 0
+var pid = beside ?? 0
+if beside == nil {
+    let note = "\(NSTemporaryDirectory())behind.txt"
+    try mine.write(toFile: note, atomically: true, encoding: .utf8)
+    run("/usr/bin/open", "-a", "TextEdit", note)
+    until(20) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
+    pause(2)
+    editor = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" }
+    check("TextEdit is behind it", editorText(), is: mine)
+    // What a Mac may do to typed text: none of it belongs in a command.
+    let corrections = ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled"]
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+    process.arguments = ["-g", CommandLine.arguments[1], "--args", "--open-panel", "-checkForUpdates", "NO"] + corrections.flatMap { ["-\($0)", "YES"] }
+    try process.run()
+    until(20) {
+        pid = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "dev.localhostcontrolcenter.app" }?.processIdentifier ?? 0
+        return pid != 0
+    }
 }
 app = AXUIElementCreateApplication(pid)
+AXUIElementSetMessagingTimeout(app, 3)
 let isRunning = { kill(pid, 0) == 0 }
-until(20) { find("Run a command", role: kAXButtonRole) != nil }
+check("the panel is open", until(20) { find("Run a command", role: kAXButtonRole) != nil })
 pause(1)
 shot("panel")
-if let button = find("Run a command", role: kAXButtonRole) { point(CGPoint(x: middle(button).x + 60, y: middle(button).y + 60)) }
+if beside == nil, let button = find("Run a command", role: kAXButtonRole) { point(CGPoint(x: middle(button).x + 60, y: middle(button).y + 60)) }
 press("Run a command")
 until(5) { text != nil }
 check("the run box has the keyboard", text, is: "")
+guard text != nil else { print("nothing to type in"); if beside != nil { putBack() }; kill(pid, SIGTERM); exit(1) }
 
 // MARK: - The run box
 
@@ -323,7 +361,7 @@ clear()
 type("still here")
 check("and the field still works", text, is: "still here")
 clear()
-if let output {
+if let output, beside == nil {
     clipboard = "before"
     let box = frame(output)
     click(CGPoint(x: box.minX + 12, y: box.minY + 7), times: 2)
@@ -363,6 +401,8 @@ func layout(_ id: String) -> Bool {
 
 press("Run")
 clear()
+// The keyboard layout is the whole Mac's, and so are the app and the keys behind the panel.
+if beside == nil {
 for (name, id, a) in [("French", "com.apple.keylayout.French", kVK_ANSI_Q), ("Russian", "com.apple.keylayout.Russian", kVK_ANSI_A), ("Devanagari", "com.apple.keylayout.Devanagari-QWERTY", kVK_ANSI_A), ("Dvorak", "com.apple.keylayout.Dvorak", kVK_ANSI_A)] {
     guard field != nil, layout(id) else { print("SKIP  \(name)"); continue }
     clear()
@@ -378,7 +418,7 @@ clear()
 type("x")
 for (name, code) in [("Q", kVK_ANSI_Q), ("W", kVK_ANSI_W), ("H", kVK_ANSI_H), ("M", kVK_ANSI_M), ("N", kVK_ANSI_N), ("S", kVK_ANSI_S), ("P", kVK_ANSI_P)] {
     command(code)
-    check("Command-\(name) quits, closes and hides nothing", isRunning() && !editor.isTerminated && !editor.isHidden && editorText() == mine, editorText() ?? "no text")
+    check("Command-\(name) quits, closes and hides nothing", isRunning() && editor?.isTerminated == false && editor?.isHidden == false && editorText() == mine, editorText() ?? "no text")
 }
 shot("before-closing")
 clear()
@@ -394,8 +434,9 @@ command(kVK_ANSI_V)
 check("closed, the shortcuts are TextEdit's again", editorText(), is: "pasted")
 command(kVK_ANSI_Z)
 shot("closed")
+}
 
-server.terminate()
+if beside != nil { putBack() }
 kill(pid, SIGTERM)
 check("it quits", until(8) { !isRunning() })
 print("\(failed) failed")

@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var termination: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.mainMenu = EditMenu.make()
         quitOnTermination()
         hookInstallError = HookInstaller.install()
         DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }

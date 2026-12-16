@@ -499,7 +499,8 @@ private struct FieldKeys: ViewModifier {
             content.onKeyPress(keys: [.upArrow, .downArrow, .tab, .return]) { press in
                 switch press.key {
                 case .upArrow, .downArrow:
-                    guard listCount > 0, !isMultiline else { return .ignored }
+                    // With Shift, Option or Command they select and move in the text.
+                    guard listCount > 0, !isMultiline, press.modifiers.isDisjoint(with: [.shift, .option, .command, .control]) else { return .ignored }
                     move(press.key == .downArrow ? 1 : -1)
                     return .handled
                 case .tab:
