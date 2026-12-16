@@ -13,7 +13,7 @@ public static class U {
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string name);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string name);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint what, uint n, string s, uint how);
@@ -78,11 +78,14 @@ function Click_($pattern, $times = 1) {
 function Keys($text) { if ((Front) -ne 'Localhost Control Center') { Click_ '^Command$' }; if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
 function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
 # On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer to
-# update takes the keyboard: that window is minimized, and Notepad has the keyboard again.
+# update takes the keyboard: those windows are minimized, and Notepad has the keyboard again.
 $wsl = 'C:\Windows\system32\wsl.exe'
 function Calm {
-  for ($i = 0; $i -lt 5 -and ($w = [U]::FindWindow([NullString]::Value, $wsl)) -ne [IntPtr]::Zero -and -not [U]::IsIconic($w); $i++) { [void][U]::ShowWindow($w, 6); Start-Sleep -m 400 }
-  Away; Button $true; Button $false; Start-Sleep -m 300
+  for ($i = 0; $i -lt 4; $i++) {
+    $w = [IntPtr]::Zero; while (($w = [U]::FindWindowEx([IntPtr]::Zero, $w, [NullString]::Value, $wsl)) -ne [IntPtr]::Zero) { if (-not [U]::IsIconic($w)) { [void][U]::ShowWindow($w, 6); Start-Sleep -m 400 } }
+    Away; Button $true; Button $false; Start-Sleep -m 300
+    if ((Front) -match 'Notepad') { return }
+  }
 }
 function Has($window) { Until 3 { (Front) -in $window, $wsl } }
 function Close_ { Away; Until 3 { Small } | Out-Null }
