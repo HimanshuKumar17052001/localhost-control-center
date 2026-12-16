@@ -63,10 +63,11 @@ jobs:
       - name: Build
         run: |
           ./scripts/build-app.sh --adhoc
-          swiftc Tests/keys/main.swift -o keys
+          swiftc Tests/keys/main.swift -o "$RUNNER_TEMP/keys"
       - name: Press keys
         timeout-minutes: 25
-        run: ./keys build/LocalhostControlCenter.app shots
+        run: |
+          "$RUNNER_TEMP/keys" build/LocalhostControlCenter.app shots
       - uses: actions/upload-artifact@v6
         if: always()
         with:

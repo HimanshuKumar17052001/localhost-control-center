@@ -372,11 +372,15 @@ final class QuickCommandRunTests: XCTestCase {
     }
 
     func testTextTooLongForTheBox() {
-        XCTAssertNil(QuickCommand.tooLong(""))
-        XCTAssertNil(QuickCommand.tooLong(Array(repeating: "echo a", count: 200).joined(separator: "\n")))
-        XCTAssertNil(QuickCommand.tooLong(Array(repeating: "echo a", count: 200).joined(separator: "\r\n")))
-        XCTAssertEqual(QuickCommand.tooLong(String(repeating: "\n", count: 9999)), "That is \(10_000.formatted()) lines, and this box takes up to 200. Save it as a file and run that instead.")
-        XCTAssertNil(QuickCommand.tooLong(String(repeating: "é", count: 16_000)), "characters, not bytes")
-        XCTAssertEqual(QuickCommand.tooLong(String(repeating: "é", count: 16_001)), "That is \(16_001.formatted()) characters, and this box takes up to \(16_000.formatted()). Save it as a file and run that instead.")
+        func lines(_ count: Int, _ line: String) -> String { Array(repeating: line, count: count).joined(separator: "\n") }
+        for text in ["", lines(200, "echo a"), lines(200, "echo a") + "\n", lines(200, "echo a\r") + "\n", String(repeating: "é", count: 16_000),
+                     lines(200, "echo → … ─ ж"), lines(70, "echo 🚀"), lines(20, "# यह एक टिप्पणी है")] {
+            XCTAssertNil(QuickCommand.tooLong(text), "\(text.prefix(20))")
+        }
+        XCTAssertEqual(QuickCommand.tooLong(lines(201, "a")), "That would be 201 lines, and this box takes up to 200. Save it as a file and run that instead.")
+        XCTAssertEqual(QuickCommand.tooLong(String(repeating: "é", count: 16_001)), "That would be \(16_001.formatted()) characters, and this box takes up to \(16_000.formatted()). Save it as a file and run that instead.")
+        for text in [lines(150, "echo 🚀"), lines(50, "# यह एक टिप्पणी है"), lines(100, "echo 完成")] {
+            XCTAssertTrue(QuickCommand.tooLong(text)?.contains("emoji or non-Latin letters") == true, "\(text.prefix(20))")
+        }
     }
 }

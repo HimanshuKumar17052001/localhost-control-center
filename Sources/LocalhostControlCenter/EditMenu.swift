@@ -34,26 +34,40 @@ enum EditMenu {
     }
 }
 
-/// Turns down a paste that is too long for the app's fields. Command-V and a field's own
-/// menu both pass here, before the text does: once it is in a field, macOS measures all
-/// of it, and the panel stands still for minutes.
+/// The text fields' part of every shortcut and of a field's own menu: both pass here.
+///
+/// - A paste that is too long is turned down before the text is in the field, where macOS
+///   would measure all of it while the panel stands still.
+/// - After an undo the field tells its owner. macOS does not: an empty field would still
+///   run the command that Command-Z took out of it.
 final class PanelApplication: NSApplication {
-    /// Asked about text for the run box, which says why when it does not take it.
+    /// Asked about what the run box would hold; it says why when it does not take it.
     var runBoxRefuses: (String) -> Bool = { _ in false }
 
     override func sendAction(_ action: Selector, to target: Any?, from sender: Any?) -> Bool {
-        if action == #selector(NSText.paste(_:)) || action == #selector(NSTextView.pasteAsPlainText(_:)),
-           let field = (keyWindow?.firstResponder as? NSTextView)?.delegate as? NSTextField,
-           let text = NSPasteboard.general.string(forType: .string), refuses(text, field) {
-            return true
+        guard let editor = keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor, let field = editor.delegate as? NSTextField else {
+            return super.sendAction(action, to: target, from: sender)
         }
-        return super.sendAction(action, to: target, from: sender)
+        switch action {
+        case #selector(NSText.paste(_:)), #selector(NSTextView.pasteAsPlainText(_:)):
+            if let text = NSPasteboard.general.string(forType: .string), refuses(text, editor, isRunBox: PanelApplication.isRunBox(field)) { return true }
+            return super.sendAction(action, to: target, from: sender)
+        case Selector(("undo:")), Selector(("redo:")):
+            let done = super.sendAction(action, to: target, from: sender)
+            editor.didChangeText()
+            return done
+        default:
+            return super.sendAction(action, to: target, from: sender)
+        }
     }
 
-    private func refuses(_ text: String, _ field: NSTextField) -> Bool {
-        // The run box is the only field of several lines.
-        guard field.usesSingleLineMode else { return runBoxRefuses(text) }
-        guard QuickCommand.tooLong(text) != nil else { return false }
+    /// The only field of several lines.
+    static func isRunBox(_ field: NSTextField) -> Bool { field.cell?.wraps == true }
+
+    private func refuses(_ text: String, _ editor: NSTextView, isRunBox: Bool) -> Bool {
+        let after = (editor.string as NSString).replacingCharacters(in: editor.selectedRange(), with: text)
+        if isRunBox { return runBoxRefuses(after) }
+        guard QuickCommand.tooLong(after) != nil else { return false }
         NSSound.beep()
         return true
     }

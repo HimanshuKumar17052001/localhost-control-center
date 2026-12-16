@@ -47,9 +47,9 @@ final class QuickRunStore: ObservableObject {
     @Published var command = "" {
         didSet {
             guard command != oldValue else { return }
-            guard refusesPaste(command) else { return refreshListing() }
-            // Dragged or dictated in: PanelApplication stops a paste before this. The field
-            // would go on showing the text, so a new one is made.
+            guard refuses(command) else { return refreshListing() }
+            // Typed, dragged or dictated in: PanelApplication stops a paste before this. The
+            // field would go on showing the text, so a new one is made.
             command = oldValue
             fieldID += 1
             focusRequest += 1
@@ -142,6 +142,8 @@ final class QuickRunStore: ObservableObject {
     func toggle() { isOpen ? close() : open() }
 
     func pick(_ suggestion: CommandSuggestion) {
+        // Not its folder either: what is in the field would run there.
+        guard !refuses(suggestion.command) else { return }
         command = suggestion.command
         if let folder = suggestion.folder { self.folder = folder }
         focusRequest += 1
@@ -392,7 +394,7 @@ final class QuickRunStore: ObservableObject {
     func dismissRefusal() { refused = nil }
 
     /// Too long for the field: says so, and leaves what is there.
-    func refusesPaste(_ text: String) -> Bool {
+    func refuses(_ text: String) -> Bool {
         guard let message = QuickCommand.tooLong(text) else { return false }
         refused = Refused(message: message)
         return true

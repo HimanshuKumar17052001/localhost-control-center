@@ -2,7 +2,9 @@
 // what is pasted, and that no key ever lands in the app behind it, here a small text window
 // of its own (`keys --behind`): TextEdit often opens no document on GitHub's Macs.
 //
-//   swiftc Tests/keys/main.swift -o keys && ./keys build/LocalhostControlCenter.app shots
+//   swiftc Tests/keys/main.swift -o /tmp/keys && /tmp/keys build/LocalhostControlCenter.app shots
+//
+// (Not in this folder: beside Resources/Info.plist, macOS takes the program for the app.)
 //
 // Made for GitHub's Macs: it types, clicks and fills the clipboard. On a Mac that someone
 // uses, `./keys --beside <pid> shots` tests a copy of the app that runs already, with its
@@ -88,8 +90,9 @@ func check(_ name: String, _ found: @autoclosure () -> String?, is wanted: Strin
 
 // MARK: - Someone at the Mac
 
-/// Seconds since the keyboard, the mouse or the trackpad was touched.
-func idle() -> Double { CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: CGEventType(rawValue: ~0)!) }
+/// Seconds since the keyboard, the mouse or the trackpad was touched. Not of the HID state,
+/// which counts the keys this sends to the app as well.
+func idle() -> Double { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!) }
 let saved = (NSPasteboard.general.pasteboardItems ?? []).map { item in
     item.types.reduce(into: [NSPasteboard.PasteboardType: Data]()) { $0[$1] = item.data(forType: $1) }
 }
@@ -262,7 +265,7 @@ if beside == nil {
     process.arguments = ["-g", CommandLine.arguments[1], "--args", "--open-panel", "-checkForUpdates", "NO"] + corrections.flatMap { ["-\($0)", "YES"] }
     try process.run()
     until(20) {
-        pid = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "dev.localhostcontrolcenter.app" }?.processIdentifier ?? 0
+        pid = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "dev.localhostcontrolcenter.app" && $0.bundleURL?.pathExtension == "app" }?.processIdentifier ?? 0
         return pid != 0
     }
 }
@@ -296,6 +299,13 @@ command(kVK_ANSI_Z)
 check("Command-Z undoes it", text, is: "")
 command(kVK_ANSI_Z, .maskShift)
 check("Shift-Command-Z does it again", text, is: "echo one two")
+// What is run is what shows, also after an undo.
+command(kVK_ANSI_Z)
+check("undone again", text, is: "")
+key(kVK_Return)
+pause(2)
+check("an undone command does not run", find("Done in") == nil && find("Remove it from") == nil)
+command(kVK_ANSI_Z, .maskShift)
 shot("run-box")
 
 clear()
@@ -381,6 +391,22 @@ if beside == nil, let field {
 key(kVK_RightArrow, .maskCommand)
 type(" -a")
 check("and goes on", text, is: "ls -a")
+clear()
+clipboard = lines(150)
+command(kVK_ANSI_V)
+clipboard = "\n" + lines(100)
+command(kVK_ANSI_V)
+check("150 lines and 100 more are too many", text, is: lines(150))
+press("Dismiss")
+clear()
+clipboard = lines(200)
+command(kVK_ANSI_V)
+key(kVK_Return, .maskAlternate)
+type("x")
+check("so is a line typed below 200", text, is: lines(200) + "\n")
+key(kVK_Delete)
+check("with the cursor left at the end", text, is: lines(200))
+press("Dismiss")
 clear()
 
 NSPasteboard.general.clearContents()

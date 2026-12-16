@@ -32,7 +32,7 @@ final class EditMenuTests: XCTestCase {
         // The field may be a new one after each step.
         func editor() throws -> NSTextView {
             let field = try XCTUnwrap(textField(in: window.contentView))
-            XCTAssertFalse(field.usesSingleLineMode, "how PanelApplication knows the run box")
+            XCTAssertTrue(PanelApplication.isRunBox(field))
             if field.currentEditor() == nil { window.makeFirstResponder(field) }
             return try XCTUnwrap(field.currentEditor() as? NSTextView)
         }
@@ -47,9 +47,13 @@ final class EditMenuTests: XCTestCase {
         try insert((1...400).map { "\nline \($0)" }.joined())
         XCTAssertEqual(store.command, "git status", "what was there stays")
         XCTAssertEqual(try editor().string, "git status", "and shows")
-        XCTAssertEqual(store.refused?.message, "That is 401 lines, and this box takes up to 200. Save it as a file and run that instead.")
+        XCTAssertEqual(store.refused?.message, "That would be 401 lines, and this box takes up to 200. Save it as a file and run that instead.")
         try insert(" -s")
         XCTAssertEqual(store.command, "git status -s")
+
+        store.browse()
+        spin()
+        XCTAssertFalse(PanelApplication.isRunBox(try XCTUnwrap(textField(in: window.contentView))), "a field of one line")
     }
 
     private func textField(in view: NSView?) -> NSTextField? {
