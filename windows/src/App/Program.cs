@@ -11,9 +11,13 @@ static class Program
     [STAThread]
     static void Main(string[] args)
     {
+#if BROKEN
+        Environment.Exit(1);
+#endif
         // Another folder for its files, so a test does not touch the installed copy's.
         var folder = args is ["--data", var other, ..] ? System.IO.Path.GetFullPath(other) : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalhostControlCenter");
-        using var only = new System.Threading.Mutex(true, "LocalhostControlCenter " + folder.ToLowerInvariant().Replace('\\', '/'), out bool first);
+        var lockName = "LocalhostControlCenter " + folder.ToLowerInvariant().Replace('\\', '/');
+        var only = new System.Threading.Mutex(true, lockName, out bool first);
         if (!first) return;
         // What went wrong, for a bug report; it stays on this PC.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -37,10 +41,24 @@ static class Program
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) widget.SetOpen(!widget.IsOpen); };
         widget.ShowMenu = () => { Fill(tray.ContextMenuStrip, widget, model, app); tray.ContextMenuStrip.Show(Forms.Cursor.Position); Native.Buttons(); };
         app.SessionEnding += (_, _) => model.RunBox.StopAll();
+        using var updates = Program.updates = new Updates(model)
+        {
+            Arguments = args is ["--data", ..] ? args[..2] : [],
+            IsQuiet = asked => !menu.Visible && widget.IsQuiet(Updates.Quiet, asked),
+            // One copy at a time: the next one needs the lock and the place on the screen.
+            Leave = () => { tray.Visible = false; widget.StepAside(true); only.ReleaseMutex(); only.Dispose(); },
+            Return = () => { only = new System.Threading.Mutex(true, lockName); widget.StepAside(false); tray.Visible = true; },
+            Quit = app.Shutdown,
+        };
         widget.Show();
+        if (Array.IndexOf(args, "--works") is >= 0 and var at && at + 1 < args.Length) updates.Confirm(args[at + 1]);
+        else updates.CleanUp();
         app.Run();
+        only.Dispose();
         tray.Visible = false;
     }
+
+    static Updates updates = null!;
 
     static bool Holds(Forms.ToolStripDropDown menu, System.Drawing.Point at) =>
         menu.Visible && (menu.Bounds.Contains(at) || menu.Items.OfType<Forms.ToolStripMenuItem>().Any(item => item.HasDropDownItems && Holds(item.DropDown, at)));
@@ -56,9 +74,12 @@ static class Program
         position.DropDownItems.Add(new Forms.ToolStripMenuItem("Or drag it there, along any edge") { Enabled = false });
         menu.Items.Add(position);
         menu.Items.Add(new Forms.ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStart()) { Checked = StartsWithWindows });
+        menu.Items.Add(new Forms.ToolStripMenuItem("Update Automatically", null, (_, _) => updates.ItsOwnWay = !updates.ItsOwnWay) { Checked = updates.ItsOwnWay });
+        if (updates.Offered is { } offered) menu.Items.Add($"Update to {offered.Version}", null, async (_, _) => await updates.Install());
         menu.Items.Add(new Forms.ToolStripSeparator());
+        menu.Items.Add(new Forms.ToolStripMenuItem($"Version {Updates.Current}") { Enabled = false });
         menu.Items.Add(new Forms.ToolStripMenuItem(model.Containers is null ? "Docker: not running" : "Docker: connected") { Enabled = false });
-        menu.Items.Add("Releases on GitHub", null, (_, _) => Process.Start(new ProcessStartInfo("https://github.com/HimanshuKumar17052001/localhost-control-center/releases") { UseShellExecute = true }));
+        menu.Items.Add("Releases on GitHub", null, (_, _) => Process.Start(new ProcessStartInfo(Updater.Releases.ToString()) { UseShellExecute = true }));
         menu.Items.Add("Quit Localhost Control Center", null, (_, _) => app.Shutdown());
     }
 

@@ -29,6 +29,7 @@ sealed class Widget : Window
     int ticks;
     Native.Point grabbed;
     DateTime? entered, left;
+    DateTime used = DateTime.UtcNow;
 
     public Panel Panel { get; }
     public Action ShowMenu { get; set; } = () => { };
@@ -186,12 +187,25 @@ sealed class Widget : Window
 
     public bool IsOpen => isOpen;
 
+    /// Nobody has used it for a while, and nothing would be lost if it started again: output
+    /// in the run box is left for half an hour.
+    public bool IsQuiet(TimeSpan quiet, bool asked) => !isOpen && !pressed && !carried && model.RunBox.Running == 0 && !Panel.RunView.HasText
+        && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 ? quiet : TimeSpan.FromMinutes(30)));
+
+    /// Out of sight while the next version starts.
+    public void StepAside(bool aside)
+    {
+        watch.IsEnabled = !aside;
+        if (aside) Hide(); else { Show(); Settle(false); }
+    }
+
     /// `byHand`: a click or the menu, not the pointer alone.
     public void SetOpen(bool open, bool byHand = true)
     {
         (entered, left) = (null, null);
         if (isOpen == open) return;
         isOpen = model.IsOpen = open;
+        used = DateTime.UtcNow;
         if (!open) TakeKeyboard(false);
         if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
         Shape(true);

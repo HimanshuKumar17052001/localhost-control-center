@@ -12,7 +12,7 @@ A preview of the [Mac app](../README.md) for Windows 10 and 11: your ports, cont
 2. Unpack it where it should stay, and start `LocalhostControlCenter.exe`. It needs nothing else installed, and no administrator rights.
 3. The app isn't signed yet, so Windows warns before the first start: choose **More info**, then **Run anyway**.
 
-Its menu is under the icon in the notification area and behind **⋯** in the panel: **Position**, **Start with Windows** and **Quit** are there.
+Its menu is under the icon in the notification area and behind **⋯** in the panel: **Position**, **Start with Windows**, **Update Automatically** and **Quit** are there.
 
 To remove it, turn **Start with Windows** off, quit it, and delete the program and `%LOCALAPPDATA%\LocalhostControlCenter`.
 
@@ -25,9 +25,16 @@ To remove it, turn **Start with Windows** off, quit it, and delete the program a
 - **The run box** (the terminal button) runs PowerShell with your profile: version 7 when you have it, else the one that comes with Windows. Run several at once, or several lines in order (Shift+Enter adds one), which stop at the first that fails. **Stop** presses Ctrl-C, so `docker compose up` takes its containers down, and ends what still runs after twelve seconds, or at once when you click it again. Click the folder to go to another, or type `cd` with Tab.
 - **Clusters:** a command that may change a Kubernetes cluster is never run from here, also not by a script that the command starts, or in WSL, a container or another machine when the command line shows it. A program or a `.cmd` script that calls `kubectl` by its full path and a script inside WSL are out of reach.
 
+## Updates
+
+The app updates itself: no click, no installer. It looks on GitHub a minute after it starts and every six hours, downloads a newer version, compares it with the checksum GitHub gives for it, and starts it when you aren't using the panel and nothing runs in the run box. The version you have steps aside for that and only ends once the new one works; otherwise it simply goes on.
+
+- **Deciding yourself:** turn off **Update Automatically** in the menu. It then says **Update to 0.x.y** when there is one.
+- **When it waits:** on a metered connection, and where your account may not change the program's folder.
+
 ## Not there yet
 
-Coding agents, worktrees, command toasts, kubectl and AWS context, and updates from inside the app are on the Mac only so far. It also needs more testing on several screens and with scaling above 100%.
+Coding agents, worktrees, command toasts, and kubectl and AWS context are on the Mac only so far. It also needs more testing on several screens and with scaling above 100%.
 
 ## Build and test
 
@@ -39,7 +46,7 @@ $env:LCC_GUARD_EXE = Resolve-Path windows/obj/guard-*/guard.exe
 dotnet run --project windows/tests/Core.Tests        # the rules, with real PowerShell and a stand-in kubectl
 ```
 
-`windows/tests/ui/drive.ps1` drives the built app with the real mouse and checks what is on the screen. It closes and moves windows, so it's made for a test machine: GitHub runs it on Windows 11 and Windows Server 2025 for every change here.
+`windows/tests/ui/drive.ps1` drives the built app with the real mouse and checks what is on the screen. It closes and moves windows, so it's made for a test machine: GitHub runs it on Windows 11 and Windows Server 2025 for every change here, and `update.ps1` beside it, in which the app updates itself.
 
 - **`src/Core`**: everything without a window: ports, Docker, running commands, the cluster rule, and where the bar can stand.
 - **`src/App`**: the window, the panel and the run box (WPF, in code).
