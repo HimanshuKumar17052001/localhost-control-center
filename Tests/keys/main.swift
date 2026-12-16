@@ -170,8 +170,9 @@ func frame(_ element: AXUIElement) -> CGRect {
 
 func middle(_ element: AXUIElement) -> CGPoint { let box = frame(element); return CGPoint(x: box.midX, y: box.midY) }
 
+/// Everything in an app's windows, not the menus: the Apple menu is one of them.
 func all(_ element: AXUIElement, _ depth: Int = 0) -> [AXUIElement] {
-    guard depth < 40 else { return [] }
+    guard depth < 40, value(element, kAXRoleAttribute) as? String != kAXMenuBarRole else { return [] }
     return [element] + ((value(element, kAXChildrenAttribute) as? [AXUIElement]) ?? []).flatMap { all($0, depth + 1) }
 }
 
@@ -225,10 +226,10 @@ if beside == nil {
     let note = "\(NSTemporaryDirectory())behind.txt"
     try mine.write(toFile: note, atomically: true, encoding: .utf8)
     run("/usr/bin/open", "-a", "TextEdit", note)
-    until(20) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
-    pause(2)
+    // A machine that was just started can take minutes for this.
+    until(120) { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" }
     editor = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "com.apple.TextEdit" }
-    check("TextEdit is behind it", editorText(), is: mine)
+    check("TextEdit is behind it", until(120) { editorText() == mine }, editorText() ?? "nothing")
     // What a Mac may do to typed text: none of it belongs in a command.
     let corrections = ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled"]
     let process = Process()
@@ -243,7 +244,7 @@ if beside == nil {
 app = AXUIElementCreateApplication(pid)
 AXUIElementSetMessagingTimeout(app, 3)
 let isRunning = { kill(pid, 0) == 0 }
-check("the panel is open", until(20) { find("Run a command", role: kAXButtonRole) != nil })
+check("the panel is open", until(180) { find("Run a command", role: kAXButtonRole) != nil })
 pause(1)
 shot("panel")
 if beside == nil, let button = find("Run a command", role: kAXButtonRole) { point(CGPoint(x: middle(button).x + 60, y: middle(button).y + 60)) }
@@ -399,8 +400,24 @@ func layout(_ id: String) -> Bool {
     return TISSelectInputSource(source) == noErr
 }
 
-press("Run")
+until(3) { text != nil }
+
+// MARK: - Rows
+
+// Without a text being edited, Command-C is the focused row's.
 clear()
+key(kVK_Escape)
+until(3) { find("Run a command", role: kAXTextFieldRole) == nil }
+clipboard = "before"
+for _ in 1...30 where clipboard == "before" {
+    key(kVK_Tab)
+    command(kVK_ANSI_C)
+}
+check("Command-C copies the row that Tab is on", clipboard != "before" && clipboard?.isEmpty == false, clipboard ?? "nothing")
+print("      it copied \((clipboard ?? "").prefix(60).debugDescription)")
+press("Run a command")
+until(3) { text != nil }
+
 // The keyboard layout is the whole Mac's, and so are the app and the keys behind the panel.
 if beside == nil {
 for (name, id, a) in [("French", "com.apple.keylayout.French", kVK_ANSI_Q), ("Russian", "com.apple.keylayout.Russian", kVK_ANSI_A), ("Devanagari", "com.apple.keylayout.Devanagari-QWERTY", kVK_ANSI_A), ("Dvorak", "com.apple.keylayout.Dvorak", kVK_ANSI_A)] {
