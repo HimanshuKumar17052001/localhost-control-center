@@ -66,7 +66,9 @@ Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker -ErrorAction Ignore | 
 Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 for ($i = 0; $i -lt 5 -and (Front) -in 'Search', 'Start'; $i++) { Key 27; Start-Sleep 1 }
 
-$data = Join-Path $Out 'data'; $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
+$data = Join-Path $Out 'data'
+trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Content "$data\errors.txt" | Select-Object -First 25 | Write-Host }; Write-Host "app running: $(-not $app.HasExited)"; break }
+$work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
 $server = Start-Process python -ArgumentList '-m', 'http.server', 3000, '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
 $notepad = Start-Process notepad -PassThru; Start-Sleep 3
 To 500 600

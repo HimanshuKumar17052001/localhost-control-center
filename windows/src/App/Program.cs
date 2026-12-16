@@ -15,6 +15,11 @@ static class Program
         var folder = args is ["--data", var other, ..] ? System.IO.Path.GetFullPath(other) : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalhostControlCenter");
         using var only = new System.Threading.Mutex(true, "LocalhostControlCenter " + folder.ToLowerInvariant().Replace('\\', '/'), out bool first);
         if (!first) return;
+        // What went wrong, for a bug report; it stays on this PC.
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            try { System.IO.Directory.CreateDirectory(folder); System.IO.File.AppendAllText(System.IO.Path.Combine(folder, "errors.txt"), $"{DateTime.Now:u} {typeof(Program).Assembly.GetName().Version?.ToString(3)}\n{e.ExceptionObject}\n\n"); } catch { }
+        };
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var model = new Model(app.Dispatcher, folder);
