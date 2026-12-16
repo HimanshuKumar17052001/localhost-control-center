@@ -197,11 +197,11 @@ sealed class Widget : Window
         Shape(true);
     }
 
-    /// The program the keyboard was with last, other than this one.
+    /// The program, or the desktop, the keyboard was with last, other than this one.
     void NoteFront()
     {
         var front = Native.GetForegroundWindow();
-        if (front != 0 && front != handle && front != before && Native.IsProgram(front)) before = front;
+        if (front != 0 && front != handle && front != before && (Native.IsProgram(front) || front == Native.GetShellWindow())) before = front;
     }
 
     /// The run box needs the keyboard; afterwards the program that had it gets it back.

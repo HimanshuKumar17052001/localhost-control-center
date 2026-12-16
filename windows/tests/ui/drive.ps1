@@ -13,8 +13,22 @@ public static class U {
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string kind, string name);
-  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int width, int height, bool draw);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  // On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer
+  // to update takes the keyboard. Its window is hidden as it comes, and who had the keyboard
+  // has it again.
+  public static void HideTerminals() {
+    var thread = new System.Threading.Thread(() => {
+      IntPtr last = IntPtr.Zero; var kind = new StringBuilder(200);
+      for (;; System.Threading.Thread.Sleep(20)) {
+        var front = GetForegroundWindow(); kind.Clear(); GetClassName(front, kind, 200);
+        if (kind.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") { if (front != IntPtr.Zero) last = front; continue; }
+        ShowWindow(front, 0); SetForegroundWindow(last); Console.WriteLine("  (hid a terminal)");
+      }
+    });
+    thread.IsBackground = true; thread.Start();
+  }
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint what, uint n, string s, uint how);
   [DllImport("user32.dll")] public static extern bool SetSysColors(int n, int[] which, int[] colors);
@@ -77,17 +91,9 @@ function Click_($pattern, $times = 1) {
 # Typed, as on a keyboard: only while the app has it, or it would go somewhere else.
 function Keys($text) { if ((Front) -ne 'Localhost Control Center') { Click_ '^Command$' }; if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
 function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
-# On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer to
-# update takes the keyboard: those windows are minimized, and Notepad has the keyboard again.
-$wsl = 'C:\Windows\system32\wsl.exe'
-function Calm {
-  for ($i = 0; $i -lt 4; $i++) {
-    $w = [IntPtr]::Zero; while (($w = [U]::FindWindowEx([IntPtr]::Zero, $w, [NullString]::Value, $wsl)) -ne [IntPtr]::Zero) { if (-not [U]::IsIconic($w)) { [void][U]::ShowWindow($w, 6); Start-Sleep -m 400 } }
-    Away; Button $true; Button $false; Start-Sleep -m 300
-    if ((Front) -match 'Notepad') { return }
-  }
-}
-function Has($window) { Until 3 { (Front) -in $window, $wsl } }
+# A click into Notepad, which has the keyboard then.
+function Calm { Away; Button $true; Button $false; Start-Sleep -m 300 }
+function Has($window) { Until 3 { (Front) -eq $window } }
 function Close_ { Away; Until 3 { Small } | Out-Null }
 
 $os = Get-CimInstance Win32_OperatingSystem; $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -104,7 +110,9 @@ $data = Join-Path $Out 'data'
 trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Content "$data\errors.txt" | Select-Object -First 25 | Write-Host }; Write-Host "app running: $(-not $app.HasExited)"; break }
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
 $server = Start-Process python -ArgumentList '-m', 'http.server', 3000, '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
-$notepad = Start-Process notepad -PassThru; Start-Sleep 3
+[U]::HideTerminals()
+$notepad = Start-Process notepad -PassThru; Until 30 { $notepad.Refresh(); $notepad.MainWindowHandle -ne 0 } | Out-Null; Start-Sleep 2
+[void][U]::MoveWindow($notepad.MainWindowHandle, 140, 200, 760, 470, $true)
 To 500 600
 function Launch { $script:app = Start-Process $Exe -ArgumentList '--data', "`"$data`"" -PassThru; Until 30 { Window_ } | Out-Null; Start-Sleep 3 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); Launch
