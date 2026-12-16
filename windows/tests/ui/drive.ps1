@@ -13,6 +13,8 @@ public static class U {
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string kind, string name);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint what, uint n, string s, uint how);
   [DllImport("user32.dll")] public static extern bool SetSysColors(int n, int[] which, int[] colors);
@@ -73,18 +75,16 @@ function Click_($pattern, $times = 1) {
   for ($i = 0; $i -lt $times; $i++) { [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 25; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60 }; Start-Sleep -m 350
 }
 # Typed, as on a keyboard: only while the app has it, or it would go somewhere else.
-function Keys($text) { if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
+function Keys($text) { if ((Front) -ne 'Localhost Control Center') { Click_ '^Command$' }; if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
 function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
-# Windows' own offer to set up WSL opens on a fresh machine and takes the keyboard: closed,
-# after a look at who started it.
-function Uninvited {
-  Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | ForEach-Object {
-    $up = $_; $line = @(); while ($up -and $line.Count -lt 8) { $line += "$($up.Name) [$($up.ProcessId) $($up.CreationDate.ToString('HH:mm:ss'))] $($up.CommandLine)"; $last = $up.ParentProcessId; $up = Get-CimInstance Win32_Process -Filter "ProcessId=$last" }
-    Write-Host "wsl.exe: $($line -join '  <-  ')  <-  $last"
-    Get-WinEvent -FilterHashtable @{ LogName = 'Security'; Id = 4688; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction Ignore | Sort-Object TimeCreated | ForEach-Object { $x = ([xml]$_.ToXml()).Event.EventData.Data; $g = { param($n) ($x | Where-Object Name -eq $n).'#text' }; Write-Host "PROBE $($_.TimeCreated.ToString('HH:mm:ss.fff')) $([int](& $g 'NewProcessId')) $(& $g 'NewProcessName')  <-  $([int](& $g 'ProcessId')) $(& $g 'ParentProcessName')" } # PROBE
-    Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore
-  }
+# On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer to
+# update takes the keyboard: that window is minimized, and Notepad has the keyboard again.
+$wsl = 'C:\Windows\system32\wsl.exe'
+function Calm {
+  for ($i = 0; $i -lt 5 -and ($w = [U]::FindWindow([NullString]::Value, $wsl)) -ne [IntPtr]::Zero -and -not [U]::IsIconic($w); $i++) { [void][U]::ShowWindow($w, 6); Start-Sleep -m 400 }
+  Away; Button $true; Button $false; Start-Sleep -m 300
 }
+function Has($window) { Until 3 { (Front) -in $window, $wsl } }
 function Close_ { Away; Until 3 { Small } | Out-Null }
 
 $os = Get-CimInstance Win32_OperatingSystem; $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -98,7 +98,6 @@ for ($i = 0; $i -lt 5 -and (Front) -in 'Search', 'Start'; $i++) { Key 27; Start-
 # A plain background: the widget is found by its color, which a picture may hold as well.
 [void][U]::SystemParametersInfo(20, 0, '', 0); [void][U]::SetSysColors(1, @(1), @(0x806040))
 $data = Join-Path $Out 'data'
-auditpol /set /subcategory:"{0CCE922B-69AE-11D9-BED3-505054503030}" /success:enable | Out-Null # PROBE
 trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Content "$data\errors.txt" | Select-Object -First 25 | Write-Host }; Write-Host "app running: $(-not $app.HasExited)"; break }
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
 $server = Start-Process python -ArgumentList '-m', 'http.server', 3000, '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
@@ -111,19 +110,19 @@ Shot 'home'; $s = Shape_
 Check 'a pill at the top center' ($s.T -le 1 -and $s.H -lt 40 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.L),$($s.T) $($s.W)x$($s.H)"
 
 # Opening
-$before = Front; To $s.X $s.Y; Check 'the pointer opens it' (Until 3 { (Shape_).H -gt 150 }); Start-Sleep -m 400; Shot 'panel'
-Check 'the keyboard stays where it was' ($before -eq (Front)) "'$before' -> '$(Front)'"
+Calm; $before = Front; To $s.X $s.Y; Check 'the pointer opens it' (Until 3 { (Shape_).H -gt 150 }); Start-Sleep -m 400; Shot 'panel'
+Check 'the keyboard stays where it was' (Has $before) "'$before' -> '$(Front)'"
 Check 'the port is listed with its program' (Until 20 { One '^Stop python on port 3000$' })
 Check 'and with what runs there' ([bool](One 'http\.server 3000'))
 $before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.BoundingRectangle; To ([int]$r.X + 40) ([int]($r.Y + $r.Height / 2)); Button $true; Button $false; Start-Sleep -m 600
-Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' ($before -eq (Front)) "'$before' -> '$(Front)'"
-Press '^Expand Ports$'; Close_; Check 'the keyboard is back after a screen reader pressed a button' (Until 3 { (Front) -eq $before }) "'$before' -> '$(Front)'"
+Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' (Has $before) "'$before' -> '$(Front)'"
+Press '^Expand Ports$'; Close_; Check 'the keyboard is back after a screen reader pressed a button' (Has $before) "'$before' -> '$(Front)'"
 $s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
 
 # Running commands
 $s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
-Check 'a click on the pill leaves the keyboard alone' ((Front) -eq $before) "'$before' -> '$(Front)'"
-$typing = Front; Click_ '^Run a command$'; Start-Sleep -m 500
+Check 'a click on the pill leaves the keyboard alone' (Has $before) "'$before' -> '$(Front)'"
+Click_ '^Run a command$'; Start-Sleep -m 500
 Check 'the run box takes the keyboard' ((Front) -eq 'Localhost Control Center') (Front)
 Run_ "cd '$work'"; Check 'cd moves it' (Until 10 { One 'lcc work$' })
 Click_ '^Command$'; Keys 'cd ap{TAB}'; Check 'Tab completes a folder' (Until 5 { (Value '^Command$') -eq 'cd api\' }) (Value '^Command$')
@@ -132,24 +131,23 @@ Run_ 'ping -n 90 127.0.0.1'; Start-Sleep 2
 Run_ "# two lines`n'one'`nGet-Location | ForEach-Object Path"
 Check 'lines run in order beside another command' (Until 60 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
 Check 'and the first still runs' (Until 10 { One '^Stop ping' })
-Shot 'run-box'; Uninvited
+Shot 'run-box'
 Run_ "cd api; 'x'"; Check 'the folder follows' (Until 60 { One 'lcc work.api$' })
 Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove ping .* from Bookmarks$' })
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
 Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
-Uninvited; Type_ 'Command' 'left here'; Click_ '^Command$'; Keys '{ESC}'; Check 'the keyboard goes back' (Until 3 { (Front) -eq $typing }) "'$typing' <- '$(Front)'"
 # Left open with words in it: a click elsewhere closes it, and it must not ask for the
 # keyboard again when the pointer only passes.
-Click_ '^Run a command$'; Away; Check 'it waits while there are words in the field' ((Shape_).H -gt 100)
-Button $true; Button $false; Check 'a click elsewhere closes it' (Until 3 { Small }); Start-Sleep 1; $s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500
-Check 'pointing at it leaves the keyboard alone' ((Value '^Command$') -eq 'left here' -and (Front) -eq $typing) (Front)
-Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center'); Type_ 'Command' ''; Press '^Close the run box$'
-
+Type_ 'Command' 'left here'; Click_ '^Command$'; Away; Check 'it waits while there are words in the field' ((Shape_).H -gt 100)
+Calm; Check 'a click elsewhere closes it' (Until 3 { Small }); $typing = Front; Start-Sleep 1; $s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500
+Check 'pointing at it leaves the keyboard alone' ((Value '^Command$') -eq 'left here' -and $typing -match 'Notepad' -and (Has $typing)) (Front)
+Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center')
+Keys '{ESC}'; Check 'Esc gives it back' (Has $typing) "'$typing' <- '$(Front)'"
 $other = Start-Process notepad -PassThru; Until 15 { $script:w = Get-Process -Id $other.Id -ErrorAction Ignore; $w.MainWindowHandle -ne 0 } | Out-Null; Start-Sleep 1
 $s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }; Click_ '^Run a command$'; Stop-Process -Id $other.Id; Start-Sleep 1; Press '^Close the run box$'
-Check 'closed meanwhile, the next program gets the keyboard' (Until 3 { (Front) -eq $typing }) (Front)
+Check 'closed meanwhile, the next program gets the keyboard' (Has $typing) (Front)
 
 # Ports and containers
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
