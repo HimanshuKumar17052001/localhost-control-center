@@ -49,13 +49,17 @@ final class QuickRunStore: ObservableObject {
             guard command != oldValue else { return }
             guard refuses(command) else { return refreshListing() }
             // Typed, dragged or dictated in: PanelApplication stops a paste before this. The
-            // field would go on showing the text, so a new one is made.
+            // field would go on showing the text. While someone types it is taken back as an
+            // edit, which leaves the cursor at the end and Command-Z working.
             command = oldValue
-            fieldID += 1
-            focusRequest += 1
+            if let editor = PanelApplication.runBoxEditor {
+                DispatchQueue.main.async { editor.insertText(oldValue, replacementRange: NSRange(location: 0, length: editor.string.utf16.count)) }
+            } else {
+                fieldID += 1
+            }
         }
     }
-    /// A new field, where SwiftUI would not take back what the old one shows.
+    /// Another one makes a new field, which shows the command again.
     @Published private(set) var fieldID = 0
     /// Where the next command runs. Starts at the home folder and stays where the user
     /// (or a `cd`) leaves it until the app restarts.

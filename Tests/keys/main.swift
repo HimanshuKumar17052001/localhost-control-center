@@ -406,6 +406,8 @@ type("x")
 check("so is a line typed below 200", text, is: lines(200) + "\n")
 key(kVK_Delete)
 check("with the cursor left at the end", text, is: lines(200))
+type("y")
+check("where typing goes on", text, is: lines(200) + "y")
 press("Dismiss")
 clear()
 

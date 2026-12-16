@@ -51,10 +51,6 @@ struct RunBox: View {
         .accessibilityLabel("Run a command")
         .onAppear { focus() }
         .onChange(of: store.focusRequest) { _ in focus() }
-        // A new field comes with all of its text selected: the next key would replace it.
-        .onChange(of: store.fieldID) { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { (NSApp.keyWindow?.firstResponder as? NSTextView)?.moveToEndOfDocument(nil) }
-        }
         .onChange(of: store.command) { command in
             selected = nil
             // Emptied by a run: its output is what to look at now, not the recent commands.

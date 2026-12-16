@@ -61,6 +61,12 @@ final class PanelApplication: NSApplication {
         }
     }
 
+    /// The run box's text while it has the keyboard.
+    static var runBoxEditor: NSTextView? {
+        guard let editor = NSApp?.keyWindow?.firstResponder as? NSTextView, let field = editor.delegate as? NSTextField, isRunBox(field) else { return nil }
+        return editor
+    }
+
     /// The only field of several lines.
     static func isRunBox(_ field: NSTextField) -> Bool { field.cell?.wraps == true }
 
