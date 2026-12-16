@@ -188,6 +188,7 @@ sealed class Widget : Window
         {
             var front = Native.GetForegroundWindow();
             if (front != handle) before = front;
+            Trace($"take: front {front}, handle {handle}");
             Native.SetActivatable(handle, true);
             Activate();
             Native.SetForegroundWindow(handle);
@@ -199,8 +200,11 @@ sealed class Widget : Window
         Native.SetActivatable(handle, false);
         System.Windows.Input.Keyboard.ClearFocus();
         // Once WPF is done moving its own focus, which would bring this window forward again.
-        if (had && back != 0) Dispatcher.BeginInvoke(() => Native.SetForegroundWindow(back), DispatcherPriority.ContextIdle);
+        Trace($"give back: had {had}, back {back}, front {Native.GetForegroundWindow()}, handle {handle}");
+        if (had && back != 0) Dispatcher.BeginInvoke(() => { bool ok = Native.SetForegroundWindow(back); Trace($"asked: {ok}, front {Native.GetForegroundWindow()}"); }, DispatcherPriority.ContextIdle);
     }
+
+    static void Trace(string text) => System.IO.File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "lcc-trace.txt"), $"{DateTime.Now:HH:mm:ss.fff} {text}\n");
 
     bool IsUnderPointer()
     {

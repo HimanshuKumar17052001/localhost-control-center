@@ -16,6 +16,16 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint what, uint n, string s, uint how);
   [DllImport("user32.dll")] public static extern bool SetSysColors(int n, int[] which, int[] colors);
+  // The rows with at least 20 pixels of the color in one stretch: an icon may have a few.
+  public static int[] Find(int[] p, int w, int h, int color) {
+    int l = w, t = h, r = -1, b = -1;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+      int from = x; while (x < w && p[y * w + x] == color) x++;
+      if (x - from < 20) continue;
+      l = Math.Min(l, from); r = Math.Max(r, x - 1); t = Math.Min(t, y); b = Math.Max(b, y);
+    }
+    return new[] { l, t, r, b };
+  }
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
 }
 '@
@@ -45,8 +55,7 @@ function Run_($text) { Type_ 'Command' $text; Press '^Run it$' }
 function Shape_ {
   $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $g.Dispose()
   $d = $i.LockBits($b, 'ReadOnly', 'Format32bppArgb'); $p = New-Object int[] ($b.Width * $b.Height); [Runtime.InteropServices.Marshal]::Copy($d.Scan0, $p, 0, $p.Length); $i.UnlockBits($d); $i.Dispose()
-  $l = $b.Width; $t = $b.Height; $r = -1; $m = -1
-  for ($y = 0; $y -lt $b.Height; $y += 2) { for ($x = 0; $x -lt $b.Width; $x += 2) { if ($p[$y * $b.Width + $x] -eq -15461354) { if ($x -lt $l) { $l = $x }; if ($x -gt $r) { $r = $x }; if ($y -lt $t) { $t = $y }; if ($y -gt $m) { $m = $y } } } }
+  $l, $t, $r, $m = [U]::Find($p, $b.Width, $b.Height, -15461354)
   [pscustomobject]@{ L = $l; T = $t; R = $r; B = $m; W = $r - $l; H = $m - $t; X = [int](($l + $r) / 2); Y = [int](($t + $m) / 2) }
 }
 function To($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -m 60 }
@@ -105,7 +114,8 @@ Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' ([bool](One
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 15 { One 'cmd /c exit 7, Failed, exit 7' })
 Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
-Press '^Close the run box$'; Check 'the keyboard goes back' ((Front) -ne 'Localhost Control Center') (Front)
+Press '^Close the run box$'; Check 'the keyboard goes back' (Until 3 { (Front) -ne 'Localhost Control Center' }) (Front)
+Get-Content "$env:TEMP\lcc-trace.txt" -ErrorAction Ignore | ForEach-Object { Write-Host "  sees: $_" }
 
 # Ports and containers
 Press '^Stop python on port 3000$'; Check 'it asks first' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
