@@ -40,6 +40,8 @@ sealed class RunView : Border
         input.ToolTip = "Enter runs it. Shift+Enter adds a line; several lines run in order.";
         input.PreviewKeyDown += FieldKey;
         input.TextChanged += (_, _) => Typed();
+        // Ctrl+V, the field's own menu and text dragged in.
+        DataObject.AddPastingHandler(input, (_, e) => { if (e.DataObject.GetData(DataFormats.UnicodeText, true) is string text && !Box.TakesPaste(text)) e.CancelCommand(); });
         filter.PreviewKeyDown += FilterKey;
         filter.TextChanged += (_, _) => DrawList();
         (hint.Margin, hint.IsHitTestVisible, hint.VerticalAlignment) = (new Thickness(11, 7, 0, 0), false, VerticalAlignment.Top);
@@ -264,7 +266,7 @@ sealed class RunView : Border
             var words = Ui.Text(no.Message, 11);
             (words.TextWrapping, words.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
             var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 2, 0, 0) };
-            buttons.Children.Add(Ui.Quietly("Copy Command", "Copy the command", () => Panel.Copy(no.Command)));
+            if (no.Command.Length > 0) buttons.Children.Add(Ui.Quietly("Copy Command", "Copy the command", () => Panel.Copy(no.Command)));
             if (no.InTerminal) buttons.Children.Add(Ui.Quietly("Open Terminal Here", "Open a terminal in this folder", () => model.OpenTerminal(Box.Folder)));
             buttons.Children.Add(Ui.Quietly("Dismiss", "Dismiss", Box.Dismiss));
             var all = new StackPanel();

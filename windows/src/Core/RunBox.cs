@@ -26,6 +26,8 @@ public sealed record Refusal(string Command, string Message, bool InTerminal);
 public sealed class RunBox(Action<Action> post, string guardFolder, string? shell = null)
 {
     public const int MaxRunning = 8, MaxKept = 8;
+    /// What a paste may hold: a log on the clipboard is nothing to have one Enter away from running.
+    public const int MaxLines = 200, MaxCharacters = 16_000;
 
     readonly string shell = shell ?? CommandRun.FindShell();
     string folder = Folders.Home;
@@ -128,6 +130,18 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
             if (lines[0].StartsWith(prompt)) { lines = lines.Select(line => line.StartsWith(prompt) ? line[prompt.Length..] : line).ToList(); break; }
         return string.Join('\n', lines);
     }
+
+    /// Why a paste is too long. Null when it is not.
+    public static string? TooLong(string text)
+    {
+        int lines = text.AsSpan().Count('\n') + 1;
+        var size = lines > MaxLines ? $"{lines:N0} lines, and this box takes up to {MaxLines}"
+            : text.Length > MaxCharacters ? $"{text.Length:N0} characters, and this box takes up to {MaxCharacters:N0}" : null;
+        return size is null ? null : $"That is {size}. Save it as a file and run that instead.";
+    }
+
+    /// False says why the text is not taken.
+    public bool TakesPaste(string text) => TooLong(text) is not { } message || Refuse("", message, false);
 
     public static int LineCount(string text) => Clean(text).Split('\n').Count(line => line.Trim().Length > 0 && !line.TrimStart().StartsWith('#'));
 

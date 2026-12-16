@@ -158,6 +158,7 @@ Type_ 'Command' 'echo one two'; Click_ '^Command$'; Set-Clipboard 'before'; Keys
 Keys '^a' '^x'; Check 'Ctrl+X cuts' ((Value '^Command$') -eq ''); Keys '^v'; Check 'Ctrl+V pastes' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
 Keys '^z'; Check 'Ctrl+Z undoes it' ((Value '^Command$') -eq '') (Value '^Command$'); Keys '^y'; Check 'Ctrl+Y does it again' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
 $block = "echo `"a`" 'b' -- é`r`necho two"; Set-Clipboard $block; Keys '^a' '^v'; Check 'a pasted block stays as it is, and does not run' ((Value '^Command$').Trim() -replace "`r", '' -eq ($block -replace "`r", '') -and -not (One '^echo .*output$')) (Value '^Command$')
+Type_ 'Command' 'dir'; Click_ '^Command$'; Set-Clipboard ((1..4000 | ForEach-Object { "echo $_" }) -join "`r`n"); Keys '^v'; Check 'a whole log is turned down' ((Until 5 { One 'lines, and this box takes up to 200' }) -and (Value '^Command$') -eq 'dir') (Value '^Command$').Length; Shot 'too-long'; Press '^Dismiss$'
 Type_ 'Command' ''; Run_ "'copy me'"; Check 'it ran' (Until 60 { One "'copy me', Done" }); Click_ "^Output of 'copy me'"; Set-Clipboard 'before'; Keys '^a' '^c'; Check 'the output can be copied' ((Get-Clipboard -Raw).Trim() -eq 'copy me') (Get-Clipboard -Raw)
 Click_ '^Command$'
 
@@ -197,7 +198,7 @@ To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 400; $s 
 Check 'the panel stays on the screen there' ($s.R -le $area.Right -and $s.B -le $area.Bottom -and $s.T -ge 0 -and $s.W -gt 300) "$($s.L),$($s.T) $($s.W)x$($s.H)"; Close_
 Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
 Drag 300 ($area.Bottom - 20); $s = Shape_; Shot 'bottom'; Check 'it stays above the taskbar' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "bottom at $($s.B) of $($area.Bottom)"
-$s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Start-Sleep -m 200; $m = Shape_; Check 'a drag carries it' ([Math]::Abs($m.X - 620) -le 8 -and [Math]::Abs($m.Y - 320) -le 8) "$($m.X),$($m.Y)"; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
+$s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Until 3 { $script:m = Shape_; [Math]::Abs($m.X - 620) -le 8 } | Out-Null; Check 'a drag carries it' ([Math]::Abs($m.X - 620) -le 8 -and [Math]::Abs($m.Y - 320) -le 8) "$($m.X),$($m.Y)"; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
 Drag 30 300; $s = Shape_; Check 'it snaps to the left edge' ([Math]::Abs($s.L - 6) -le 3) "left at $($s.L)"
 Drag ([int]($bounds.Width / 2) + 40) 15; $s = Shape_; Check 'it goes home near the top center' ($s.T -le 1 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.X),$($s.T)"
 

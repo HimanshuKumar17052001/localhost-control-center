@@ -78,6 +78,10 @@ public class TextTests
         Assert.AreEqual("npm i\nnpm test", RunBox.Clean("# install\r\n$ npm i\r\n$ npm test\r\n"));
         Assert.AreEqual("git commit -m \"a\n\n#42 b\"", RunBox.Clean("git commit -m \"a\n\n#42 b\""));
         Assert.AreEqual(2, RunBox.LineCount("a\n# b\n\nc"));
+        Assert.IsNull(RunBox.TooLong(string.Join("\r\n", Enumerable.Repeat("echo a", 200))));
+        Assert.AreEqual("That is 400 lines, and this box takes up to 200. Save it as a file and run that instead.", RunBox.TooLong(new string('\n', 399)));
+        Assert.IsNull(RunBox.TooLong(new string('a', 16_000)));
+        Assert.IsNotNull(RunBox.TooLong(new string('a', 16_001)));
         Assert.AreEqual("vim", RunBox.Interactive("vim a.txt"));
         Assert.AreEqual("python", RunBox.Interactive("python"));
         Assert.IsNull(RunBox.Interactive("python app.py"));
