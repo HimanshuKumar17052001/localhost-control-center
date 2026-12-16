@@ -68,4 +68,37 @@ final class HoverMonitorMenuTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.collapseDelay + 0.2))
         XCTAssertEqual(collapses, 1)
     }
+
+    /// Dropped at its place, the widget is under the pointer: it opens when the pointer
+    /// comes back, not by itself.
+    func testAWidgetThatWasJustMovedWaitsForThePointerToLeave() {
+        let monitor = HoverMonitor()
+        var (inside, expands) = (true, 0)
+        monitor.hitRects = { inside ? [CGRect(x: -100_000, y: -100_000, width: 200_000, height: 200_000)] : [] }
+        monitor.onExpand = { expands += 1 }
+        func move() {
+            monitor.mouseMoved()
+            RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.expandDelay + 0.2))
+        }
+        monitor.isSuspended = true
+        move()
+        XCTAssertEqual(expands, 0, "in the hand")
+        monitor.isSuspended = false
+        move()
+        XCTAssertEqual(expands, 0, "just dropped")
+        inside = false
+        move()
+        inside = true
+        monitor.mouseMoved()
+        monitor.pressed()
+        RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.expandDelay + 0.2))
+        XCTAssertEqual(expands, 0, "pressed: a click or a move begins")
+        var down = true
+        monitor.isButtonDown = { down }
+        move()
+        XCTAssertEqual(expands, 0, "a press that wobbles opens nothing")
+        down = false
+        move()
+        XCTAssertEqual(expands, 1)
+    }
 }

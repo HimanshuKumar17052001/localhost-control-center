@@ -7,7 +7,8 @@ import LCCCore
 /// A short-lived `.command` file is written to Application Support/run and opened
 /// with its default app (Terminal unless changed). The file deletes itself as soon
 /// as it starts. The command runs in an interactive zsh so aliases and the hook
-/// work, and the window stays open afterwards.
+/// work, and the window stays open afterwards. A command that turns out to change a
+/// cluster, read with the shell's aliases, is not run: no prompt would show its context.
 enum TerminalLauncher {
     /// Give Terminal time to open a queued file, including a first-launch dialog.
     static let pendingLifetime: TimeInterval = 3600
@@ -27,8 +28,8 @@ enum TerminalLauncher {
     }
 
     static func run(
-        _ command: String, in directory: String?, runDirectory: String = AppPaths.runDirectory,
-        open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+        _ command: String, in directory: String?, runDirectory: String = AppPaths.runDirectory, hook: String = AppPaths.installedHookPath,
+        guardFolder: String = AppPaths.guardDirectory, open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) throws {
         if let directory {
             guard directory.hasPrefix("/"), !directory.utf8.contains(0) else {
@@ -39,9 +40,10 @@ enum TerminalLauncher {
                 throw LaunchError.unavailableDirectory(directory)
             }
         }
+        if guardFolder == AppPaths.guardDirectory { HookInstaller.installGuard() }
         try FileManager.default.createDirectory(atPath: runDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = URL(fileURLWithPath: runDirectory).appendingPathComponent("lcc-\(UUID().uuidString).command")
-        try Data(script(command: command, directory: directory).utf8).write(to: url, options: .withoutOverwriting)
+        try Data(script(command: command, directory: directory, hook: hook, guardFolder: guardFolder).utf8).write(to: url, options: .withoutOverwriting)
         do {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
             guard open(url) else { throw LaunchError.couldNotOpen }
@@ -83,7 +85,7 @@ enum TerminalLauncher {
         if (try? file.read(upToCount: header.count)) == header { _ = unlink(url.path) }
     }
 
-    static func script(command: String, directory: String?) -> String {
+    static func script(command: String, directory: String?, hook: String, guardFolder: String) -> String {
         // Enter the folder before shell startup, then check again after .zshrc:
         // the directory may have moved, or the shell may have changed directories.
         let destination = directory.map(quote) ?? "\"$HOME\""
@@ -93,11 +95,30 @@ enum TerminalLauncher {
             exit 1
         }
         """
+        // Several lines stop at the first failure, as in the run box.
+        let run = """
+        \(cd)
+        _lcc_run=$1
+        shift
+        (( ${+functions[_lcc_prod_changes]} )) || source \(quote(hook)) 2>/dev/null
+        \(ClusterGuard.script)
+        if (( ! ${+functions[_lcc_prod_changes]} )) || ! _lcc_guard \(quote(guardFolder)); then
+            builtin print -ru2 -- 'Not run: it could not be checked whether this changes a cluster. Open Localhost Control Center again, or run it yourself below.'
+            exit 1
+        fi
+        if _lcc_changes "$_lcc_run"; then
+            builtin print -ru2 -- 'Not run: this may change a cluster. Check the context below, then run it yourself.'
+            exit 1
+        fi
+        export LCC_GUARD_SHELL=$$
+        [[ $_lcc_run == *$'\\n'* ]] && setopt err_exit interactive_comments
+        eval "$_lcc_run"
+        """
         return """
         \(scriptHeader)\(cd)
         LCC_RERUN=\(quote(command))
         print -r -- "$ $LCC_RERUN"
-        /bin/zsh -i -c \(quote(cd + "\n"))"$LCC_RERUN"
+        /bin/zsh -i -c \(quote(run)) lcc "$LCC_RERUN"
         exec /bin/zsh -il
 
         """

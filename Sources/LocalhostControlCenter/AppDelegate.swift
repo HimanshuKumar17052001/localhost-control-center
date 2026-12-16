@@ -33,13 +33,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var panelHotKeyRegistered = false
     private var hookInstallError: String?
     private var cancellables = Set<AnyCancellable>()
+    private var termination: DispatchSourceSignal?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        quitOnTermination()
         hookInstallError = HookInstaller.install()
         DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }
 
         updates.onAvailable = { [weak self] release in
             self?.alertCenter.post(FlashAlertFactory.updateAlert(for: release))
+        }
+        updates.onFailed = { [weak self] version, reason in
+            self?.alertCenter.post(FlashAlertFactory.updateFailedAlert(version, reason: reason))
+        }
+        updates.whatWouldStop = { [weak self] in
+            guard let count = self?.quickRun.runningCount, count > 0 else { return nil }
+            return count == 1 ? "a running command" : "\(count) running commands"
         }
         agents.onAttention = { [weak self] transition in
             guard let alert = FlashAlertFactory.agentAlert(for: transition) else { return }
@@ -113,7 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.containers.isExpanded = expanded
                 self?.disk.isExpanded = expanded
                 self?.worktrees.isExpanded = expanded
-                if expanded { self?.containers.markSeen() }
+                if expanded {
+                    self?.containers.markSeen()
+                    self?.quickRun.catchUp()
+                }
             }
             .store(in: &cancellables)
 
@@ -156,6 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Show the notch once the first counts are in (or after 2s), so it never
         // appears with empty or placeholder counters.
         showNotchWhenReady(controller)
+        noteUpdate()
 
         // Register before the menu is built, so Open Panel shows the shortcut.
         panelHotKeyRegistered = panelHotKey.register()
@@ -189,6 +202,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// Started by an update (see UpdateRelaunch): says how it went, once the notch is there.
+    private func noteUpdate() {
+        func value(after flag: String) -> String? {
+            CommandLine.arguments.firstIndex(of: flag).flatMap { CommandLine.arguments.indices.contains($0 + 1) ? CommandLine.arguments[$0 + 1] : nil }
+        }
+        let alert: FlashAlert
+        if value(after: UpdateRelaunch.updatedFlag) != nil {
+            UpdateRelaunch.confirm()
+            alert = FlashAlertFactory.updatedAlert(to: updates.currentText)
+        } else if let version = value(after: UpdateRelaunch.undoneFlag) {
+            alert = FlashAlertFactory.updateUndoneAlert(version, current: updates.currentText)
+        } else {
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.alertCenter.post(alert) }
+    }
+
     // MARK: - The run box
 
     private func wireQuickRun() {
@@ -202,28 +232,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 CommandSuggestion(command: $0.event.command, folder: $0.event.cwd)
             }
         }
-        quickRun.folders = { [weak self] in self?.runFolders() ?? [] }
+        quickRun.places = { [weak self] in self?.runPlaces() ?? [] }
+        quickRun.isBookmarked = { [weak self] command, folder in self?.bookmarks.has(command, in: folder) ?? false }
+        quickRun.saveBookmark = { [weak self] command, folder in
+            self?.bookmarks.add(command: command, name: "", directory: folder == NSHomeDirectory() ? "" : folder)
+        }
+        quickRun.showBookmarks = { [weak self] in self?.state.jump(to: .bookmarks) }
         // Listed like a command from a shell; a toast only when nobody sees the result.
         quickRun.onFinished = { [weak self] event in
             guard let self else { return }
             self.commands.record(event)
             if !self.state.isExpanded { self.commandFinished(event) }
         }
+        quickRun.prepare = { HookInstaller.installGuard() }
+        quickRun.isVisible = { [weak self] in self?.state.isExpanded ?? false }
         quickRun.showPanel = { [weak self] in
             self?.state.expand()
             self?.notchController?.focusPanel()
         }
     }
 
-    /// The worktrees last used, the folders commands last ran in, then the home folder.
-    private func runFolders() -> [(title: String, path: String)] {
+    /// The home folder, the folders commands last ran in, then the worktrees last used.
+    private func runPlaces() -> [QuickRunStore.Place] {
+        let recent = (commands.records.compactMap(\.event.cwd) + bookmarks.bookmarks.compactMap(\.directory)).prefix(40)
+            .map { QuickRunStore.Place(title: Formatting.shortenPath($0), path: $0, kind: .recent) }
         let trees = worktrees.repos.flatMap { repo in repo.folders.map { (repo, $0) } }
             .sorted { ($0.1.lastUsed ?? .distantPast) > ($1.1.lastUsed ?? .distantPast) }.prefix(8)
-            .map { (title: "\($0.1.title) · \($0.0.name)", path: $0.1.path) }
-        let recent = (commands.records.compactMap(\.event.cwd) + bookmarks.bookmarks.compactMap(\.directory)).prefix(12)
-            .map { (title: Formatting.shortenPath($0), path: $0) }
+            .map { QuickRunStore.Place(title: "\($0.1.title) · \($0.0.name)", path: $0.1.path, kind: .worktree) }
+        // A worktree keeps its branch name, also when a command ran in it.
+        let treePaths = Set(trees.map(\.path))
         var seen: Set<String> = []
-        return (trees + recent + [(title: "Home", path: NSHomeDirectory())]).filter { seen.insert($0.path).inserted }
+        let folders = recent.filter { !treePaths.contains($0.path) && seen.insert($0.path).inserted }.prefix(6)
+        return [QuickRunStore.Place(title: "Home", path: NSHomeDirectory(), kind: .home)] + folders + trees
     }
 
     @objc private func openRunBox() {
@@ -342,6 +382,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Quit right after an update: it did start.
+        UpdateRelaunch.confirmNow()
         commands.stop()
         ports.stop()
         containers.stop()
@@ -353,6 +395,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         worktrees.stop()
         quickRun.shutDown()
         updates.stop()
+    }
+
+    /// Ended from outside (`kill`, `pkill`) it quits as from its menu, so no command of the
+    /// run box is left behind.
+    private func quitOnTermination() {
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler { NSApp.terminate(nil) }
+        source.resume()
+        termination = source
     }
 
     // MARK: - Status item
@@ -388,12 +440,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         if let release = updates.available {
             let update = makeItem("Update to \(release.version)…", action: #selector(installUpdateFromMenu))
-            update.toolTip = release.summary
+            update.toolTip = UpdatesStore.installNote
             menu.addItem(update)
             menu.addItem(.separator())
         }
         menu.addItem(open)
         menu.addItem(makeItem("Run Command…", action: #selector(openRunBox)))
+        menu.addItem(makePositionItem())
         if ZshrcEditor.state(of: ZshrcSetupFlow.zshrcPath) == .setUp {
             menu.addItem(makeItem("Remove zsh Hook from ~/.zshrc…", action: #selector(removeZshHook)))
         } else {
@@ -557,6 +610,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// "New Worktree" with the repositories agents, servers and commands ran in: the way
     /// to a first worktree, since the section shows only once there is one.
+    /// "Position": the notch or the middle of an edge. Dragging the widget does the same and
+    /// more; this is for the keyboard, and to get back to the notch.
+    private func makePositionItem() -> NSMenuItem {
+        let item = NSMenuItem(title: "Position", action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        submenu.autoenablesItems = false
+        var current: WidgetPlace.Edge?
+        if case .edge(let edge, _, _)? = notchController?.place { current = edge }
+        let notch = makeItem(state.hasNotch ? "Notch" : "Top Center", action: #selector(moveWidget(_:)))
+        notch.state = current == nil ? .on : .off
+        submenu.addItem(notch)
+        for (edge, title) in [(WidgetPlace.Edge.top, "Top Edge"), (.left, "Left Edge"), (.right, "Right Edge"), (.bottom, "Bottom Edge")] {
+            let entry = makeItem(title, action: #selector(moveWidget(_:)))
+            entry.representedObject = edge.rawValue
+            entry.state = current == edge ? .on : .off
+            submenu.addItem(entry)
+        }
+        submenu.addItem(.separator())
+        submenu.addItem(makeInfoItem("Or drag it there, along any edge"))
+        item.submenu = submenu
+        return item
+    }
+
+    @objc private func moveWidget(_ sender: NSMenuItem) {
+        notchController?.move(to: (sender.representedObject as? String).flatMap(WidgetPlace.Edge.init(rawValue:)))
+    }
+
     private func makeWorktreeItem() -> NSMenuItem {
         let item = NSMenuItem(title: "New Worktree", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
@@ -580,17 +660,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func checkForUpdates() {
-        updates.checkFromMenu()
+        updates.checkFromMenu { [weak self] in self?.installUpdateFromMenu() }
     }
 
     @objc private func toggleAutomaticUpdates() {
         updates.automatic.toggle()
     }
 
+    /// The panel's first row shows the progress. When a restart would stop commands, it
+    /// says so there, and only its button restarts.
     @objc private func installUpdateFromMenu() {
-        if let problem = updates.install() {
-            AppDialog.inform("Could not start the update", problem)
-        }
+        if case .ready = updates.phase {} else { updates.install() }
+        state.expand()
     }
 
     @objc private func connectAgent(_ sender: NSMenuItem) {

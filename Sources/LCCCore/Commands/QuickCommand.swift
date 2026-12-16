@@ -16,6 +16,8 @@ public enum QuickCommand {
         case needsTerminal(String)
         /// Running there would make macOS ask for access to the folder for this app.
         case guardedFolder
+        /// The shell had no check to read it with, so nobody knows what it does.
+        case unchecked
 
         public var message: String {
             switch self {
@@ -23,6 +25,7 @@ public enum QuickCommand {
             case .cluster: return "This may change a cluster. Copy it and check the context in your terminal first."
             case .needsTerminal(let program): return "\(program) needs a real terminal window."
             case .guardedFolder: return "macOS guards this folder, so the command runs in your terminal."
+            case .unchecked: return "The shell could not check the command, so it was not run."
             }
         }
     }
@@ -64,41 +67,117 @@ public enum QuickCommand {
         return nil
     }
 
+    // MARK: - Several lines
+
+    /// What was typed or pasted, ready to run: no "$ " prompts copied along from a guide,
+    /// and no comments before the first command. Everything else stays as it is, since a
+    /// line may be part of a quoted text or a here-document; the shell skips comments.
+    public static func clean(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+        var rest = lines.drop(while: isLayout)
+        if rest.first?.hasPrefix("$ ") == true, !text.contains("<<") {
+            rest = ArraySlice(rest.map { $0.hasPrefix("$ ") ? String($0.dropFirst(2)) : $0 })
+        }
+        // A lone comment is left to the shell, which says what it is.
+        return rest.isEmpty ? lines.joined(separator: "\n") : rest.joined(separator: "\n")
+    }
+
+    /// Lines with something to run.
+    public static func lineCount(_ text: String) -> Int {
+        clean(text).components(separatedBy: "\n").filter { !isLayout($0) }.count
+    }
+
+    private static func isLayout(_ line: String) -> Bool {
+        let start = line.drop { $0 == " " || $0 == "\t" }
+        return start.isEmpty || start.hasPrefix("#")
+    }
+
     // MARK: - The shell
 
-    /// Says where the shell's own startup output ends and what it decided.
+    /// Says where the shell's own startup output ends and what it decided, and at the end
+    /// which folder it is in. `key` is new for every run and only the shell has it, so
+    /// nothing a command prints is taken for a mark.
     enum Mark: String, CaseIterable {
         case start, cluster, unchecked, folder
-        var bytes: Data { Data("\u{1}lcc-run:\(rawValue)\u{1}\n".utf8) }
+        func bytes(key: String) -> Data { Data("\u{1}lcc-run:\(key):\(rawValue)\u{1}\n".utf8) }
+        static func end(key: String) -> Data { Data("\u{1}lcc-run:\(key):end:".utf8) }
+        static let close = Data("\u{1}\n".utf8)
     }
 
     /// A login shell with the user's aliases and PATH. Before the command runs, the
     /// hook's own check reads it with aliases expanded, so `k delete …` is caught when k
-    /// means kubectl; when that check is missing nothing runs. Interactive zsh ignores
-    /// SIGTERM: the trap makes Stop end the line instead of going on to its next part.
+    /// means kubectl; when that check is missing nothing runs. ClusterGuard's stand-ins then
+    /// watch the tools themselves. Interactive zsh ignores SIGTERM: the trap makes Stop end the
+    /// line instead of going on to its next part.
+    ///
+    /// Several lines run in order, each shown before its output as a terminal does, and
+    /// the first that fails ends the run: what follows "cd build" must not run elsewhere.
+    /// A command may span lines, so lines are added up until zsh can read them. `&&`,
+    /// `||` and a backslash at the end read as complete to zsh but are not, and neither is
+    /// `while read x`, unless its short form of loops is off.
     static let script = """
     unsetopt monitor 2>/dev/null
     trap 'exit 143' TERM
-    _lcc_mark() { print -rn -- $'\\x01'"lcc-run:$1"$'\\x01\\n' }
+    _lcc_key=$LCC_RUN_KEY
+    _lcc_mark() { print -rn -- $'\\x01'"lcc-run:$_lcc_key:$1"$'\\x01\\n' }
     builtin cd -q -- "$LCC_RUN_FOLDER" 2>/dev/null || { _lcc_mark folder; exit 1 }
     (( ${+functions[_lcc_prod_changes]} )) || source "$LCC_RUN_HOOK" 2>/dev/null
     (( ${+functions[_lcc_prod_changes]} )) || { _lcc_mark unchecked; exit 1 }
-    _lcc_prod_changes "$LCC_RUN_COMMAND" && { _lcc_mark cluster; exit 1 }
+    \(ClusterGuard.script)
+    _lcc_changes "$LCC_RUN_COMMAND" && { _lcc_mark cluster; exit 1 }
+    _lcc_guard "$LCC_RUN_GUARD" || { _lcc_mark unchecked; exit 1 }
     _lcc_mark start
-    unfunction _lcc_mark
     _lcc_run=$LCC_RUN_COMMAND
-    unset LCC_RUN_COMMAND LCC_RUN_FOLDER LCC_RUN_HOOK
-    eval "$_lcc_run"
+    unset LCC_RUN_COMMAND LCC_RUN_FOLDER LCC_RUN_HOOK LCC_RUN_GUARD LCC_RUN_KEY
+    _lcc_reads() {
+        setopt localoptions no_short_loops
+        unfunction _lcc_try 2>/dev/null
+        functions[_lcc_try]=$1 2>/dev/null
+        (( ${+functions[_lcc_try]} ))
+    }
+    [[ $_lcc_run == *$'\\n'* ]] && setopt interactive_comments
+    if [[ $_lcc_run != *$'\\n'* || $_lcc_run == *'<<'* ]] || ! _lcc_reads "$_lcc_run"; then
+        # Lines that can't be told apart: zsh itself ends the run at the first failure.
+        [[ $_lcc_run == *$'\\n'* ]] && setopt err_exit
+        eval "$_lcc_run"
+        _lcc_code=$?
+        unsetopt err_exit
+    else
+        _lcc_code=0
+        _lcc_part=
+        for _lcc_line in "${(@f)_lcc_run}"; do
+            # Between commands, blank lines and comments are only layout.
+            [[ -z $_lcc_part && ${_lcc_line//[[:blank:]]/} == (|'#'*) ]] && continue
+            _lcc_part+=$_lcc_line
+            # Its words without comments: "test -f x || # or else" goes on, too.
+            _lcc_words=(${(Z:Cn:)_lcc_part})
+            if [[ $_lcc_part == *\\\\ || ${_lcc_words[-1]-} == ('&&'|'||') ]] || ! _lcc_reads "$_lcc_part"; then
+                _lcc_part+=$'\\n'
+                continue
+            fi
+            print -r -- "$ $_lcc_part"
+            # A line before may have changed the PATH.
+            _lcc_front
+            eval "$_lcc_part"
+            _lcc_code=$?
+            _lcc_part=
+            (( _lcc_code == 0 )) || break
+        done
+        # Never complete, such as "npm test &&" at the end: zsh says so, or runs it.
+        [[ -z $_lcc_part || $_lcc_code != 0 ]] || { eval "$_lcc_part"; _lcc_code=$? }
+    fi
+    _lcc_mark "end:$PWD"
+    exit $_lcc_code
     """
 
-    static func environment(command: String, folder: String, hook: String, inherited: [String: String]) -> [String: String] {
+    static func environment(command: String, folder: String, hook: String, guardFolder: String, key: String, inherited: [String: String]) -> [String: String] {
         var environment = [
             "HOME": NSHomeDirectory(), "SHELL": "/bin/zsh", "LANG": "en_US.UTF-8",
             "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             // Plain output, and no program that waits for a key.
             "TERM": "dumb", "NO_COLOR": "1", "CLICOLOR": "0", "PAGER": "cat", "GIT_PAGER": "cat", "MANPAGER": "cat",
             "GIT_TERMINAL_PROMPT": "0",
-            "LCC_RUN_COMMAND": command, "LCC_RUN_FOLDER": folder, "LCC_RUN_HOOK": hook,
+            "LCC_RUN_COMMAND": command, "LCC_RUN_FOLDER": folder, "LCC_RUN_HOOK": hook, "LCC_RUN_GUARD": guardFolder, "LCC_RUN_KEY": key,
         ]
         for key in ["USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK", "LANG"] {
             if let value = inherited[key] { environment[key] = value }
@@ -114,40 +193,48 @@ public enum QuickCommand {
         case notRun(String)
     }
 
-    /// Starts `command` in `folder`. `onText` and `onEnd` come on a background queue.
+    /// Starts `command` in `folder`. `onText` and `onEnd` come on a background queue;
+    /// `onEnd` also gets the folder the shell ended in, as `cd` changes it.
     public static func start(
-        _ command: String, in folder: String, hook: String = AppPaths.installedHookPath,
+        _ command: String, in folder: String, hook: String = AppPaths.installedHookPath, guardFolder: String = AppPaths.guardDirectory,
         inherited: [String: String] = ProcessInfo.processInfo.environment,
-        onText: @escaping @Sendable (TerminalText) -> Void, onEnd: @escaping @Sendable (End) -> Void
+        onText: @escaping @Sendable (TerminalText) -> Void, onEnd: @escaping @Sendable (End, String?) -> Void
     ) throws -> CommandRun {
         // Both closures run on the run's own serial queue.
         let output = Output()
         return try CommandRun(
             executable: "/bin/zsh", arguments: ["-lic", script],
-            environment: environment(command: command, folder: folder, hook: hook, inherited: inherited), folder: "/",
+            environment: environment(command: command, folder: folder, hook: hook, guardFolder: guardFolder, key: output.key, inherited: inherited), folder: "/",
             onOutput: { data in if output.take(data) { onText(output.text) } },
-            onEnd: { code in onEnd(output.end(code)) }
+            onEnd: { code in
+                let end = output.end(code)
+                if output.flush() { onText(output.text) }
+                onEnd(end, output.folder)
+            }
         )
     }
 
     /// Drops what the shell's startup files print, and keeps what the command does.
     final class Output: @unchecked Sendable {
+        let key = UUID().uuidString
         private var head = Data()
         private(set) var mark: Mark?
         private(set) var text = TerminalText()
+        /// Where the shell was when it ended.
+        private(set) var folder: String?
+        /// The end of what came so far, when it may be the first part of the last mark.
+        private var held = Data()
 
         /// True when there is new text to show.
         func take(_ data: Data) -> Bool {
-            if mark != nil {
-                text.append(data)
-                return true
-            }
+            if mark != nil { return add(data) }
             head.append(data)
             for candidate in Mark.allCases {
-                guard let range = head.range(of: candidate.bytes) else { continue }
+                guard let range = head.range(of: candidate.bytes(key: key)) else { continue }
                 mark = candidate
-                text.append(head[range.upperBound...])
+                let rest = Data(head[range.upperBound...])
                 head = Data()
+                _ = add(rest)
                 return true
             }
             // A chatty startup file: the mark is near the end if it is there at all.
@@ -155,12 +242,41 @@ public enum QuickCommand {
             return false
         }
 
+        /// Text goes through; the shell's last mark gives the folder instead.
+        private func add(_ data: Data) -> Bool {
+            let data = held + data
+            held = Data()
+            let end = Mark.end(key: key)
+            if let start = data.range(of: end) {
+                if let close = data.range(of: Mark.close, in: start.upperBound..<data.endIndex) {
+                    folder = String(decoding: data[start.upperBound..<close.lowerBound], as: UTF8.self)
+                    text.append(data[..<start.lowerBound] + data[close.upperBound...])
+                    return true
+                }
+                held = Data(data[start.lowerBound...])
+                text.append(data[..<start.lowerBound])
+                return true
+            }
+            let tail = data.suffix(end.count - 1)
+            if let control = tail.lastIndex(of: 1), end.starts(with: data[control...]) { held = Data(data[control...]) }
+            text.append(data.dropLast(held.count))
+            return data.count > held.count
+        }
+
+        /// After the end nothing can complete a mark: what was held back is text.
+        func flush() -> Bool {
+            guard !held.isEmpty else { return false }
+            text.append(held)
+            held = Data()
+            return true
+        }
+
         func end(_ code: Int32) -> End {
             switch mark {
             case .start: return .exited(code)
             case .cluster: return .refused(.cluster)
             case .folder: return .notRun("The folder is gone or can't be opened.")
-            case .unchecked: return .notRun("The shell could not check the command, so it was not run.")
+            case .unchecked: return .refused(.unchecked)
             case nil: return code == 143 || code == 137 ? .exited(code) : .notRun("Your shell ended before it got to the command (exit \(code)).")
             }
         }
@@ -193,7 +309,7 @@ public struct CommandSuggestion: Identifiable, Equatable, Sendable {
         let fits = (bookmarks + recent).filter { item in
             let text = "\(item.command) \(item.name ?? "")".lowercased()
             guard words.allSatisfy({ text.contains($0) }), item.command != query.trimmingCharacters(in: .whitespaces),
-                  !item.command.contains("\n"), !ShellCommand.containsClusterChange(item.command),
+                  !ShellCommand.containsClusterChange(item.command),
                   QuickCommand.interactiveProgram(item.command) == nil, Redactor.redact(item.command) == item.command else { return false }
             return seen.insert("\(item.folder ?? "")|\(item.command)").inserted
         }

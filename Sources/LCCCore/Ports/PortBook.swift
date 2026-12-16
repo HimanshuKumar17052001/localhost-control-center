@@ -189,4 +189,18 @@ public enum ProcessInfoReader {
         }
         return path.isEmpty ? nil : path
     }
+
+    /// A process that runs the program at `path`, links in it followed.
+    public static func pid(running path: String) -> Int32? {
+        // Not resolvingSymlinksInPath, which drops the "/private" that the kernel reports.
+        guard let real = realpath(path, nil) else { return nil }
+        defer { free(real) }
+        let path = String(cString: real)
+        var pids = [Int32](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
+        let count = Int(proc_listallpids(&pids, Int32(pids.count * MemoryLayout<Int32>.size)))
+        var buffer = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        return pids.prefix(max(count, 0)).first { pid in
+            pid > 0 && proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 && String(cString: buffer) == path
+        }
+    }
 }

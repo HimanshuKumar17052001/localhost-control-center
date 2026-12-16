@@ -24,6 +24,8 @@ public struct ListeningPort: Identifiable, Hashable, Sendable {
     public var addresses: [String]
     /// Full command line from ps, when available.
     public var commandLine: String?
+    /// Another user runs it (root, for a server started with sudo): shown, never stopped here.
+    public var isOtherUsers: Bool
     /// Captured when the panel scans a listener owned by the current user.
     public var ownedProcessStart: Date?
     public var stopTarget: ListenerTarget? {
@@ -44,7 +46,8 @@ public struct ListeningPort: Identifiable, Hashable, Sendable {
         user: String? = nil,
         port: UInt16,
         addresses: [String],
-        commandLine: String? = nil
+        commandLine: String? = nil,
+        isOtherUsers: Bool = false
     ) {
         self.pid = pid
         self.processName = processName
@@ -52,6 +55,7 @@ public struct ListeningPort: Identifiable, Hashable, Sendable {
         self.port = port
         self.addresses = addresses
         self.commandLine = commandLine
+        self.isOtherUsers = isOtherUsers
     }
 
     public static func isWildcardAddress(_ address: String) -> Bool {

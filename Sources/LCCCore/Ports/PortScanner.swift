@@ -18,8 +18,8 @@ public enum PortScanError: Error, Equatable, LocalizedError {
     }
 }
 
-/// Lists TCP listeners on this machine with lsof and enriches them with
-/// full command lines from ps.
+/// Lists TCP listeners on this machine with lsof, adds the ones of other users (a server
+/// started with sudo) from netstat, and gets full command lines from ps.
 public struct PortScanner: Sendable {
     public static let lsofPath = "/usr/sbin/lsof"
     public static let psPath = "/bin/ps"
@@ -34,13 +34,13 @@ public struct PortScanner: Sendable {
 
     /// Blocking scan. Call from a background thread.
     public func scan() throws -> [ListeningPort] {
-        try scan(arguments: PortScanner.lsofArguments)
+        try scan(arguments: PortScanner.lsofArguments, only: nil)
     }
 
     /// Blocking scan of a few ports only (about 35 ms instead of a full scan).
     public func scan(ports: [UInt16]) throws -> [ListeningPort] {
         guard !ports.isEmpty else { return [] }
-        return try scan(arguments: PortScanner.lsofArguments(ports: ports))
+        return try scan(arguments: PortScanner.lsofArguments(ports: ports), only: Set(ports))
     }
 
     /// `-iTCP:3000,5173` selects only those ports.
@@ -49,7 +49,7 @@ public struct PortScanner: Sendable {
         return ["-nP", "-iTCP:\(list)", "-sTCP:LISTEN", "+c", "0", "-FpcLn"]
     }
 
-    private func scan(arguments: [String]) throws -> [ListeningPort] {
+    private func scan(arguments: [String], only wanted: Set<UInt16>?) throws -> [ListeningPort] {
         let result: ProcessRunner.Output
         do {
             result = try ProcessRunner.run(
@@ -63,14 +63,37 @@ public struct PortScanner: Sendable {
             throw PortScanError.launchFailed(error.localizedDescription)
         }
 
-        var ports = try Self.listeners(from: result)
-        guard !ports.isEmpty else { return [] }
+        let own = try Self.listeners(from: result)
+        // Without netstat's answer the list is the current user's, as lsof gave it.
+        let all = (try? ProcessRunner.run(executable: NetstatParser.path, arguments: NetstatParser.arguments, timeout: timeout))
+            .map { NetstatParser.parse($0.stdout) } ?? []
+        let others = all.filter { wanted?.contains($0.port) ?? true }
+        let processes = fetchProcesses(pids: Set(own.map(\.pid)).union(others.map(\.pid)))
+        return Self.merge(own: own, all: others, processes: processes)
+    }
 
-        let commandLines = fetchCommandLines(pids: Set(ports.map(\.pid)))
+    /// lsof's listeners with their command lines, then netstat's that belong to another
+    /// user. One of the current user's that only netstat saw has just opened or closed:
+    /// the next scan tells.
+    static func merge(
+        own: [ListeningPort], all: [NetstatParser.Listener], processes: [Int32: ProcessLine], uid: uid_t = getuid()
+    ) -> [ListeningPort] {
+        var ports = own
         for index in ports.indices {
-            ports[index].commandLine = commandLines[ports[index].pid]
+            ports[index].commandLine = processes[ports[index].pid]?.command
         }
-        return ports
+        let known = Set(own.map(\.pid))
+        var added: [String: ListeningPort] = [:]
+        for listener in all where !known.contains(listener.pid) {
+            guard let process = processes[listener.pid], process.uid != uid else { continue }
+            var port = ListeningPort(pid: listener.pid, processName: "pid \(listener.pid)", user: process.user, port: listener.port,
+                                     addresses: [], commandLine: process.command, isOtherUsers: true)
+            port.processName = port.displayName
+            port.addresses = (added[port.id]?.addresses ?? []) + [listener.address]
+            added[port.id] = port
+        }
+        guard !added.isEmpty else { return ports }
+        return (ports + added.values).sorted { ($0.port, $0.pid) < ($1.port, $1.pid) }
     }
 
     static func listeners(from result: ProcessRunner.Output) throws -> [ListeningPort] {
@@ -94,30 +117,36 @@ public struct PortScanner: Sendable {
         }
     }
 
+    /// A process's user and its full command line.
+    struct ProcessLine: Equatable {
+        var uid: uid_t
+        var user: String
+        var command: String
+    }
+
     /// One ps call for all pids. Failures leave command lines empty.
-    private func fetchCommandLines(pids: Set<Int32>) -> [Int32: String] {
+    private func fetchProcesses(pids: Set<Int32>) -> [Int32: ProcessLine] {
         let list = pids.filter { $0 > 0 }.sorted().map(String.init).joined(separator: ",")
         guard !list.isEmpty else { return [:] }
         // ps exits 1 if some pid has exited in the meantime but still prints the rest.
         guard let output = try? ProcessRunner.run(
             executable: PortScanner.psPath,
-            arguments: ["-o", "pid=,command=", "-p", list],
+            arguments: ["-o", "pid=,uid=,user=,command=", "-p", list],
             timeout: timeout
         ) else { return [:] }
-        return PortScanner.parsePsCommandLines(output.stdout)
+        return PortScanner.parseProcesses(output.stdout)
     }
 
-    /// Parses `ps -o pid=,command=` output: each line is a right-aligned pid,
-    /// whitespace, then the full command line.
-    public static func parsePsCommandLines(_ output: String) -> [Int32: String] {
-        var result: [Int32: String] = [:]
-        for rawLine in output.split(whereSeparator: \.isNewline) {
-            let line = rawLine.drop(while: { $0 == " " || $0 == "\t" })
-            guard let separator = line.firstIndex(where: { $0 == " " || $0 == "\t" }) else { continue }
-            guard let pid = Int32(line[..<separator]) else { continue }
-            let command = line[separator...].trimmingCharacters(in: .whitespaces)
+    /// Parses `ps -o pid=,uid=,user=,command=` output: the pid, the user's id and name, then the
+    /// full command line.
+    static func parseProcesses(_ output: String) -> [Int32: ProcessLine] {
+        var result: [Int32: ProcessLine] = [:]
+        for line in output.split(whereSeparator: \.isNewline) {
+            let parts = line.split(maxSplits: 3, omittingEmptySubsequences: true) { $0 == " " || $0 == "\t" }
+            guard parts.count == 4, let pid = Int32(parts[0]), let uid = uid_t(parts[1]) else { continue }
+            let command = parts[3].trimmingCharacters(in: .whitespaces)
             guard !command.isEmpty else { continue }
-            result[pid] = command
+            result[pid] = ProcessLine(uid: uid, user: String(parts[2]), command: command)
         }
         return result
     }

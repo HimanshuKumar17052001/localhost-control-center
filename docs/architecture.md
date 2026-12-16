@@ -24,20 +24,22 @@ Sources/
     Disk/      free space, and the folders that fill it
     Docker/    Unix-socket HTTP client, socket discovery, models, stats, alerts
     Kube/      kubeconfig parsing, short cluster names, production marks
-    Notch/     notch geometry, the outline path, the springs between its shapes
-    Ports/     lsof parsing, scanning, process control, grouping, tunnels,
+    Notch/     notch geometry, the outline path, the springs between its shapes,
+               and the widget's places at the screen's edges
+    Ports/     lsof and netstat parsing, scanning, process control, grouping, tunnels,
                port clashes, left-running servers
     Support/   paths, formatting, redaction, the zsh hook and ~/.zshrc editor
-    Updates/   the GitHub release check and version comparison
+    Updates/   the GitHub release check, and the steps of an update
     Worktrees/ running git, the worktree list and status, the rules for removing one
   LocalhostControlCenter/
     AppDelegate.swift, Diagnose.swift, …
     Models/    observable stores: ports, containers, commands, agents, bookmarks, …
-    Notch/     the one window, its layers and motion, hover
+    Notch/     the one window, its layers and motion, hover, dragging
     Views/     the strip, toasts, the panel and its sections; NotchStyle
                (colors, type, rows, buttons)
 Tests/         XCTest suites for LCCCore, the zsh scripts and the stores
-shell/         lcc.zsh (the command hook), lcc-agent.zsh (the agent helper)
+shell/         lcc.zsh (the command hook), lcc-agent.zsh (the agent helper),
+               lcc-guard.zsh (stand-ins for kubectl and the like)
 scripts/       build-app.sh, package-release.sh, dev-signing.sh
 ```
 
@@ -53,6 +55,8 @@ The motion runs on the render server, not the main thread. When the target chang
 
 The polls (`lsof`, Docker, kubeconfig, AWS) run off the main thread and publish only what changed, so a quiet poll redraws nothing.
 
+**Away from the notch** (`DockLayout`) the same window, views and springs draw a rounded rectangle that is held by the side at the screen's edge: a pill, a toast or the panel. The window stands so that all three fit in it, so it moves only while the widget is dragged (`WidgetMover`) or slides to its place (`WindowFlight`).
+
 ## Git and the run box
 
 **Git** runs as a separate program, with a fixed environment (`GitTool`):
@@ -63,6 +67,18 @@ The polls (`lsof`, Docker, kubeconfig, AWS) run off the main thread and publish 
 - **Merged** (`WorktreeMergeCheck`) means the branch is an ancestor of main, or its files are the same there. Before a removal the app also tries the merge itself, writing git's objects to a temporary folder.
 
 **The run box** starts `zsh -lic` in a session of its own (`CommandRun`), with a terminal device for its output only. Programs print line by line, and one that asks for input fails instead of waiting. Before the command runs, the hook's own check (`_lcc_prod_changes`) reads it with the shell's aliases; without that check, nothing runs.
+
+- **Several lines** run one by one in the same shell: lines are added up until zsh can parse them (`functions[name]=…` fails on half a loop), and the first part that fails ends the run. Text with a here-document can't be split that way and runs under `err_exit`.
+- **Cluster changes** are caught twice. The text is read first, as a whole and line by line, since a quote in a comment would hide what follows it. Then stand-ins for `kubectl`, `helm`, `tsh` and the like (`shell/lcc-guard.zsh`, installed by `ClusterGuard` in `~/Library/Caches`) come first on that shell's `PATH`, and again after each `cd`, where mise or direnv may change it. They read the real arguments and either run the real tool or refuse, however it was called: from a function, through a variable, by `command`, `env` or `xargs`, or in a script. The terminal windows the app opens have them too, but there they let scripts through.
+- **The folder afterwards** comes from the shell, in a marker after the output. The marker holds a key that is new for every run, so nothing a command prints can pass for one.
+
+## Updates
+
+`AppUpdater` downloads, checks and unpacks; `UpdatesStore` runs the steps and shows them.
+
+- **Swapping** is one `renamex_np(RENAME_SWAP)`, so there is never a moment without an app or with half of one.
+- **Restarting:** an app can't start its own replacement after it has quit. So the old version's program runs once more, without any UI, as `--finish-update` (`UpdateRelaunch`): it waits for the app to quit and opens the new version, which leaves a file beside the old one once it has run for five seconds (or is quit before). If it ends without doing so, the two change places again.
+- **In a debug build**, `-updateFeedURL file:///…/latest.json` takes the release, the cask (`cask.rb`) and the disk image from that folder, to try an update on a copy.
 
 ## Look
 
@@ -122,14 +138,15 @@ The README's pictures come from the real app with made-up data only, so they nev
 - **A fake Docker engine:** a stand-in for the Engine API on a socket, named with `-dockerSocketPath`.
 - **Commands and agents:** events sent to the demo's sockets.
 
-**Two launch arguments**, both in debug builds only (release builds don't contain them):
+**Three launch arguments**, all in debug builds only (release builds don't contain them):
 
 - **`-demoPortsFile <file.json>`:** lists made-up listeners in place of the `lsof` scan (see `Models/DemoPorts.swift`). Killing one still checks the real process first, so it refuses.
 - **`-demoKeepsPanelOpen YES`:** keeps the panel open while the pointer is elsewhere.
+- **`-demoNeverKey YES`:** never takes the keyboard, so typing elsewhere doesn't end up in the demo.
 
 Capture only the app's window, `screencapture -o -l<window id>`, so nothing else on the screen gets in.
 
-Keep the real settings in mind: the demo copy shares `dev.localhostcontrolcenter.app` defaults with an installed copy. Export them first (`defaults export`) and put back any cached counts afterwards.
+Give the demo copy a bundle identifier of its own (`CFBundleIdentifier` in its `Info.plist`, then sign it again). With the app's own one it would share the installed copy's settings.
 
 ## Developer settings
 

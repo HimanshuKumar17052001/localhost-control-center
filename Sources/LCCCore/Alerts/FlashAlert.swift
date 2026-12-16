@@ -92,7 +92,7 @@ public struct FlashAction: Hashable, Sendable {
         case stopContainer(id: String, name: String, port: UInt16)
         /// System Settings > General > AirDrop & Handoff, where AirPlay Receiver is turned off.
         case openAirPlaySettings
-        /// Installs the newer version: `brew upgrade` in a terminal, or the release page.
+        /// Downloads the newer version, checks it and restarts the app.
         case installUpdate(version: String)
         /// Answers a coding agent's permission prompt.
         case answerApproval(id: UUID, decision: AgentDecision)
@@ -451,6 +451,8 @@ public enum FlashAlertFactory {
                 accessibilityLabel: "Stop container \(containerName)"
             )
             return make("Port \(port) is in use", "Docker container \(containerName)", action: stop)
+        case .otherUser(let user):
+            return make("Port \(port) is in use", "\(name)\(age), run by \(user). Stop it in a terminal with sudo.")
         case .managedByContainerRuntime, .protected:
             return make("Port \(port) is in use", "\(name), part of the system or the container runtime")
         case .kill:
@@ -547,7 +549,7 @@ public enum FlashAlertFactory {
             }
             return FlashAlert(
                 kind: .update, severity: .info, title: "Updating to \(version)",
-                subtitle: message ?? "Follow the terminal window.", targetTab: .ports, createdAt: now
+                subtitle: message ?? "The app restarts when it is ready.", targetTab: .ports, createdAt: now
             )
         }
     }

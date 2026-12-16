@@ -21,6 +21,9 @@ final class NotchSurface {
     let panel: ContentHolderView
 
     private let size: CGSize
+    /// At an edge of the screen the whole outline is body: nothing of it is in the menu
+    /// bar, so there is no black strip and the tint is even.
+    private var isFloating = false
     private var menuBand: CGFloat = 25
     private var bodyTop: CGFloat = 32
 
@@ -123,6 +126,8 @@ final class NotchSurface {
 
     /// The menu bar and the body's top, which fix the gradient and the clips.
     func setGeometry(_ g: SilhouetteTargets.Geometry) {
+        isFloating = false
+        updateTint()
         menuBand = g.menuBarHeight + 1
         bodyTop = g.bodyTop
         CATransaction.begin()
@@ -143,6 +148,28 @@ final class NotchSurface {
         wings.frame = CGRect(x: 0, y: size.height - strip, width: size.width, height: strip)
         toast.frame = CGRect(x: 0, y: max(size.height - bodyTop - NotchSurface.toastBand, 0), width: size.width, height: NotchSurface.toastBand)
         panel.frame = CGRect(x: 0, y: 0, width: size.width, height: max(size.height - bodyTop, 0))
+    }
+
+    /// The same for a place at an edge of the screen.
+    func setLayout(_ layout: DockLayout) {
+        isFloating = true
+        updateTint()
+        menuBand = 0
+        bodyTop = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        hairlineClip.frame = belowMenuBar
+        stripClip.frame = .zero
+        CATransaction.commit()
+        wings.frame = flipped(layout.pill)
+        panel.frame = flipped(layout.panelArea)
+    }
+
+    /// At an edge a toast stands at the pill, so its place depends on its size.
+    func placeToast(_ rect: CGRect) { toast.frame = flipped(rect) }
+
+    private func flipped(_ rect: CGRect) -> CGRect {
+        CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
     }
 
     /// The tallest a toast gets, two lines and their padding with room to spare.
@@ -285,7 +312,7 @@ final class NotchSurface {
             : NSColor.black.withAlphaComponent(CGFloat(materialTint)).cgColor
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        tint.colors = [black, black, body, body]
+        tint.colors = isFloating ? [body, body, body, body] : [black, black, body, body]
         CATransaction.commit()
     }
 }

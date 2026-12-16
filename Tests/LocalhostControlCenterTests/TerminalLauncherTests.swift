@@ -1,4 +1,5 @@
 import Foundation
+import LCCCore
 import XCTest
 @testable import LocalhostControlCenter
 
@@ -8,8 +9,15 @@ final class TerminalLauncherTests: XCTestCase {
     private var run: URL { root.appendingPathComponent("run") }
     private var result: URL { root.appendingPathComponent("result") }
 
+    private var hook: String { root.appendingPathComponent("App Support/lcc.zsh").path }
+    private var guardFolder: String { root.appendingPathComponent("guard").path }
+    private let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
+
     override func setUpWithError() throws {
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("App Support"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(atPath: shell.appendingPathComponent("lcc.zsh").path, toPath: hook)
+        try ClusterGuard.install(script: shell.appendingPathComponent("lcc-guard.zsh"), hook: URL(fileURLWithPath: hook), into: guardFolder)
     }
 
     override func tearDownWithError() throws {
@@ -82,9 +90,46 @@ final class TerminalLauncherTests: XCTestCase {
         XCTAssertEqual(Set(remaining), Set([pending, other, symlink].map(\.lastPathComponent)))
     }
 
-    private func prepareLauncher() throws -> URL {
+    /// Read with the shell's aliases, which the app cannot see, and at the tool itself.
+    func testAClusterChangeIsNotRunInTheTerminalEither() throws {
+        let bin = root.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let tool = bin.appendingPathComponent("kubectl")
+        try Data("#!/bin/sh\necho \"$*\" >> \"$LCC_TEST_RESULT\"\n".utf8).write(to: tool)
+        try Data("#!/bin/sh\nkubectl apply -f x\n".utf8).write(to: project.appendingPathComponent("deploy.sh"))
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        try "path=('\(bin.path)' $path)\nalias k=kubectl\nmine() { command kubectl \"$@\" }\n".write(to: root.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        for command in ["k delete pod web-1 | less", "print hi # it's fine\nk delete pod x", "x=kubectl; $x delete pod a", "mine delete pod x | cat",
+                        "(mine delete pod x; true)", "y=$(mine delete pod x); print $y", "print a | xargs env kubectl delete pod", "=kubectl delete pod x"] {
+            let execution = try execute(try prepareLauncher(command))
+            XCTAssertTrue(execution.stderr.contains("Not run: this may change a cluster."), "\(command): \(execution.stderr)")
+            XCTAssertFalse(FileManager.default.fileExists(atPath: result.path), command)
+        }
+        // Reads run, and so does what the user's own script does: the window is a terminal.
+        _ = try execute(try prepareLauncher("k get pods; sh deploy.sh"))
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "get pods\napply -f x\n")
+        // After exec the window is the user's own shell.
+        try FileManager.default.removeItem(at: result)
+        _ = try execute(try prepareLauncher("exec zsh -fc 'x=kubectl; $x delete pod y'"))
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "delete pod y\n")
+
+        try FileManager.default.removeItem(at: result)
+        try FileManager.default.removeItem(atPath: hook)
+        XCTAssertTrue(try execute(try prepareLauncher("k get pods")).stderr.contains("could not be checked"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
+    }
+
+    func testSeveralLinesStopAtTheFirstFailureInTheTerminalToo() throws {
+        let execution = try execute(try prepareLauncher("# it's a block\ncd nowhere\nprint -r -- ran > \"$LCC_TEST_RESULT\""))
+        XCTAssertTrue(execution.stderr.contains("nowhere"), execution.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
+        _ = try execute(try prepareLauncher("cd /\nprint -r -- $PWD > \"$LCC_TEST_RESULT\""))
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "/\n")
+    }
+
+    private func prepareLauncher(_ command: String = #"print -r -- "$PWD" > "$LCC_TEST_RESULT""#) throws -> URL {
         var launcher: URL?
-        try TerminalLauncher.run(#"print -r -- "$PWD" > "$LCC_TEST_RESULT""#, in: project.path, runDirectory: run.path) {
+        try TerminalLauncher.run(command, in: project.path, runDirectory: run.path, hook: hook, guardFolder: guardFolder) {
             launcher = $0
             return true
         }

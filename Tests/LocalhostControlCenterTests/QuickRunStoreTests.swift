@@ -7,8 +7,13 @@ import XCTest
 /// what it only lets the user copy.
 @MainActor
 final class QuickRunStoreTests: XCTestCase {
-    private static let hook = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("shell/lcc.zsh").path
+    private static let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
+    private static let hook = shell.appendingPathComponent("lcc.zsh").path
+    private static let guardFolder: String = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lcc-guard-\(getpid())").path
+        try? ClusterGuard.install(script: shell.appendingPathComponent("lcc-guard.zsh"), hook: shell.appendingPathComponent("lcc.zsh"), into: folder)
+        return folder
+    }()
     private var folder = ""
     private var inTerminal: [String] = []
     private var finished: [CommandEvent] = []
@@ -22,8 +27,13 @@ final class QuickRunStoreTests: XCTestCase {
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(atPath: folder) }
 
+    override class func tearDown() {
+        try? FileManager.default.removeItem(atPath: guardFolder)
+        super.tearDown()
+    }
+
     private func makeStore() -> QuickRunStore {
-        let store = QuickRunStore(hook: QuickRunStoreTests.hook, terminal: { [unowned self] command, _ in inTerminal.append(command) })
+        let store = QuickRunStore(hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { [unowned self] command, _ in inTerminal.append(command) })
         store.onFinished = { [unowned self] in finished.append($0) }
         store.open(folder: folder)
         return store
@@ -38,40 +48,103 @@ final class QuickRunStoreTests: XCTestCase {
         let store = makeStore()
         store.command = " print one; print two; (exit 2) "
         store.start()
-        XCTAssertTrue(store.isRunning)
+        XCTAssertEqual(store.runningCount, 1)
         XCTAssertEqual(store.command, "", "the field is free for the next command")
-        try await waitUntil { !store.isRunning }
-        guard case .finished(2, _) = store.phase else { return XCTFail("\(store.phase)") }
-        XCTAssertEqual(store.output.text, "one\ntwo")
+        try await waitUntil { store.runningCount == 0 }
+        let run = try XCTUnwrap(store.runs.first)
+        guard case .finished(2, _) = run.state else { return XCTFail("\(run.state)") }
+        XCTAssertEqual(run.output.text, "one\ntwo")
+        XCTAssertEqual(store.expanded, run.id)
         XCTAssertEqual(finished.map(\.command), ["print one; print two; (exit 2)"])
         XCTAssertEqual(finished.first?.exitCode, 2)
         XCTAssertEqual(finished.first?.cwd, folder)
 
-        store.runInTerminal()
+        store.runInTerminal(run.command, in: run.folder)
         XCTAssertEqual(inTerminal, ["print one; print two; (exit 2)"])
+        XCTAssertFalse(store.isOpen)
+    }
+
+    /// A server keeps running while tests run beside it; each has its own output and Stop.
+    func testSeveralCommandsRunAtOnce() async throws {
+        let store = makeStore()
+        store.command = "print server; sleep 30"
+        store.start()
+        let server = try XCTUnwrap(store.runs.first?.id)
+        try await waitUntil { store.runs.first?.output.text == "server" }
+        store.command = "print tests"
+        store.start()
+        XCTAssertEqual(store.runningCount, 2)
+        XCTAssertEqual(store.runs.map(\.command), ["print tests", "print server; sleep 30"], "newest first")
+        try await waitUntil { store.runningCount == 1 }
+        XCTAssertEqual(store.runs.map(\.output.text), ["tests", "server"])
+        XCTAssertTrue(store.runs[1].isRunning)
+        store.remove(server)
+        store.clearFinished()
+        XCTAssertEqual(store.runs.map(\.id), [server], "one that runs is never taken off the list")
+        store.stop(server)
+        try await waitUntil { store.runningCount == 0 }
+        XCTAssertEqual(store.runs.first?.state, .stopped)
+        XCTAssertEqual(finished.last?.endedOnPurpose, true, "Stop is not a failure")
+        XCTAssertEqual(finished.count, 2)
+
+        store.runAgain(server)
+        XCTAssertEqual(store.runs.map(\.command), ["print server; sleep 30"], "again takes its place")
+        store.shutDown()
+        try await waitUntil { store.runningCount == 0 }
+    }
+
+    /// With the panel closed nobody reads the output, and drawing it costs.
+    func testOutputWaitsWhileNobodySeesIt() async throws {
+        let store = makeStore()
+        var visible = false
+        store.isVisible = { visible }
+        store.command = "print one; sleep 30"
+        store.start()
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(store.runs.first?.output.text, "")
+        visible = true
+        store.catchUp()
+        XCTAssertEqual(store.runs.first?.output.text, "one")
+        visible = false
+        store.stop(store.runs[0].id)
+        try await waitUntil { store.runningCount == 0 }
+        XCTAssertEqual(store.runs.first?.output.text, "one")
+    }
+
+    func testTheListStaysShortAndTheNumberOfRunsIsLimited() async throws {
+        let store = makeStore()
+        for number in 1...10 {
+            store.command = "print \(number)"
+            store.start()
+            try await waitUntil { store.runningCount == 0 }
+        }
+        XCTAssertEqual(store.runs.count, QuickRunStore.maxKept)
+        XCTAssertEqual(store.runs.first?.command, "print 10")
+        for _ in 1...QuickRunStore.maxRunning {
+            store.command = "sleep 30"
+            store.start()
+        }
+        store.command = "print more"
+        store.start()
+        XCTAssertEqual(store.runningCount, QuickRunStore.maxRunning)
+        XCTAssertEqual(store.refused?.terminal, true)
+        XCTAssertEqual(store.command, "print more", "still there")
+        store.shutDown()
+        try await waitUntil { store.runningCount == 0 }
     }
 
     func testAClusterChangeNeitherRunsNorReachesTheTerminal() {
         let store = makeStore()
         store.command = "kubectl delete pod web-1"
         store.start()
-        guard case .refused(_, terminal: false, copy: true) = store.phase else { return XCTFail("\(store.phase)") }
+        XCTAssertEqual(store.refused?.terminal, false)
+        XCTAssertEqual(store.refused?.command, "kubectl delete pod web-1")
         XCTAssertEqual(store.command, "kubectl delete pod web-1", "still there to copy or change")
-        store.runInTerminal()
+        store.runInTerminal("kubectl delete pod web-1", in: folder)
+
+        XCTAssertEqual(store.runs, [])
         XCTAssertEqual(inTerminal, [])
         XCTAssertEqual(finished, [])
-    }
-
-    func testStopIsNotAFailure() async throws {
-        let store = makeStore()
-        store.command = "print up; sleep 30"
-        store.start()
-        try await waitUntil { store.output.text == "up" }
-        store.stop()
-        try await waitUntil { store.phase == .stopped }
-        XCTAssertEqual(finished.first?.endedOnPurpose, true)
-        store.clearResult()
-        XCTAssertEqual(store.phase, .idle)
     }
 
     func testAPickedSuggestionBringsItsFolderAndWaitsForRun() {
@@ -81,6 +154,116 @@ final class QuickRunStoreTests: XCTestCase {
         store.pick(store.suggestions[0])
         XCTAssertEqual(store.command, "npm run dev")
         XCTAssertEqual(store.folder, "/shop")
-        XCTAssertEqual(store.phase, .idle)
+        XCTAssertEqual(store.runs, [])
+        store.command = "npm\nrun"
+        XCTAssertEqual(store.suggestions, [], "a block of lines is not completed")
+    }
+
+    // MARK: - Folders
+
+    private func makeFolders(_ names: String...) throws {
+        for name in names { try FileManager.default.createDirectory(atPath: folder + "/" + name, withIntermediateDirectories: true) }
+    }
+
+    func testStartsAtHomeAndFollowsCd() async throws {
+        try makeFolders("api/src", "My Docs")
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
+        XCTAssertEqual(store.folder, folder)
+        for (command, expected) in [("cd api", "/api"), ("cd src/", "/api/src"), ("cd ../..", ""), ("cd My\\ Docs", "/My Docs"), ("cd", "")] {
+            store.command = command
+            store.start()
+            XCTAssertEqual(store.folder, folder + expected, command)
+            XCTAssertEqual(store.command, "")
+        }
+        XCTAssertEqual(store.runs, [], "no shell is needed for it")
+        store.command = "cd nowhere"
+        store.start()
+        XCTAssertEqual(store.folder, folder)
+        XCTAssertEqual(store.command, "cd nowhere")
+        XCTAssertNotNil(store.refused)
+
+        // Part of a longer command, or one only the shell knows: the box goes along.
+        store.command = "cd api && print in"
+        store.start()
+        XCTAssertNil(store.refused)
+        try await waitUntil { store.runningCount == 0 }
+        XCTAssertTrue(store.folder.hasSuffix("/api"), store.folder)
+        XCTAssertEqual(store.runs.first?.folder, folder, "Again runs it where it ran")
+
+        // Not when the user has gone elsewhere meanwhile.
+        store.command = "sleep 0.5; cd src"
+        store.start()
+        store.open(folder: "/usr")
+        try await waitUntil { store.runningCount == 0 }
+        XCTAssertEqual(store.folder, "/usr")
+    }
+
+    func testLookingThroughFolders() async throws {
+        try makeFolders("api/src", "web", ".git")
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
+        let home = folder
+        store.places = { [.init(title: "Home", path: home, kind: .home), .init(title: "~/web", path: home + "/web", kind: .recent), .init(title: "feat · shop", path: "/trees/feat", kind: .worktree)] }
+        store.browse()
+        try await waitUntil { store.listing?.folder == home }
+        XCTAssertEqual(store.entries.map(\.kind), [.up, .inside, .inside, .recent, .worktree], "home is where it is, so it is not offered")
+        XCTAssertEqual(store.entries.dropFirst().map(\.title), ["api", "web", "~/web", "feat · shop"])
+        store.go(to: store.entries[1])
+        XCTAssertEqual(store.folder, home + "/api")
+        XCTAssertTrue(store.isBrowsing, "open for the next step")
+        try await waitUntil { store.listing?.folder == home + "/api" }
+        XCTAssertEqual(store.entries.prefix(3).map(\.title), [(home as NSString).lastPathComponent, "src", "~/web"], "up is home here, so home is not listed twice")
+
+        store.folderQuery = "feat"
+        XCTAssertEqual(store.entries.map(\.title), ["feat · shop"])
+        store.goToTyped()
+        XCTAssertEqual(store.folder, "/trees/feat")
+        XCTAssertFalse(store.isBrowsing, "a jump is where the user wanted to be")
+
+        store.browse()
+        store.folderQuery = "~/api/s"
+        try await waitUntil { store.listing?.folder == home + "/api" }
+        XCTAssertEqual(store.entries.map(\.path), [home + "/api/src"])
+        store.goToTyped()
+        XCTAssertEqual(store.folder, home + "/api/src")
+        store.folderQuery = "zzz"
+        store.goToTyped()
+        XCTAssertNotNil(store.refused)
+    }
+
+    func testTypingCdCompletesFolders() async throws {
+        try makeFolders("My Docs/in", "web")
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
+        store.command = "cd m"
+        try await waitUntil { store.listing != nil }
+        XCTAssertEqual(store.completions.map(\.command), ["cd My\\ Docs/"])
+        store.complete(with: store.completions[0].command)
+        try await waitUntil { store.listing?.folder.hasSuffix("My Docs") == true }
+        XCTAssertEqual(store.completions.map(\.command), ["cd My\\ Docs/in/"])
+        store.command = "npm"
+        XCTAssertTrue(store.completions.isEmpty)
+    }
+
+    // MARK: - Bookmarks
+
+    func testACommandIsBookmarkedWithItsFolderInOneClick() async throws {
+        let bookmarks = BookmarksStore(path: folder + "/bookmarks.json", home: folder, launch: { _, _ in })
+        let store = makeStore()
+        var shown = 0
+        store.isBookmarked = { bookmarks.has($0, in: $1) }
+        store.saveBookmark = { bookmarks.add(command: $0, name: "", directory: $1) }
+        store.showBookmarks = { shown += 1 }
+        store.command = "print x"
+        store.start()
+        let run = try XCTUnwrap(store.runs.first)
+        XCTAssertFalse(store.isBookmarked(run.command, run.folder))
+        store.bookmark(run)
+        XCTAssertEqual(bookmarks.bookmarks.map(\.command), ["print x"])
+        XCTAssertEqual(bookmarks.bookmarks.map(\.directory), [folder])
+        XCTAssertTrue(store.isBookmarked(run.command, run.folder))
+        store.bookmark(run)
+        XCTAssertEqual(bookmarks.bookmarks.count, 1)
+        XCTAssertEqual(shown, 1, "a saved one is shown, never removed by a second click")
+        XCTAssertFalse(bookmarks.has("print x", in: "/elsewhere"))
+        try await waitUntil { store.runningCount == 0 }
     }
 }

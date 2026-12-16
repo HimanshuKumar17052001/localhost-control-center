@@ -20,13 +20,14 @@ Free and open source (MIT), native Swift, no dependencies, no analytics. Nothing
 
 ## What it does
 
-- **Ports**: every listening port and the program behind it. Stop one in a click. When a command fails because its port is taken, a toast names the holder and offers to stop it.
+- **Ports**: every listening port and the program behind it, servers started with `sudo` included. Stop one of yours in a click. When a command fails because its port is taken, a toast names the holder and offers to stop it.
 - **Coding agents**: Claude Code, Codex, Kiro and Gemini CLI sessions at a glance. Allow or deny an agent's permission prompt right from the notch, and click an agent's toast to jump to its terminal tab or editor.
 - **Worktrees**: your git worktrees with what's uncommitted, what's merged, and which ports and agents run in each. Open one in your editor, make one with its `.env` files, or remove one safely.
 - **Containers**: Docker Desktop, OrbStack, Colima or Rancher Desktop. Start, stop and restart, see CPU and memory, and find out why one stopped.
 - **Commands**: a toast when a long command finishes or one fails. Re-run, copy or bookmark it.
 - **Bookmarks**: the commands you run often, one click away.
-- **Run a command**: type, paste or pick one and read its output right in the notch.
+- **Run commands**: type, paste or pick one and read its output right in the notch. Run several at once, go to any folder, and bookmark the ones worth keeping.
+- **Yours to place**: it starts in the notch. Drag it to any edge of any screen, and it stays there.
 - **Context**: your kubectl cluster and AWS session, with an optional y/N check before a command changes production.
 - **Disk**: a warning when the disk is almost full, with the biggest developer folders to look at.
 
@@ -36,8 +37,13 @@ Free and open source (MIT), native Swift, no dependencies, no analytics. Nothing
 </p>
 
 <p align="center">
+  <img src="docs/images/edge-pill.png" width="42" alt="The widget at the right edge of the screen: an upright pill with 2 of 3 containers and 3 ports.">
+  <img src="docs/images/edge-panel.png" width="300" alt="The panel opened from the edge, with a grabber at its top. Ports: nginx on 80, run by root; shop web on 3000; postgres on 5432. Containers: two running, and worker, which ran out of memory.">
+</p>
+
+<p align="center">
   <img src="docs/images/worktrees.png" width="300" alt="The Worktrees section. fix/login in shop has 2 uncommitted files and Codex working in it; feat/checkout serves port 3000; feat/search is merged into main. Below the list: 2 folders are gone, with Clean Up.">
-  <img src="docs/images/run.png" width="300" alt="The run box at the top of the panel: git status --short ran in ~/code/shop-fix-login, done in 1 second, with its two lines of output and buttons to copy the output or run it in Terminal.">
+  <img src="docs/images/run.png" width="300" alt="The run box at the top of the panel, in ~/code/shop. npm install and npm test ran one after the other and are done, with their output below; npm run dev is still running and is bookmarked.">
 </p>
 
 ## Install
@@ -62,7 +68,7 @@ Releases are not yet notarized by Apple, so macOS asks once before the app opens
 Every release is built on GitHub from its tag, with a build attestation you can check:
 
 ```sh
-gh attestation verify LocalhostControlCenter-0.5.1.dmg --repo HimanshuKumar17052001/localhost-control-center
+gh attestation verify LocalhostControlCenter-0.6.0.dmg --repo HimanshuKumar17052001/localhost-control-center
 ```
 
 Or [build it yourself](#build-from-source).
@@ -79,11 +85,13 @@ Docker, kubectl and AWS are found on their own. **Control-Option-Command-L** ope
 
 ## Updates
 
-The app checks GitHub every 6 hours and tells you when a new version is out. **Update** runs `brew update` and `brew upgrade` for a Homebrew install, or opens the release page. Nothing installs without your click. **Check for Updates Automatically** in the menu turns the check off.
+The app checks GitHub every 6 hours and tells you when a new version is out. Click **Update**, and it downloads the new version, checks it and restarts, with its progress in the panel. No terminal and no password. If the new version doesn't start, the old one comes back.
+
+Nothing is downloaded without your click. **Check for Updates Automatically** in the menu turns the check off. `brew upgrade` works too.
 
 ## Privacy and safety
 
-- **Stays on your Mac.** The only network request is the update check: one HTTPS request to `api.github.com`.
+- **Stays on your Mac.** The app only contacts GitHub: to ask for the newest version, and to download it when you click **Update**. Nothing about you or your Mac is sent.
 - **Nothing happens without a click.** Before stopping a process, the app checks that it's still the same one. A worktree is never removed while work in it could be lost, and its folder goes to the Trash.
 - **Agents ask you first.** A prompt is never allowed without your click on **Allow**. If you don't answer within 60 seconds, the agent asks in its terminal as usual.
 - **Secrets stay hidden.** Tokens and passwords in commands are shown as `•••`.
@@ -94,7 +102,7 @@ The app checks GitHub every 6 hours and tells you when a new version is out. **U
 1. In the menu: **Remove zsh Hook from ~/.zshrc…**, and **Disconnect** each agent under **Connect Agents**.
 2. `brew uninstall --zap --cask localhost-control-center` removes the app, its settings and its files.
 
-   Without Homebrew, drag the app to the Trash and delete `~/Library/Application Support/LocalhostControlCenter`.
+   Without Homebrew, drag the app to the Trash and delete `~/Library/Application Support/LocalhostControlCenter` and `~/Library/Caches/dev.localhostcontrolcenter.app`.
 
 ## Learn more
 

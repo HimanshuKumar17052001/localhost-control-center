@@ -5,8 +5,12 @@ import SwiftUI
 
 /// Owns the one notch window. The collapsed strip, the toast and the open panel
 /// are three targets of one outline that `NotchMotion` animates; the window
-/// itself never moves or resizes. Its transparent pixels pass clicks through to
+/// itself never resizes. Its transparent pixels pass clicks through to
 /// the menu bar and windows below.
+///
+/// The widget can be dragged to an edge of any screen (WidgetMover). There the same
+/// window, views and motion draw a pill that grows into the toast and the panel
+/// (DockLayout); only then does the window move.
 @MainActor
 final class NotchWindowController {
     enum Target: Equatable {
@@ -35,6 +39,18 @@ final class NotchWindowController {
     private let alertCenter: AlertCenter
     private let hover = HoverMonitor()
     private let keyRelease = KeyReleasePanel()
+    private let mover = WidgetMover()
+    private let flight = WindowFlight()
+    /// Where the user wants it. It stays so when that display is unplugged.
+    private(set) var place: WidgetPlace
+    /// Set at an edge; nil in the notch, and while that edge's display is missing.
+    private var layout: DockLayout?
+    /// In the user's hand or on its way to its place: only the pill shows.
+    private var isMoving = false
+    /// In the hand only: the window has the keyboard then, for Esc.
+    private var isHeld = false
+    private let defaults: UserDefaults
+    static let placeKey = "widgetPlace"
     private var geometry: NotchGeometry
     private var target: Target = .collapsed
     private var targetParams: SilhouetteParams
@@ -49,12 +65,15 @@ final class NotchWindowController {
     init<Wings: View, Toast: View, Panel: View>(
         state: NotchState,
         alertCenter: AlertCenter,
+        defaults: UserDefaults = .standard,
         @ViewBuilder wings: () -> Wings,
         @ViewBuilder toast: () -> Toast,
         panel: (@escaping (CGFloat) -> Void) -> Panel
     ) {
         self.state = state
         self.alertCenter = alertCenter
+        self.defaults = defaults
+        place = defaults.string(forKey: NotchWindowController.placeKey).flatMap(WidgetPlace.init(text:)) ?? .notch
         geometry = ScreenGeometry.current()
         let g = NotchWindowController.targetGeometry(geometry)
         state.geometry = g
@@ -72,7 +91,7 @@ final class NotchWindowController {
             size: NotchLayout.windowSize,
             wings: host(WingsRoot(state: state, content: wings())),
             toast: host(BodyRoot(state: state, width: { $0.toastWidth }, content: toast())),
-            panel: host(BodyRoot(state: state, width: { _ in NotchLayout.panelWidth }, content: panel { reportHeight($0) }))
+            panel: host(BodyRoot(state: state, width: { _ in NotchLayout.panelWidth }, followsGrowth: true, content: panel { reportHeight($0) }))
         )
         surface.setGeometry(g)
         window.contentView = surface.view
@@ -86,17 +105,17 @@ final class NotchWindowController {
     }
 
     func show() {
+        settle()
         apply(animated: false)
         window.orderFrontRegardless()
         hover.start()
+        mover.start()
         installKeyMonitor()
     }
 
     /// The open panel's body on screen, for placing a menu opened from its header.
     var panelBodyFrame: CGRect? {
-        guard state.isExpanded else { return nil }
-        let rects = targetParams.hitRects(windowFrame: window.frame)
-        return rects.count > 1 ? rects[1] : nil
+        state.isExpanded ? targetParams.bodyRect(windowFrame: window.frame) : nil
     }
 
     /// Opened from the menu bar item: take keyboard focus so Esc works at once. The
@@ -121,12 +140,20 @@ final class NotchWindowController {
     }
 
     private func currentTarget() -> Target {
+        if isMoving { return .collapsed }
         if state.isExpanded { return .expanded }
         if let alert = alertCenter.current { return .toast(alert) }
         return .collapsed
     }
 
     private func params(for target: Target) -> SilhouetteParams {
+        if let layout {
+            switch target {
+            case .collapsed: return layout.pillShape
+            case .toast: return layout.toastShape(toastSize)
+            case .expanded: return layout.panelShape(contentHeight: contentHeight)
+            }
+        }
         let g = state.geometry
         switch target {
         case .collapsed:
@@ -157,7 +184,8 @@ final class NotchWindowController {
         if case .toast(let alert) = next {
             toastSize = ToastView.size(for: alert, details: alertCenter.toastDetails)
             // The body is at least wide enough for its curves; lay the text out at that width.
-            state.toastWidth = SilhouetteTargets.toast(state.geometry, contentSize: toastSize).bodyWidth
+            state.toastWidth = layout == nil ? SilhouetteTargets.toast(state.geometry, contentSize: toastSize).bodyWidth : toastSize.width
+            if let layout { surface.placeToast(layout.toastRect(toastSize)) }
         }
         let nextParams = params(for: next)
         let growing: Bool
@@ -171,13 +199,15 @@ final class NotchWindowController {
         targetParams = nextParams
         let content: Double = next == .expanded ? 1 : 0
         let toast: Double = next.isToast ? 1 : 0
-        let wings: Double = next.isToast ? 0 : 1
-        surface.wings.acceptsHits = !next.isToast
+        // The notch keeps its counters above the panel; the pill turns into it.
+        let showsWings = layout == nil ? !next.isToast : next == .collapsed
+        let wings: Double = showsWings ? 1 : 0
+        surface.wings.acceptsHits = showsWings
         surface.toast.acceptsHits = next.isToast
         surface.panel.acceptsHits = next == .expanded
-        window.allowsKey = next == .expanded
+        window.allowsKey = next == .expanded || isHeld
         // Closing: the keyboard goes back to the app being typed in.
-        if next != .expanded { keyRelease.release(from: window) }
+        if !window.allowsKey { keyRelease.release(from: window) }
         surface.reduceTransparency = AccessibilityDisplay.reduceTransparency
         if animated {
             motion.transition(to: nextParams, content: content, toast: toast, wings: wings, growing: growing, kind: kind)
@@ -235,14 +265,154 @@ final class NotchWindowController {
     }
 
     private func screenParametersChanged() {
+        mover.abandon()
+        flight.cancel()
+        isMoving = false
+        isHeld = false
+        hover.isSuspended = false
+        settle()
+        apply(animated: false)
+        window.orderFrontRegardless()
+    }
+
+    /// Sets the window, the drawing and the views up for the widget's place.
+    private func settle() {
         geometry = ScreenGeometry.current()
         let g = NotchWindowController.targetGeometry(geometry)
         state.geometry = g
         state.hasNotch = geometry.hasNotch
-        surface.setGeometry(g)
-        window.setFrame(geometry.expandedFrame(size: NotchLayout.windowSize), display: true)
+        layout = layout(for: place)
+        if let layout {
+            surface.setLayout(layout)
+            window.setFrame(layout.windowFrame, display: true)
+        } else {
+            surface.setGeometry(g)
+            window.setFrame(geometry.expandedFrame(size: NotchLayout.windowSize), display: true)
+        }
+        describe(layout)
+    }
+
+    private func describe(_ layout: DockLayout?) {
+        if state.edge != layout?.edge { state.edge = layout?.edge }
+        if state.growsUp != (layout?.growsUp ?? false) { state.growsUp = layout?.growsUp ?? false }
+        let limit = layout?.panelHeightLimit ?? .infinity
+        if state.panelHeightLimit != limit { state.panelHeightLimit = limit }
+        hover.expandDelay = layout == nil ? HoverMonitor.expandDelay : HoverMonitor.edgeExpandDelay
+    }
+
+    private func layout(for place: WidgetPlace) -> DockLayout? {
+        guard case .edge(let edge, let along, let id) = place, let screen = ScreenGeometry.dockScreens().first(where: { $0.id == id }) else { return nil }
+        return DockLayout(edge: edge, along: along, visible: screen.visible, windowSize: NotchLayout.windowSize, panelWidth: NotchLayout.panelWidth)
+    }
+
+    // MARK: - Moving
+
+    /// Moves it to an edge of the screen it is on, or to the notch (the menu's Position).
+    func move(to edge: WidgetPlace.Edge?) {
+        // On its way somewhere; in the hand, it leaves the hand.
+        guard !isMoving || isHeld else { return }
+        let center = isHeld ? carriedCenter : restingCenter
+        mover.abandon()
+        guard let edge else { return land(at: .notch, from: center) }
+        let screens = ScreenGeometry.dockScreens()
+        guard let screen = screens.first(where: { $0.frame.contains(center) }) ?? screens.first else { return }
+        land(at: .edge(edge, along: 0.5, screen: screen.id), from: center)
+    }
+
+    /// The middle of what shows at rest, on screen.
+    private var restingCenter: CGPoint {
+        let rect = layout.map { $0.onScreen($0.pill) } ?? geometry.notchRect
+        return CGPoint(x: rect.midX, y: rect.midY)
+    }
+
+    private func configureMover() {
+        mover.window = window
+        // The whole resting widget; with the panel open, the strip above it or its header.
+        mover.handle = { [weak self] in
+            guard let self, !self.isMoving, !self.target.isToast else { return nil }
+            var handle = self.targetParams.handleRect(windowFrame: self.window.frame, isOpen: self.target == .expanded, grip: NotchWindowController.grabHeight)
+            // The pointer at the very top of the screen is on the edge, not inside.
+            handle?.size.height += 4
+            return handle
+        }
+        mover.onPress = { [weak self] in self?.hover.pressed() }
+        mover.onLift = { [weak self] in self?.lift() }
+        mover.onMove = { [weak self] point in self?.carry(to: point) }
+        mover.onDrop = { [weak self] place in
+            guard let self else { return }
+            self.land(at: place ?? self.place, from: self.carriedCenter)
+        }
+    }
+
+    /// The grabber and the links of an open panel away from the notch.
+    static let grabHeight: CGFloat = 34
+
+    private static let carried = DockLayout.carried(windowSize: NotchLayout.windowSize)
+
+    private var carriedCenter: CGPoint {
+        let pill = NotchWindowController.carried.pill
+        return CGPoint(x: window.frame.minX + pill.midX, y: window.frame.maxY - pill.midY)
+    }
+
+    private func lift() {
+        flight.cancel()
+        hover.isSuspended = true
+        isMoving = true
+        isHeld = true
+        window.ignoresMouseEvents = false
+        let carried = NotchWindowController.carried
+        layout = carried
+        surface.setLayout(carried)
+        describe(carried)
+        state.isExpanded = false
         apply(animated: false)
-        window.orderFrontRegardless()
+        window.makeKey()
+    }
+
+    private func carry(to point: CGPoint) {
+        let pill = NotchWindowController.carried.pill
+        window.setFrameOrigin(CGPoint(x: point.x - pill.midX, y: point.y + pill.midY - window.frame.height))
+    }
+
+    /// From wherever it is to its place, turning into that place's shape on the way.
+    private func land(at next: WidgetPlace, from center: CGPoint) {
+        place = next
+        defaults.set(next.text, forKey: NotchWindowController.placeKey)
+        hover.isSuspended = true
+        isMoving = true
+        isHeld = false
+        state.isExpanded = false
+        let animated = !AccessibilityDisplay.reduceMotion
+        let layout = layout(for: next)
+        // To the notch it flies as a pill and opens its wings there.
+        let flying = layout ?? NotchWindowController.carried
+        self.layout = flying
+        surface.setLayout(flying)
+        describe(flying)
+        let pill = flying.pill
+        window.setFrameOrigin(CGPoint(x: center.x - pill.midX, y: center.y + pill.midY - window.frame.height))
+        // Nothing is clicked on its way, and the rest of the window is in the way of others.
+        window.ignoresMouseEvents = true
+        motion.jump(to: flying.carriedShape, content: 0, toast: 0, wings: 1)
+        target = .collapsed
+        apply(animated: animated)
+        let notch = geometry.notchRect
+        let goal = layout?.windowFrame.origin ?? CGPoint(x: notch.midX - pill.midX, y: notch.midY + pill.midY - window.frame.height)
+        flight.fly(window, to: goal, animated: animated) { [weak self] in self?.landed() }
+    }
+
+    private func landed() {
+        isMoving = false
+        settle()
+        if layout == nil {
+            var closed = SilhouetteTargets.collapsed(state.geometry)
+            closed.neckWidth = state.geometry.notchWidth
+            closed.bodyWidth = closed.neckWidth
+            motion.jump(to: closed, content: 0, toast: 0, wings: 0)
+        }
+        // A toast that came meanwhile shows now.
+        apply(animated: true)
+        hover.isSuspended = false
     }
 
     // MARK: - Hover, clicks, Esc
@@ -284,9 +454,9 @@ final class NotchWindowController {
             // The pointer is back in use: rows show actions on hover only.
             KeyboardNavigation.shared.end()
             guard let self, self.state.isExpanded, !self.window.isKeyWindow else { return }
-            let rects = self.targetParams.hitRects(windowFrame: self.window.frame)
-            if rects.count > 1, rects[1].contains(location) { self.window.makeKey() }
+            if self.targetParams.bodyRect(windowFrame: self.window.frame)?.contains(location) == true { self.window.makeKey() }
         }
+        configureMover()
     }
 
     /// Esc closes the panel, unless a text field (renaming a port) is being edited.
@@ -323,22 +493,24 @@ struct WingsRoot<Content: View>: View {
     let content: Content
 
     var body: some View {
+        let pill = state.edge.map(DockLayout.pillSize)
         content
-            .frame(width: state.stripWidth, height: state.notchHeight)
+            .frame(width: pill?.width ?? state.stripWidth, height: pill?.height ?? state.notchHeight)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 }
 
 /// The toast or the panel: `width` wide, at the top of its view (which starts at the
-/// body's top).
+/// body's top). A panel that grows up stands at the bottom of it.
 struct BodyRoot<Content: View>: View {
     @ObservedObject var state: NotchState
     let width: (NotchState) -> CGFloat
+    var followsGrowth = false
     let content: Content
 
     var body: some View {
         content
             .frame(width: width(state))
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: followsGrowth && state.growsUp ? .bottom : .top)
     }
 }

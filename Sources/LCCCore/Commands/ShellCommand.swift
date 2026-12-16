@@ -49,7 +49,9 @@ public enum ShellCommand {
     /// the hook expands them and sends `cluster_change`. Mirrors `_lcc_prod_changes`
     /// in shell/lcc.zsh.
     public static func containsClusterChange(_ command: String) -> Bool {
-        simpleCommands(command, includePipelineStages: true).contains { changesCluster($0.words) }
+        func changes(_ text: String) -> Bool { simpleCommands(text, includePipelineStages: true).contains { changesCluster($0.words) } }
+        // Line by line as well: a quote in a comment or a here-document would hide the rest.
+        return changes(command) || (command.contains("\n") && command.components(separatedBy: "\n").contains(where: changes))
     }
 
     /// kubectl subcommands that only read a cluster or change local files (kubeconfig).

@@ -6,7 +6,9 @@ extension ListeningPort {
     /// file name, which for versioned installs is a version string ("2.1.341").
     public var displayName: String {
         if let executable = commandParts?.executable {
+            // A server that renames itself: "nginx: master process /usr/sbin/nginx".
             let name = (executable as NSString).lastPathComponent
+            if name.count > 1 { return name.hasSuffix(":") ? String(name.dropLast()) : name }
             if !name.isEmpty { return name }
         }
         return processName

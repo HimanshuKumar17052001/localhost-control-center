@@ -4,6 +4,30 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-16
+
+Updates install themselves without a terminal, the run box runs several commands at once, and you can drag the widget to any edge of the screen.
+
+### Added
+
+- **Move it anywhere.** Drag the notch to any edge of any screen: an outline shows where it will land, and it stays there. At an edge it's a small pill that grows into the same panel and toasts. Drop it near the notch to put it back, or use **Position** in the menu.
+- **Several commands at once.** The run box is free again as soon as a command starts, so tests can run beside a server. Each command has its own row with its output, **Stop** and **Run again**.
+- **Several commands in order.** Paste a block, or add lines with Option-Return. They run one after another and stop at the first that fails.
+- **Go to any folder.** The run box starts at your home folder. Click the folder to look around, type `cd` with Tab to complete, or run `cd api && npm install` and it follows.
+- **Bookmark what you ran.** Each command in the run box has a bookmark button that saves it with its folder.
+- **Ports of other users.** Servers started with `sudo` are listed, with who runs them and the command that stops them. They were missing before.
+
+### Changed
+
+- **Update needs no terminal.** It downloads the new version in the app, compares it with the checksum in the Homebrew tap, restarts, and goes back to the version you had if the new one doesn't start. Updating to 0.6.0 itself still uses the old way, once.
+
+### Fixed
+
+- **Nothing hides a cluster change from the run box any more.** An apostrophe in a comment, a function, a variable or a script could keep the check from seeing a `kubectl delete`. Run in Terminal, Re-run and bookmarks now check with your shell's aliases, too.
+- **Commands from the run box never outlive the app**, also when it is ended with `kill`.
+- **Long output no longer slows the panel down** while a command runs.
+- **Without a notch, the strip stays on the main display** (the one with the menu bar) instead of moving to another one when displays change.
+
 ## [0.5.1] - 2026-12-16
 
 See and clean up your git worktrees from the notch, and run a command there without switching windows. (0.5.0 was tagged but never published: its build found no free machine. This is the same app.)
@@ -222,7 +246,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.6.0
 [0.5.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.5.1
 [0.4.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.1
 [0.4.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.0

@@ -30,6 +30,34 @@ public struct SilhouetteParams: Equatable, Sendable {
     /// Height of the collapsed strip; the strip's corners are fully round there.
     public var stripHeight: CGFloat
 
+    /// Away from the notch the outline is one rounded rectangle, `bodyWidth` by `height`
+    /// with `bottom` as its radius: no neck and no flares. This is the point of it that
+    /// its size changes away from, in the window.
+    public struct Floating: Equatable, Sendable {
+        public var x: CGFloat
+        public var y: CGFloat
+        /// Where in the rectangle that point is: 0 left or top, 1 right or bottom.
+        public var unitX: CGFloat
+        public var unitY: CGFloat
+    }
+
+    public var floating: Floating?
+
+    /// A rounded rectangle held at `unit`, in window coordinates (y down).
+    public static func floating(_ rect: CGRect, held unit: CGPoint, radius: CGFloat) -> SilhouetteParams {
+        var params = SilhouetteParams(
+            neckWidth: 0, bodyWidth: rect.width, height: rect.height, bodyTop: 0,
+            flare: 0, fillet: 0, shoulder: 0, bottom: radius, stripBottom: 0, stripHeight: 0
+        )
+        params.floating = Floating(x: rect.minX + rect.width * unit.x, y: rect.minY + rect.height * unit.y, unitX: unit.x, unitY: unit.y)
+        return params
+    }
+
+    /// The rounded rectangle, when there is one.
+    public var floatingRect: CGRect? {
+        floating.map { CGRect(x: $0.x - bodyWidth * $0.unitX, y: $0.y - height * $0.unitY, width: max(bodyWidth, 0), height: max(height, 0)) }
+    }
+
     public init(
         neckWidth: CGFloat, bodyWidth: CGFloat, height: CGFloat, bodyTop: CGFloat,
         flare: CGFloat, fillet: CGFloat, shoulder: CGFloat, bottom: CGFloat,
@@ -107,6 +135,11 @@ public struct SilhouetteParams: Equatable, Sendable {
     }
 
     public func path(windowWidth: CGFloat) -> CGPath {
+        if let rect = floatingRect {
+            // Never exactly 0: every frame's path then has the same parts, as animating needs.
+            let radius = max(min(bottom, rect.width / 2, rect.height / 2), 0.01)
+            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+        }
         let (rect, metrics) = layout(windowWidth: windowWidth)
         return NotchSilhouette.path(in: rect, metrics: metrics)
     }
@@ -114,9 +147,30 @@ public struct SilhouetteParams: Equatable, Sendable {
     /// Visible parts as AppKit screen rects (y up) for a window at `windowFrame`
     /// whose top edge is the top of the screen.
     public func hitRects(windowFrame: CGRect) -> [CGRect] {
+        if let rect = floatingRect { return [SilhouetteParams.onScreen(rect, windowFrame)] }
         let (rect, metrics) = layout(windowWidth: windowFrame.width)
         let frame = CGRect(x: windowFrame.minX + rect.minX, y: windowFrame.maxY - rect.height, width: rect.width, height: rect.height)
         return NotchSilhouette.hitRects(forWindowFrame: frame, metrics: metrics)
+    }
+
+    /// The panel's or toast's own part of it, without the strip in the menu bar.
+    public func bodyRect(windowFrame: CGRect) -> CGRect? {
+        if let rect = floatingRect { return SilhouetteParams.onScreen(rect, windowFrame) }
+        let rects = hitRects(windowFrame: windowFrame)
+        return rects.count > 1 ? rects[1] : nil
+    }
+
+    /// Where the widget is dragged by: all of it at rest; with something open, the strip
+    /// in the menu bar, or the top `grip` of a panel that has none.
+    public func handleRect(windowFrame: CGRect, isOpen: Bool, grip: CGFloat) -> CGRect? {
+        let rects = hitRects(windowFrame: windowFrame)
+        guard let first = rects.first else { return nil }
+        guard isOpen else { return rects.reduce(first) { $0.union($1) } }
+        return floating == nil ? first : CGRect(x: first.minX, y: first.maxY - grip, width: first.width, height: grip)
+    }
+
+    private static func onScreen(_ rect: CGRect, _ window: CGRect) -> CGRect {
+        CGRect(x: window.minX + rect.minX, y: window.maxY - rect.maxY, width: rect.width, height: rect.height)
     }
 }
 

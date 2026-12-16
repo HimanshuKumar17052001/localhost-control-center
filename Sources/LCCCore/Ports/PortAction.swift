@@ -13,6 +13,9 @@ public enum PortAction: Hashable, Sendable {
     /// A macOS system service that launchd restarts right away. `label` is shown
     /// instead of Kill and `hint` explains how to free the port.
     case systemService(label: String, hint: String)
+    /// Another user's process, such as a server started with sudo. This app has no admin
+    /// rights, so it only says how to stop it.
+    case otherUser(String)
     /// pid 0 or 1 (kernel, launchd) or this app itself. Never killable.
     case protected
 }
@@ -47,6 +50,8 @@ public enum PortContainerMatcher {
             return .managedByContainerRuntime
         case .systemService:
             return systemServiceAction(processName: port.processName, port: port.port)
+        case .killable where port.isOtherUsers:
+            return .otherUser(port.user ?? "another user")
         case .killable:
             // When the owner cannot be told apart from a runtime forwarder (no command
             // line, or a bare ssh that Lima/Colima may use for forwarding), a container

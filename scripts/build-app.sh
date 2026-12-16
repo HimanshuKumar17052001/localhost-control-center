@@ -54,6 +54,7 @@ cp "$BIN_DIR/$APP_NAME" "$APP_DIR/Contents/MacOS/$APP_NAME"
 cp Resources/Info.plist "$APP_DIR/Contents/Info.plist"
 cp shell/lcc.zsh "$APP_DIR/Contents/Resources/lcc.zsh"
 cp shell/lcc-agent.zsh "$APP_DIR/Contents/Resources/lcc-agent.zsh"
+cp shell/lcc-guard.zsh "$APP_DIR/Contents/Resources/lcc-guard.zsh"
 if [[ -f Resources/AppIcon.icns ]]; then
   cp Resources/AppIcon.icns "$APP_DIR/Contents/Resources/AppIcon.icns"
 fi

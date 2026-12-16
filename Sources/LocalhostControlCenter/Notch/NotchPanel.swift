@@ -32,7 +32,14 @@ final class NotchPanel: NSPanel {
     /// a click on a toast's button leaves the keyboard with the app being typed in.
     var allowsKey = false
 
-    override var canBecomeKey: Bool { allowsKey }
+    override var canBecomeKey: Bool {
+        #if DEBUG
+        // Test copies beside someone at work, in a debug build only: `-demoNeverKey YES`
+        // never takes the keyboard from them.
+        if UserDefaults.standard.bool(forKey: "demoNeverKey") { return false }
+        #endif
+        return allowsKey
+    }
     override var canBecomeMain: Bool { false }
 
     /// AppKit would push windows below the menu bar; the notch panel belongs there.

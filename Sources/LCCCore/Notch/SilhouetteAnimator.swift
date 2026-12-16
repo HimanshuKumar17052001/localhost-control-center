@@ -84,7 +84,8 @@ extension SilhouetteFrame {
         let a = params, b = other.params
         let geometry = [
             (a.neckWidth, b.neckWidth), (a.bodyWidth, b.bodyWidth), (a.height, b.height),
-            (a.fillet, b.fillet), (a.shoulder, b.shoulder), (a.bottom, b.bottom)
+            (a.fillet, b.fillet), (a.shoulder, b.shoulder), (a.bottom, b.bottom),
+            (a.floating?.x ?? 0, b.floating?.x ?? 0), (a.floating?.y ?? 0, b.floating?.y ?? 0)
         ]
         let opacities = [
             (contentOpacity, other.contentOpacity), (toastOpacity, other.toastOpacity),
@@ -231,8 +232,13 @@ public struct SilhouetteAnimator: Sendable {
 
     enum Field: CaseIterable {
         case neck, body, lip, drop, fillet, shoulder, bottom, content, toast, wings, shadow
+        /// Where a floating shape is held. It moves with the size it belongs to: across
+        /// with the width, up and down with the drop.
+        case holdX, holdY
 
-        static let geometry: [Field] = [.neck, .body, .lip, .drop, .fillet, .shoulder, .bottom]
+        static let geometry: [Field] = [.neck, .body, .lip, .drop, .fillet, .shoulder, .bottom, .holdX, .holdY]
+        /// On the drop's spring, and started with it.
+        var isVertical: Bool { self == .drop || self == .bottom || self == .holdY }
 
         var isFade: Bool { self == .content || self == .toast || self == .wings }
     }
@@ -277,7 +283,7 @@ public struct SilhouetteAnimator: Sendable {
         springs[.lip]?.damping = 1
         // The sides are critically damped: they never pass their target, so the
         // width changes in every frame until it settles. The drop keeps the bounce.
-        for field in [Field.neck, .body, .fillet, .shoulder] {
+        for field in [Field.neck, .body, .fillet, .shoulder, .holdX] {
             springs[field]?.damping = Self.widthDamping
         }
         springs[.neck]?.value = Double(params.neckWidth)
@@ -288,6 +294,8 @@ public struct SilhouetteAnimator: Sendable {
         springs[.wings]?.target = wingsOpacity
         springs[.bottom]?.value = Double(params.bottom)
         springs[.bottom]?.target = Double(params.bottom)
+        set(.holdX, Double(params.floating?.x ?? 0))
+        set(.holdY, Double(params.floating?.y ?? 0))
         syncGoals()
         rebuildFrame()
     }
@@ -330,6 +338,8 @@ public struct SilhouetteAnimator: Sendable {
             .fillet: Double(target.fillet),
             .shoulder: Double(target.shoulder),
             .bottom: Double(target.bottom),
+            .holdX: Double(target.floating?.x ?? 0),
+            .holdY: Double(target.floating?.y ?? 0),
             .content: contentOpacity,
             .toast: toastOpacity,
             .wings: wingsOpacity,
@@ -350,7 +360,7 @@ public struct SilhouetteAnimator: Sendable {
                 // Closing: the whole shape moves as one, once the content has mostly faded.
                 delay = fadingOut ? Self.shrinkDelay * t : 0
                 landing.insert(field)
-            } else if field == .drop || field == .bottom {
+            } else if field.isVertical {
                 delay = reversing && height > Double(Self.lip) ? 0 : Self.growDropDelay * t
             } else {
                 delay = 0
@@ -497,11 +507,11 @@ public struct SilhouetteAnimator: Sendable {
         for field in Field.geometry {
             let response: Double, damping: Double
             if !growing {
-                let isHeight = field == .lip || field == .drop || field == .bottom
+                let isHeight = field == .lip || field.isVertical
                 (response, damping) = (isHeight ? Self.shrinkResponse : Self.shrinkWidthResponse, 1)
             } else if field == .lip {
                 (response, damping) = (Self.lipResponse, 1)
-            } else if field == .drop || field == .bottom {
+            } else if field.isVertical {
                 (response, damping) = (Self.geometryResponse, Self.geometryDamping)
             } else {
                 (response, damping) = (Self.geometryResponse, Self.widthDamping)
@@ -615,6 +625,8 @@ public struct SilhouetteAnimator: Sendable {
         params.fillet = CGFloat(max(v(.fillet), 0))
         params.shoulder = CGFloat(max(v(.shoulder), 0))
         params.bottom = CGFloat(max(v(.bottom), 0))
+        params.floating?.x = CGFloat(v(.holdX))
+        params.floating?.y = CGFloat(v(.holdY))
         frame = SilhouetteFrame(
             params: params,
             contentOpacity: min(max(v(.content), 0), 1),
