@@ -1,0 +1,66 @@
+name: Windows release
+
+# A tag such as windows-v0.1.0. It never becomes this repository's "latest" release: the
+# Mac app and the Homebrew tap look there for the newest Mac version.
+on:
+  push:
+    tags: ["windows-v*"]
+
+permissions:
+  contents: write          # create the release and upload its files
+  pull-requests: read      # check that the tagged commit came from a pull request
+  id-token: write          # sign the build provenance attestation
+  attestations: write
+  artifact-metadata: write
+
+concurrency:
+  group: windows-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build and publish
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Release only what was merged into main from a pull request
+        run: |
+          $status = gh api "repos/$env:GITHUB_REPOSITORY/compare/main...$env:GITHUB_SHA" --jq .status
+          if ($status -notin 'identical', 'behind') { throw "$env:GITHUB_REF_NAME is not on main. Nothing is built or released." }
+          $merged = gh api "repos/$env:GITHUB_REPOSITORY/commits/$env:GITHUB_SHA/pulls" --jq '[.[] | select(.merged_at != null and .base.ref == "main")] | length'
+          if ($merged -eq '0') { throw "$env:GITHUB_SHA reached main without a merged pull request. Nothing is built or released." }
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        run: |
+          $version = ([xml](Get-Content windows/Directory.Build.props)).Project.PropertyGroup.Version
+          if ("windows-v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version in windows/Directory.Build.props" }
+          "VERSION=$version" >> $env:GITHUB_ENV
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: |
+          New-Item -ItemType Directory release | Out-Null
+          foreach ($arch in 'x64', 'arm64') {
+            ./windows/build.ps1 -Arch $arch
+            Compress-Archive "windows/dist/$arch/LocalhostControlCenter.exe", LICENSE "release/LocalhostControlCenter-$env:VERSION-windows-$arch.zip"
+          }
+          Push-Location release
+          Get-ChildItem *.zip | ForEach-Object { "$((Get-FileHash $_ -Algorithm SHA256).Hash.ToLower())  $($_.Name)" } | Set-Content SHA256SUMS
+          Pop-Location; Get-Content release/SHA256SUMS
+      - name: Drive the app that is released
+        run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\x64\LocalhostControlCenter.exe" -Out "$PWD\shots"
+      - uses: actions/attest@v4
+        with:
+          subject-path: release/*.zip
+      - name: Publish
+        run: |
+          $notes = (Get-Content windows/CHANGELOG.md -Raw) -replace "(?s)^.*?## \[$([regex]::Escape($env:VERSION))\][^\n]*\n", '' -replace '(?s)\n## \[.*$', ''
+          $notes += "`n`n## Install`n`nDownload the zip for your PC (x64 for most, arm64 for Snapdragon), unpack it and start the program. Windows warns before the first start, since the app is not signed: choose **More info**, then **Run anyway**. See [the Windows app](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/windows/README.md).`n`nTo check that a download was built from this tag:`n`n``````sh`ngh attestation verify LocalhostControlCenter-$env:VERSION-windows-x64.zip --repo $env:GITHUB_REPOSITORY`n``````"
+          Set-Content notes.md $notes
+          gh release create $env:GITHUB_REF_NAME (Get-ChildItem release | ForEach-Object FullName) --title "Localhost Control Center for Windows $env:VERSION (preview)" --notes-file notes.md --verify-tag --prerelease --latest=false

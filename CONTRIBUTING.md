@@ -27,13 +27,14 @@ Only one copy can run at a time, because the zsh hook talks to a single socket. 
 - **LCCCore** holds everything that works without a window: parsing (`lsof`, `ps`, kubeconfig, AWS files, Docker responses, command lines), the rules for what may be killed or stopped, toast text, and the notch geometry and motion math. Changes there come with XCTest cases in `Tests/LCCCoreTests`.
 - **LocalhostControlCenter** holds the AppKit and SwiftUI side: the notch window, the views, and the stores that poll LCCCore off the main thread.
 - **shell/lcc.zsh** is the zsh hook. `ZshHookTests` run it in a real zsh.
+- **windows/** is the Windows app, in C#. Its rules are the same and its code is its own: see [its README](windows/README.md).
 - [Architecture](docs/architecture.md) maps the folders and explains how the notch is drawn.
 
 There are no third-party dependencies, and new ones need a strong reason.
 
 ## Rules the code keeps
 
-- Nothing about the user leaves the Mac. The only connections are local Unix sockets (Docker, the hook's event socket, the agents' socket) and the update check's one HTTPS request to `api.github.com`, which the user can turn off. Nothing installs without the user's click on Update.
+- Nothing about the user leaves the Mac. The only connections are local Unix sockets (Docker, the hook's event socket, the agents' socket) and GitHub: the update check, which the user can turn off, and the download after a click on Update ([SECURITY.md](SECURITY.md) has the details). Nothing installs without that click.
 - The app never reads in folders macOS guards with a permission prompt (`ProtectedFolders`), so it never raises one.
 - Nothing is stopped or killed unless the user picked it. VM port forwarders, macOS services and other users' processes get no Kill.
 - Polls run off the main thread and publish only what changed, so an idle app costs almost nothing.
