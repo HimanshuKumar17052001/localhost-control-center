@@ -75,6 +75,14 @@ function Click_($pattern, $times = 1) {
 # Typed, as on a keyboard: only while the app has it, or it would go somewhere else.
 function Keys($text) { if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
 function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
+# Windows' own offer to set up WSL opens on a fresh machine and takes the keyboard: closed,
+# after a look at who started it.
+function Uninvited {
+  Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | ForEach-Object {
+    $up = $_; $line = @(); while ($up -and $line.Count -lt 8) { $line += "$($up.Name) [$($up.ProcessId) $($up.CreationDate.ToString('HH:mm:ss'))] $($up.CommandLine)"; $last = $up.ParentProcessId; $up = Get-CimInstance Win32_Process -Filter "ProcessId=$last" }
+    Write-Host "wsl.exe: $($line -join '  <-  ')  <-  $last"; Stop-Process -Id $_.ProcessId -Force -ErrorAction Ignore
+  }
+}
 function Close_ { Away; Until 3 { Small } | Out-Null }
 
 $os = Get-CimInstance Win32_OperatingSystem; $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -121,18 +129,20 @@ Run_ 'ping -n 90 127.0.0.1'; Start-Sleep 2
 Run_ "# two lines`n'one'`nGet-Location | ForEach-Object Path"
 Check 'lines run in order beside another command' (Until 60 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
 Check 'and the first still runs' (Until 10 { One '^Stop ping' })
-Shot 'run-box'
+Shot 'run-box'; Uninvited
 Run_ "cd api; 'x'"; Check 'the folder follows' (Until 60 { One 'lcc work.api$' })
 Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove ping .* from Bookmarks$' })
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
 Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
-Type_ 'Command' 'left here'; Click_ '^Command$'; Keys '{ESC}'; Check 'the keyboard goes back' (Until 3 { (Front) -eq $typing }) "'$typing' <- '$(Front)'"
-# Left open, it must not ask for the keyboard when the pointer only passes.
-Click_ '^Run a command$'; Close_; Start-Sleep 1; $s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500
-Check 'pointing at it leaves the keyboard alone' ((One '^Command$') -and (Front) -eq $typing) (Front)
-Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center'); Press '^Close the run box$'
+Uninvited; Type_ 'Command' 'left here'; Click_ '^Command$'; Keys '{ESC}'; Check 'the keyboard goes back' (Until 3 { (Front) -eq $typing }) "'$typing' <- '$(Front)'"
+# Left open with words in it: a click elsewhere closes it, and it must not ask for the
+# keyboard again when the pointer only passes.
+Click_ '^Run a command$'; Away; Check 'it waits while there are words in the field' ((Shape_).H -gt 100)
+Button $true; Button $false; Check 'a click elsewhere closes it' (Until 3 { Small }); Start-Sleep 1; $s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500
+Check 'pointing at it leaves the keyboard alone' ((Value '^Command$') -eq 'left here' -and (Front) -eq $typing) (Front)
+Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center'); Type_ 'Command' ''; Press '^Close the run box$'
 
 # Ports and containers
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
@@ -177,7 +187,6 @@ if (Test-Path $chrome) {
   Get-Process chrome -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; Start-Sleep 2
 } else { Write-Host 'SKIP  a browser' }
 
-Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | ForEach-Object { $up = $_; $line = @(); while ($up -and $line.Count -lt 8) { $line += "$($up.Name) [$($up.CreationDate.ToString('HH:mm:ss'))] $($up.CommandLine)"; $up = Get-CimInstance Win32_Process -Filter "ProcessId=$($up.ParentProcessId)" }; Write-Host "wsl.exe: $($line -join '  <-  ')" }
 $p = Get-Process -Id $app.Id; $cpu = $p.CPU; Start-Sleep 10; $p.Refresh()
 Write-Host "at rest: $([int]($p.WorkingSet64 / 1MB)) MB, $([Math]::Round(($p.CPU - $cpu) * 10, 1))% of one core; the program is $([int]((Get-Item $Exe).Length / 1MB)) MB"
 Stop-Process -Id $app.Id; Stop-Process -Id $notepad.Id -ErrorAction Ignore
