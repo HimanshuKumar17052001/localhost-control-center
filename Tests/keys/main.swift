@@ -543,8 +543,8 @@ for (name, id, a) in [("French", "com.apple.keylayout.French", kVK_ANSI_Q), ("Ru
     guard field != nil, layout(id) else { print("SKIP  \(name)"); continue }
     clear()
     type("echo x")
-    command(a)
-    if until(3, { selection == "echo x" }) { check("Command-A on a \(name) keyboard", true) } else { unsure.append((name, id, a)) }
+    let tries = (1...3).first { _ in command(a); return until(2) { selection == "echo x" } }
+    if let tries { check("Command-A on a \(name) keyboard\(tries > 1 ? ", try \(tries)" : "")", true) } else { unsure.append((name, id, a)) }
 }
 _ = layout("com.apple.keylayout.US")
 
@@ -571,9 +571,8 @@ check("closed, the shortcuts are that app's again", behindText(), is: "pasted")
 for (name, id, a) in unsure where layout(id) {
     // A plain text window beside it is the measure.
     key(kVK_RightArrow)
-    command(a)
-    pause(0.5)
-    check("Command-A on a \(name) keyboard does what it does elsewhere", behindSelection() != "pasted", "it works in a plain window, not here")
+    let tries = (1...3).first { _ in command(a); return until(2) { behindSelection() == "pasted" } }
+    check("Command-A on a \(name) keyboard does what it does elsewhere", tries == nil, "it works in a plain window at try \(tries ?? 0), not here")
 }
 _ = layout("com.apple.keylayout.US")
 shot("closed")
@@ -639,7 +638,12 @@ if beside == nil {
     try launch()
     let rc = NSHomeDirectory() + "/.zshrc", before = try? String(contentsOfFile: rc, encoding: .utf8)
     until(60) { find("Add to ~/.zshrc", role: kAXButtonRole) != nil }
-    if let button = find("Add to ~/.zshrc", role: kAXButtonRole) { click(middle(button)) }
+    if let button = find("Add to ~/.zshrc", role: kAXButtonRole) {
+        // The window takes clicks once the pointer is seen on it.
+        point(middle(button))
+        pause(1.5)
+        click(middle(button))
+    }
     if until(15, { find("Cancel", role: kAXButtonRole) != nil }) {
         shot("dialog")
         key(kVK_Escape)
