@@ -44,7 +44,23 @@ final class QuickRunStore: ObservableObject {
     @Published private(set) var isOpen = false
     /// Bumped when the box should take the keyboard.
     @Published private(set) var focusRequest = 0
-    @Published var command = "" { didSet { if command != oldValue { refreshListing() } } }
+    @Published var command = "" {
+        didSet {
+            guard command != oldValue else { return }
+            guard refuses(command) else { return refreshListing() }
+            // Typed, dragged or dictated in: PanelApplication stops a paste before this. The
+            // field would go on showing the text. While someone types it is taken back as an
+            // edit, which leaves the cursor at the end and Command-Z working.
+            command = oldValue
+            if let editor = PanelApplication.runBoxEditor {
+                DispatchQueue.main.async { editor.insertText(oldValue, replacementRange: NSRange(location: 0, length: editor.string.utf16.count)) }
+            } else {
+                fieldID += 1
+            }
+        }
+    }
+    /// Another one makes a new field, which shows the command again.
+    @Published private(set) var fieldID = 0
     /// Where the next command runs. Starts at the home folder and stays where the user
     /// (or a `cd`) leaves it until the app restarts.
     @Published private(set) var folder: String
@@ -130,6 +146,8 @@ final class QuickRunStore: ObservableObject {
     func toggle() { isOpen ? close() : open() }
 
     func pick(_ suggestion: CommandSuggestion) {
+        // Not its folder either: what is in the field would run there.
+        guard !refuses(suggestion.command) else { return }
         command = suggestion.command
         if let folder = suggestion.folder { self.folder = folder }
         focusRequest += 1
@@ -378,6 +396,13 @@ final class QuickRunStore: ObservableObject {
     func clearFinished() { runs.removeAll { !$0.isRunning } }
 
     func dismissRefusal() { refused = nil }
+
+    /// Too long for the field: says so, and leaves what is there.
+    func refuses(_ text: String) -> Bool {
+        guard let message = QuickCommand.tooLong(text) else { return false }
+        refused = Refused(message: message)
+        return true
+    }
 
     private func trim() {
         while runs.count > QuickRunStore.maxKept, let last = runs.lastIndex(where: { !$0.isRunning }) { runs.remove(at: last) }

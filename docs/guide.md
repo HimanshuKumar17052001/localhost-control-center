@@ -223,7 +223,7 @@ The terminal button at the top left of the panel (or **Run Command…** in the m
 
 - **The command:** type it, paste it, or pick one from the list below the field: your bookmarks and the commands that ran lately. Picking one only fills the field. Return or **Run** runs it.
 - **Several at once:** the field is free again as soon as a command starts, so start the server, then run the tests beside it. Each command has its own row with its time or result; click a row for its output. Up to 8 run at a time.
-- **Several in order:** paste a block from a guide, or press Option-Return (or Shift-Return on macOS 14 and later) for a new line. The lines run one after another in one shell, and the first that fails ends the run. Comments and the `$` in front of copied commands are left out.
+- **Several in order:** paste a block from a guide, or press Option-Return (or Shift-Return on macOS 14 and later) for a new line. The lines run one after another in one shell, and the first that fails ends the run. Comments and the `$` in front of copied commands are left out. The field takes up to 200 lines; save a longer script as a file and run that.
 - **Each row** has **Stop** (the command and everything it started) while it runs, and **Run again** and **Remove** after. **Copy Output** and **Run in Terminal** are below the output.
 - **The bookmark** on a row saves the command with its folder in [Bookmarks](#bookmarks), in one click. Click it again to see it there.
 - **Closing the panel** doesn't stop anything: a toast tells you when a command is done, and a green dot on the terminal button says that something runs. Quitting the app does stop them.

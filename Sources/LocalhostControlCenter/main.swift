@@ -15,7 +15,7 @@ if CommandLine.arguments.dropFirst().first == UpdateRelaunch.finishFlag {
 }
 
 MainActor.assumeIsolated {
-    let app = NSApplication.shared
+    let app = PanelApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
     app.setActivationPolicy(.accessory)

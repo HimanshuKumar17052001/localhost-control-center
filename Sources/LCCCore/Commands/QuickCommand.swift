@@ -69,6 +69,42 @@ public enum QuickCommand {
 
     // MARK: - Several lines
 
+    /// What the box takes. A macOS text field measures all that follows for every line it
+    /// shows: 2,000 lines froze the panel for 13 seconds, 4,000 for a minute. And a log on
+    /// the clipboard is nothing to have one Return away from running.
+    static let maxLines = 200
+    static let maxCharacters = 16_000
+    /// Lines times words that the code font has no letters for, such as emoji, Hindi or
+    /// Chinese: each takes as long as some 300 plain letters.
+    static let maxForeign = 5_000
+
+    /// Why the box does not take this text. Nil when it does.
+    public static func tooLong(_ text: String) -> String? {
+        // A line end at the end starts no line.
+        let lines = text.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 } - (text.utf8.last == 10 ? 1 : 0)
+        let what: String
+        if lines > maxLines {
+            what = "\(lines.formatted()) lines, and this box takes up to \(maxLines)"
+        } else if text.utf8.count > maxCharacters, text.count > maxCharacters {
+            what = "\(text.count.formatted()) characters, and this box takes up to \(maxCharacters.formatted())"
+        } else if lines * foreignWords(text) > maxForeign {
+            what = "\(lines) lines with more emoji or non-Latin letters than this box can show quickly"
+        } else {
+            return nil
+        }
+        return "That would be \(what). Save it as a file and run that instead."
+    }
+
+    private static func foreignWords(_ text: String) -> Int {
+        var count = 0, inside = false
+        for scalar in text.unicodeScalars {
+            let isForeign = scalar.value >= 0x590 && !(0x1E00...0x25FF).contains(scalar.value)
+            if isForeign, !inside { count += 1 }
+            inside = isForeign
+        }
+        return count
+    }
+
     /// What was typed or pasted, ready to run: no "$ " prompts copied along from a guide,
     /// and no comments before the first command. Everything else stays as it is, since a
     /// line may be part of a quoted text or a here-document; the shell skips comments.

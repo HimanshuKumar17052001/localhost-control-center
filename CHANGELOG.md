@@ -4,6 +4,17 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-17
+
+The usual text shortcuts work in the run box and every other text field.
+
+### Fixed
+
+- **Command-A, C, V, X and Z** now work in the run box, the folder search, and the fields for bookmarks, worktrees and port names. So do Shift-Command-Z, and Option-Shift-Command-V to paste without formatting.
+- **Arrow keys with Shift, Option or Command** move and select in the text, also while suggestions are listed.
+- **After a dialog closes**, the keyboard goes back to the app you were using. Before, typing went nowhere until you clicked.
+- **A huge paste can't freeze the panel.** The run box takes up to 200 lines; with more on the clipboard, such as a whole log, it says so and keeps what you had typed.
+
 ## [0.6.0] - 2026-12-16
 
 Updates install themselves without a terminal, the run box runs several commands at once, and you can drag the widget to any edge of the screen.
@@ -246,7 +257,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.6.1
 [0.6.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.6.0
 [0.5.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.5.1
 [0.4.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.4.1
