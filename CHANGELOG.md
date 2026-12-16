@@ -4,7 +4,7 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
-## [0.6.1] - 2026-12-16
+## [0.6.1] - 2026-12-17
 
 The usual text shortcuts work in the run box and every other text field.
 

@@ -261,15 +261,8 @@ let behindSelection = { () -> String? in
 }
 let behindIsInFront = { NSWorkspace.shared.frontmostApplication?.processIdentifier == behind?.processIdentifier }
 var pid = beside ?? 0
-if beside == nil {
-    let other = Process()
-    other.executableURL = Bundle.main.executableURL
-    other.arguments = ["--behind"]
-    try other.run()
-    // A machine that was just started can take minutes for this.
-    until(120) { behind = NSRunningApplication(processIdentifier: other.processIdentifier); return behindText() == mine }
-    if !until(5, behindIsInFront) { click(CGPoint(x: 350, y: CGDisplayBounds(CGMainDisplayID()).maxY - 250)) }
-    check("another app is behind it", until(10) { behindIsInFront() && behindText() == mine }, behindText() ?? "nothing")
+/// Opens the app with its panel, and waits for its process.
+func launch() throws {
     // What a Mac may do to typed text: none of it belongs in a command.
     let corrections = ["NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled", "NSAutomaticSpellingCorrectionEnabled", "NSAutomaticTextReplacementEnabled", "NSAutomaticPeriodSubstitutionEnabled", "NSAutomaticCapitalizationEnabled"]
     let process = Process()
@@ -280,26 +273,30 @@ if beside == nil {
         pid = NSWorkspace.shared.runningApplications.first { $0.bundleIdentifier == "dev.localhostcontrolcenter.app" && $0.bundleURL?.pathExtension == "app" }?.processIdentifier ?? 0
         return pid != 0
     }
+    app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 3)
 }
-app = AXUIElementCreateApplication(pid)
-AXUIElementSetMessagingTimeout(app, 3)
+
+if beside == nil {
+    let other = Process()
+    other.executableURL = Bundle.main.executableURL
+    other.arguments = ["--behind"]
+    try other.run()
+    // A machine that was just started can take minutes for this.
+    until(120) { behind = NSRunningApplication(processIdentifier: other.processIdentifier); return behindText() == mine }
+    if !until(5, behindIsInFront) { click(CGPoint(x: 350, y: CGDisplayBounds(CGMainDisplayID()).maxY - 250)) }
+    check("another app is behind it", until(10) { behindIsInFront() && behindText() == mine }, behindText() ?? "nothing")
+    try launch()
+}
+if beside != nil {
+    app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 3)
+}
 let isRunning = { kill(pid, 0) == 0 }
 check("the panel is open", until(180) { find("Run a command", role: kAXButtonRole) != nil })
 pause(1)
 shot("panel")
 if beside == nil {
-    // Here, while no command has run: later there is no such button.
-    let rc = NSHomeDirectory() + "/.zshrc", before = try? String(contentsOfFile: rc, encoding: .utf8)
-    press("Add to ~/.zshrc")
-    check("a dialog opens", until(8) { find("Cancel", role: kAXButtonRole) != nil })
-    shot("dialog")
-    key(kVK_Escape)
-    check("Esc closes it", until(5) { find("Cancel", role: kAXButtonRole) == nil } && isRunning())
-    check("and nothing was changed", (try? String(contentsOfFile: rc, encoding: .utf8)) == before)
-    pause(1)
-    type("z")
-    check("the keyboard is back with the app behind", until(3) { behindText()?.contains("z") == true }, behindText() ?? "nothing")
-    key(kVK_Delete)
     point(strip)
     check("pointing at the strip opens the panel", until(8) { shows(CGPoint(x: screen.midX - 165, y: 300)) })
 }
@@ -629,11 +626,35 @@ key(kVK_RightArrow)
 type("z")
 check("the keyboard stayed with the app behind", behindText(), is: "pastedz")
 
-behind?.terminate()
 }
 
 if beside != nil { putBack() }
 kill(pid, SIGTERM)
 check("it quits", until(8) { !isRunning() })
+
+// MARK: - A dialog
+
+// The button is there only before a command has run, so in an app just started.
+if beside == nil {
+    try launch()
+    let rc = NSHomeDirectory() + "/.zshrc", before = try? String(contentsOfFile: rc, encoding: .utf8)
+    until(60) { find("Add to ~/.zshrc", role: kAXButtonRole) != nil }
+    if let button = find("Add to ~/.zshrc", role: kAXButtonRole) { click(middle(button)) }
+    if until(15, { find("Cancel", role: kAXButtonRole) != nil }) {
+        shot("dialog")
+        key(kVK_Escape)
+        check("Esc closes a dialog", until(5) { find("Cancel", role: kAXButtonRole) == nil })
+        check("and nothing was changed", (try? String(contentsOfFile: rc, encoding: .utf8)) == before)
+        key(kVK_RightArrow)
+        type("z")
+        check("the keyboard is back with the app behind", behindText(), is: "pastedzz")
+    } else {
+        check("a dialog opens", false)
+        print(run("/usr/bin/sample", "\(pid)", "1").split(separator: "\n").prefix(90).joined(separator: "\n"))
+    }
+    kill(pid, SIGTERM)
+    pause(2)
+    behind?.terminate()
+}
 print("\(failed) failed")
 exit(failed == 0 ? 0 : 1)

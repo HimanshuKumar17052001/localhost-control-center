@@ -49,6 +49,8 @@ jobs:
         run: swift build
 
       - name: Test
+        # Shorter than the job, whose own limit would take the log with it.
+        timeout-minutes: 15
         run: swift test
 
       - name: Build the app bundle
