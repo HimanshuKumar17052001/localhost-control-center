@@ -28,6 +28,14 @@ public static class Folders
         catch { return null; }
     }
 
+    /// Whether there is such a folder. A network drive that is gone answers only after a
+    /// long while, which counts as no.
+    public static bool Exists(string path)
+    {
+        var ask = Task.Run(() => Directory.Exists(path));
+        return ask.Wait(1200) && ask.Result;
+    }
+
     /// The path in `cd <path>`, or "~" for `cd` alone. Null for any other command and for
     /// what only the shell can work out.
     public static string? DestinationOfCd(string command)

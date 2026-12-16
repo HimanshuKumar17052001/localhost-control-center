@@ -18,7 +18,9 @@ if (ClusterRule.Changes([tool, .. args]))
 var root = Path.GetDirectoryName(Path.GetDirectoryName(self))!;
 var folders = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries)
     .Where(folder => !folder.Trim('"').StartsWith(root, StringComparison.OrdinalIgnoreCase)).ToArray();
-var real = folders.SelectMany(folder => new[] { ".exe", ".cmd", ".bat" }.Select(extension => Path.Combine(folder.Trim('"'), tool + extension))).FirstOrDefault(File.Exists);
+// The copy that was asked for by its full path, else the first one there is.
+var asked = Environment.GetEnvironmentVariable("LCC_GUARD_REAL") is { Length: > 0 } path && File.Exists(path) ? path : null;
+var real = asked ?? folders.SelectMany(folder => new[] { ".exe", ".cmd", ".bat" }.Select(extension => Path.Combine(folder.Trim('"'), tool + extension))).FirstOrDefault(File.Exists);
 if (real is null)
 {
     Console.Error.WriteLine($"{tool}: command not found");
@@ -27,6 +29,7 @@ if (real is null)
 var start = new ProcessStartInfo(real) { UseShellExecute = false };
 foreach (var argument in args) start.ArgumentList.Add(argument);
 start.Environment["PATH"] = string.Join(';', folders);
+start.Environment.Remove("LCC_GUARD_REAL");
 using var process = Process.Start(start)!;
 // Ctrl-C goes to the tool as well, which decides.
 Console.CancelKeyPress += (_, e) => e.Cancel = true;

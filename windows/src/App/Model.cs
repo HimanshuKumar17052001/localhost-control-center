@@ -10,7 +10,7 @@ sealed class Model : IDisposable
     readonly Dispatcher dispatcher;
     readonly DispatcherTimer timer;
     readonly Docker docker = new();
-    bool isOpen, reading;
+    bool isOpen, readsPorts, readsContainers;
 
     public Settings Settings { get; }
     public RunBox RunBox { get; }
@@ -39,24 +39,37 @@ sealed class Model : IDisposable
         set { isOpen = value; timer.Interval = TimeSpan.FromSeconds(value ? 3 : 10); if (value) _ = Read(); }
     }
 
+    /// Each on its own: a Docker that does not answer must not hold up the ports.
     public async Task Read()
     {
-        if (reading) return;
-        reading = true;
-        try
-        {
-            var ports = Task.Run(PortTable.Scan);
-            var containers = Task.Run(() => docker.List());
-            (Ports, Containers) = (await ports, await containers);
-            Changed?.Invoke();
-        }
-        catch (Exception error) { Notice = $"Could not read the ports: {error.Message}"; Changed?.Invoke(); }
-        finally { reading = false; timer.Interval = TimeSpan.FromSeconds(isOpen ? 3 : 10); }
+        timer.Interval = TimeSpan.FromSeconds(isOpen ? 3 : 10);
+        await Task.WhenAll(ReadPorts(), ReadContainers());
+    }
+
+    async Task ReadPorts()
+    {
+        if (readsPorts) return;
+        readsPorts = true;
+        try { Ports = await Task.Run(PortTable.Scan); }
+        catch (Exception error) { Notice = $"Could not read the ports: {error.Message}"; }
+        finally { readsPorts = false; }
+        Changed?.Invoke();
+    }
+
+    async Task ReadContainers()
+    {
+        if (readsContainers) return;
+        readsContainers = true;
+        try { Containers = await Task.Run(() => docker.List()); }
+        catch { Containers = null; }
+        finally { readsContainers = false; }
+        Changed?.Invoke();
     }
 
     public async void Stop(Listener listener)
     {
-        Notice = await Task.Run(() => PortTable.Stop(listener));
+        try { Notice = await Task.Run(() => PortTable.Stop(listener)); }
+        catch (Exception error) { Notice = $"Could not stop {listener.Program}: {error.Message}"; }
         await Task.Delay(200);
         await Read();
         Changed?.Invoke();

@@ -20,6 +20,7 @@ sealed class Panel : Grid
     readonly Border notice = new();
     readonly Dictionary<object, string> drawn = [];
     string? asking;
+    DateTime asked;
     readonly DispatcherTimer forget = new() { Interval = TimeSpan.FromSeconds(4) };
 
     /// Dragging this moves the widget.
@@ -39,9 +40,9 @@ sealed class Panel : Grid
         run = new RunView(model, keyboard) { Visibility = Visibility.Collapsed };
 
         var bar = new Grid { Height = 36, Background = Brushes.Transparent, Cursor = Cursors.SizeAll, ToolTip = "Drag to move" };
-        var start = Ui.IconButton("", "Run a command", () => run.Toggle());
+        var start = Ui.IconButton("\uE756", "Run a command", () => run.Toggle());
         (start.HorizontalAlignment, start.Margin) = (HorizontalAlignment.Left, new Thickness(8, 4, 0, 0));
-        var menu = Ui.IconButton("", "Menu", () => ShowMenu());
+        var menu = Ui.IconButton("\uE712", "Menu", () => ShowMenu());
         (menu.HorizontalAlignment, menu.Margin) = (HorizontalAlignment.Right, new Thickness(0, 4, 8, 0));
         var grip = new Border { Width = 36, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Solid(255, 255, 255, 71), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
         bar.Children.Add(grip);
@@ -93,7 +94,7 @@ sealed class Panel : Grid
     static UIElement Note(string text, Action dismiss)
     {
         var line = new DockPanel { Margin = new Thickness(10, 6, 4, 6) };
-        var close = Ui.IconButton("", "Dismiss", dismiss);
+        var close = Ui.IconButton("\uE711", "Dismiss", dismiss);
         DockPanel.SetDock(close, Dock.Right);
         line.Children.Add(close);
         var words = Ui.Text(text, 11);
@@ -109,7 +110,7 @@ sealed class Panel : Grid
         into.Children.Clear();
         bool folded = model.Settings.Value.Folded.Contains(title);
         var face = new StackPanel { Orientation = Orientation.Horizontal };
-        face.Children.Add(Ui.Icon(folded ? "" : "", Ui.Quiet, 9));
+        face.Children.Add(Ui.Icon(folded ? "\uE76C" : "\uE70D", Ui.Quiet, 9));
         var name = Ui.Text(title, 12, Ui.Quiet, strong: true);
         name.Margin = new Thickness(7, 0, 6, 0);
         face.Children.Add(name);
@@ -139,7 +140,7 @@ sealed class Panel : Grid
                 foreach (var item in mine) ports.Children.Add(PortRow(item));
                 var system = list.Where(item => item.Owner == Owner.System).ToList();
                 if (system.Count > 0)
-                    ports.Children.Add(Ui.Row(Ui.Icon(""), 52, Ui.Text($"Windows · {system.Count} ports"), string.Join(" ", system.Select(item => $":{item.Port}").Distinct()), null));
+                    ports.Children.Add(Ui.Row(Ui.Icon("\uE72E"), 52, Ui.Text($"Windows · {system.Count} ports"), string.Join(" ", system.Select(item => $":{item.Port}").Distinct()), null));
             }));
     }
 
@@ -151,20 +152,24 @@ sealed class Panel : Grid
         var number = Ui.Text($":{item.Port}");
         var detail = item.Owner switch { Owner.Runtime => "Docker's port forwarder", Owner.Other => "Run by another user", _ => item.Arguments ?? $"pid {item.Pid}" };
         if (item.Owner != Owner.Mine)
-            return Ui.Row(number, 52, title, detail, new Border { Child = Ui.Icon(""), ToolTip = item.Owner == Owner.Runtime ? "Ending it would break every container" : "This app has no administrator rights" });
+            return Ui.Row(number, 52, title, detail, new Border { Child = Ui.Icon("\uE72E"), ToolTip = item.Owner == Owner.Runtime ? "Ending it would break every container" : "This app has no administrator rights" });
         var key = $"stop {item.Port} {item.Pid}";
         // Windows has no polite way to end a console program, so a second click confirms.
         var stop = asking == key
-            ? Ui.Action($"End {item.Program}?", $"End {item.Program} on port {item.Port} now", () => { asking = null; model.Stop(item); }, "", Ui.Red)
-            : Ui.Action("Stop", $"Stop {item.Program} on port {item.Port}", () => Ask(key), "", Ui.Red);
+            ? Ui.Action($"End {item.Program}?", $"End {item.Program} on port {item.Port} now", () => { if (Confirmed) { asking = null; model.Stop(item); } }, "\uE71A", Ui.Red)
+            : Ui.Action("Stop", $"Stop {item.Program} on port {item.Port}", () => Ask(key), "\uE71A", Ui.Red);
         var row = Ui.Row(number, 52, title, detail, asking == key ? stop : null, asking == key ? Array.Empty<UIElement>() : new UIElement[] { stop });
         row.ToolTip = item.CommandLine;
         return row;
     }
 
+    /// The second half of a double-click lands on the button that confirms: it does not
+    /// count.
+    bool Confirmed => (DateTime.UtcNow - asked).TotalMilliseconds > System.Windows.Forms.SystemInformation.DoubleClickTime + 100;
+
     void Ask(string key)
     {
-        asking = key;
+        (asking, asked) = (key, DateTime.UtcNow);
         forget.Stop();
         forget.Start();
         Update();
@@ -178,16 +183,19 @@ sealed class Panel : Grid
         Draw(containers, $"{string.Join(',', model.Settings.Value.Folded)}|{asking}|{string.Join(',', model.Busy)}|{string.Join(';', list.Select(item => $"{item.Id},{item.State},{item.Status}"))}", () =>
             Section(containers, "Containers", $"{list.Count(item => item.IsRunning)}/{list.Count}", () =>
             {
-                if (list.Count == 0) Plain(containers, "", "No containers");
+                if (list.Count == 0) Plain(containers, "\uE7B8", "No containers");
                 foreach (var item in list)
                 {
                     var key = $"container {item.Id}";
                     bool busy = model.Busy.Contains(item.Id);
                     var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = item.IsRunning ? Ui.Green : item.NeedsAttention ? Ui.Red : Ui.Quiet };
                     var actions = busy ? (UIElement[])[] : item.IsRunning
-                        ? [Ui.IconButton("", $"Restart {item.Name}", () => model.Do("restart", item)),
-                           asking == key ? Ui.Action("Stop it?", $"Stop {item.Name} now", () => { asking = null; model.Do("stop", item); }, "", Ui.Red) : Ui.Action("Stop", $"Stop {item.Name}", () => Ask(key), "", Ui.Red)]
-                        : [Ui.Action("Start", $"Start {item.Name}", () => model.Do("start", item), "", Ui.Green)];
+                        ? asking == key + "restart"
+                            ? [Ui.Action("Restart it?", $"Restart {item.Name} now", () => { if (Confirmed) { asking = null; model.Do("restart", item); } }, "\uE72C", Ui.Amber)]
+                            : asking == key
+                            ? [Ui.Action("Stop it?", $"Stop {item.Name} now", () => { if (Confirmed) { asking = null; model.Do("stop", item); } }, "\uE71A", Ui.Red)]
+                            : [Ui.IconButton("\uE72C", $"Restart {item.Name}", () => Ask(key + "restart")), Ui.Action("Stop", $"Stop {item.Name}", () => Ask(key), "\uE71A", Ui.Red)]
+                        : [Ui.Action("Start", $"Start {item.Name}", () => model.Do("start", item), "\uE768", Ui.Green)];
                     var portsText = item.Ports.Length == 0 ? "" : "  " + string.Join(" ", item.Ports.Select(port => $":{port}"));
                     containers.Children.Add(Ui.Row(dot, 26, Ui.Text(item.Name), busy ? "Working…" : item.Status + portsText, null, actions));
                 }
@@ -201,10 +209,10 @@ sealed class Panel : Grid
         Draw(bookmarks, $"{string.Join(',', model.Settings.Value.Folded)}|{string.Join(';', list)}", () => Section(bookmarks, "Bookmarks", list.Count.ToString(), () =>
         {
             foreach (var item in list.ToList())
-                bookmarks.Children.Add(Ui.Row(Ui.Icon("", Ui.Blue, 12), 26, Ui.Text(Redact.OneLine(item.Command), 12, mono: true), Folders.Short(item.Folder), null,
-                    Ui.IconButton("", $"Put {Redact.OneLine(item.Command)} in the run box", () => run.Open(item.Command, item.Folder), Ui.Green),
-                    Ui.IconButton("", "Copy the command", () => Copy(item.Command)),
-                    Ui.IconButton("", "Delete the bookmark", () => model.ToggleBookmark(item.Command, item.Folder))));
+                bookmarks.Children.Add(Ui.Row(Ui.Icon("\uE735", Ui.Blue, 12), 26, Ui.Text(Redact.OneLine(item.Command), 12, mono: true), Folders.Short(item.Folder), null,
+                    Ui.IconButton("\uE768", $"Put {Redact.OneLine(item.Command)} in the run box", () => run.Open(item.Command, item.Folder), Ui.Green),
+                    Ui.IconButton("\uE8C8", "Copy the command", () => Copy(item.Command)),
+                    Ui.IconButton("\uE74D", "Delete the bookmark", () => model.ToggleBookmark(item.Command, item.Folder))));
         }));
     }
 

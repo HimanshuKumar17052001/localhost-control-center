@@ -26,7 +26,13 @@ static class Program
         var widget = new Widget(model);
         using var tray = new Forms.NotifyIcon { Text = Name, Visible = true };
         using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream) tray.Icon = new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize);
-        tray.ContextMenuStrip = new Forms.ContextMenuStrip();
+        var menu = tray.ContextMenuStrip = new Forms.ContextMenuStrip();
+        // Shown from the panel, the menu does not notice a click in another program.
+        widget.HasMenu = () =>
+        {
+            if (menu.Visible && Native.IsButtonDown && !Holds(menu, Forms.Cursor.Position)) menu.Close();
+            return menu.Visible;
+        };
         tray.ContextMenuStrip.Opening += (_, e) => { Fill(tray.ContextMenuStrip, widget, model, app); e.Cancel = false; };
         tray.MouseClick += (_, e) => { if (e.Button == Forms.MouseButtons.Left) widget.SetOpen(!widget.IsOpen); };
         widget.ShowMenu = () => { Fill(tray.ContextMenuStrip, widget, model, app); tray.ContextMenuStrip.Show(Forms.Cursor.Position); };
@@ -35,6 +41,9 @@ static class Program
         app.Run();
         tray.Visible = false;
     }
+
+    static bool Holds(Forms.ToolStripDropDown menu, System.Drawing.Point at) =>
+        menu.Visible && (menu.Bounds.Contains(at) || menu.Items.OfType<Forms.ToolStripMenuItem>().Any(item => item.HasDropDownItems && Holds(item.DropDown, at)));
 
     static void Fill(Forms.ContextMenuStrip menu, Widget widget, Model model, Application app)
     {
@@ -55,12 +64,13 @@ static class Program
 
     static bool StartsWithWindows
     {
-        get { using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey); return key?.GetValue(Name) is not null; }
+        // Only for the program where it is now: it may have been moved since.
+        get { using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(RunKey); return key?.GetValue(Name) as string == $"\"{Environment.ProcessPath}\""; }
     }
 
     static void ToggleStart()
     {
         using var key = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunKey);
-        if (key.GetValue(Name) is not null) key.DeleteValue(Name); else key.SetValue(Name, $"\"{Environment.ProcessPath}\"");
+        if (StartsWithWindows) key.DeleteValue(Name); else key.SetValue(Name, $"\"{Environment.ProcessPath}\"");
     }
 }

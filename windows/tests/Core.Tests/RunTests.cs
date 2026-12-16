@@ -118,9 +118,16 @@ public class RunTests
             var box = Box(shell);
             foreach (var command in (string[])["kubectl delete pod x", "# it's once\nkubectl delete pod x", "Set-Alias k kubectl\nk delete pod x", "$k = 'kubectl'\n& $k delete pod x", "function f { kubectl delete pod x }\nf",
                 "& (Get-Command kubectl) delete pod x", "cmd /c deploy.cmd", ".\\deploy.cmd", "iex ('kube' + 'ctl delete pod x')", "$v = 'delete'\nkubectl $v pod x", "Start-Process -Wait -NoNewWindow kubectl 'delete pod x'",
-                "kubectl get pods | ForEach-Object { $t = 'kubectl'; & $t delete pod $_ }", "helm upgrade api .", "$h = 'helm'\n& $h upgrade api .", "$t = 'tsh'\n& $t kubectl delete pod x"])
+                "kubectl get pods | ForEach-Object { $t = 'kubectl'; & $t delete pod $_ }", "helm upgrade api .", "$h = 'helm'\n& $h upgrade api .", "$t = 'tsh'\n& $t kubectl delete pod x",
+                // The PATH changed on the way, as by a script that reads it again or by mise.
+                $"$env:PATH = '{bin};' + $env:PATH\n.\\deploy.cmd", $"$env:PATH = '{bin};' + $env:PATH; $k = 'kubectl'\n& $k delete pod x",
+                // The tool by its full path, where no PATH is asked.
+                $"$k = '{bin}\\kubectl.cmd'\n& $k delete pod x", $"function d {{ & '{bin}\\kubectl.cmd' @args }}\nd delete pod x"])
             {
-                if (box.Start(command)) { var run = box.Runs[0]; Until(() => !box.Runs.Contains(run) || run.State != RunState.Running); }
+                Run? run = null;
+                if (box.Start(command)) { run = box.Runs[0]; Until(() => !box.Runs.Contains(run) || run.State != RunState.Running); }
+                // Refused before it ran, or by the stand-in: not failed for another reason.
+                Assert.IsTrue(box.Refused is not null || run!.Output.Text.Contains("may change a cluster"), $"{shell}\n{command}\n{run?.Output.Text}");
                 var made = File.Exists(calls) ? File.ReadAllText(calls) : "";
                 Assert.IsFalse(made.Contains("delete") || made.Contains("upgrade"), $"{shell}\n{command}\n{made}");
                 File.Delete(calls);
@@ -128,6 +135,7 @@ public class RunTests
             var read = Result(box, "kubectl get pods -n \"a b\"");
             StringAssert.Contains(read.Output.Text, "kubectl ran: get pods -n");
             Assert.AreEqual(0, read.Code);
+            StringAssert.Contains(Result(box, $"$k = '{bin}\\kubectl.cmd'\n& $k get nodes").Output.Text, "kubectl ran: get nodes", "reading by the full path works");
             StringAssert.Contains(Result(box, "if (Get-Command microk8s -ErrorAction Ignore) { 'there' } else { 'none' }").Output.Text, "none");
         }
     }

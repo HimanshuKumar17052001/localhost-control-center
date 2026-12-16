@@ -32,19 +32,41 @@ static partial class Native
     /// Esc is down, or was since this was last asked.
     public static bool IsEscape => (GetAsyncKeyState(27) & 0x8001) != 0;
 
-    /// How much of a display the window in front takes: all of it (a film, a game), or all
-    /// but the taskbar, with its title bar or tabs where the widget is.
-    public static (bool FullScreen, bool Maximized) InFront(System.Drawing.Rectangle display)
+    static string Kind(nint window)
     {
-        var window = GetForegroundWindow();
-        if (window == 0 || window == GetShellWindow() || !GetWindowRect(window, out var rect)) return default;
-        GetWindowThreadProcessId(window, out int pid);
         var name = new char[64];
-        var kind = new string(name, 0, GetClassNameW(window, name, name.Length));
-        if (pid == Environment.ProcessId || kind is "WorkerW" or "Progman" or "Shell_TrayWnd" or "Windows.UI.Core.CoreWindow" or "XamlExplorerHostIslandWindow") return default;
-        bool covers = rect.Left <= display.Left && rect.Top <= display.Top && rect.Right >= display.Right && rect.Bottom >= display.Bottom;
-        bool here = rect.Left < display.Right && rect.Right > display.Left && rect.Top < display.Bottom && rect.Bottom > display.Top;
-        return (covers && !IsZoomed(window), here && IsZoomed(window));
+        return new string(name, 0, GetClassNameW(window, name, name.Length));
+    }
+
+    /// A window of some program, not one of this app, the desktop or the taskbar.
+    public static bool IsProgram(nint window)
+    {
+        GetWindowThreadProcessId(window, out int pid);
+        return pid != Environment.ProcessId && window != GetShellWindow() && Kind(window) is not ("WorkerW" or "Progman" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd" or "NotifyIconOverflowWindow"
+            or "TopLevelWindowForOverflowXamlIsland" or "XamlExplorerHostIslandWindow" or "Windows.UI.Core.CoreWindow" or "Xaml_WindowedPopupClass" or "");
+    }
+
+    /// How much of its display the topmost program at a point takes: all of it (a film, a
+    /// game), or all but the taskbar, with its title bar or its tabs at the top.
+    public static (bool FullScreen, bool Maximized) Below(nint widget, Point at, System.Drawing.Rectangle display)
+    {
+        // From the top down, window by window.
+        for (nint window = GetWindow(widget, 0); window != 0; window = GetWindow(window, 2))
+        {
+            if (window == widget || !IsWindowVisible(window) || IsIconic(window) || !GetWindowRect(window, out var rect)) continue;
+            if (at.X < rect.Left || at.X >= rect.Right || at.Y < rect.Top || at.Y >= rect.Bottom) continue;
+            // Windows that take no clicks, and ones that are there but not shown (apps that
+            // are suspended, other desktops).
+            if ((GetWindowLongPtrW(window, ExtendedStyle) & 0x20) != 0 || (DwmGetWindowAttribute(window, 14, out int cloaked, 4) == 0 && cloaked != 0)) continue;
+            if (Kind(window) is "WorkerW" or "Progman") return default;
+            if (!IsProgram(window)) continue;
+            bool covers = rect.Left <= display.Left && rect.Top <= display.Top && rect.Right >= display.Right && rect.Bottom >= display.Bottom;
+            // Browsers stay maximized in full screen and only lose their frame.
+            bool framed = (GetWindowLongPtrW(window, -16) & 0x00040000) != 0;
+            bool full = covers && (!IsZoomed(window) || !framed);
+            return (full, !full && IsZoomed(window));
+        }
+        return default;
     }
 
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetCursorPos(out Point point);
@@ -58,6 +80,10 @@ static partial class Native
     [LibraryImport("user32.dll")] public static partial nint GetForegroundWindow();
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] public static partial bool SetForegroundWindow(nint window);
     [LibraryImport("user32.dll")] private static partial nint GetShellWindow();
+    [LibraryImport("user32.dll")] private static partial nint GetWindow(nint window, uint which);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsWindowVisible(nint window);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(nint window);
+    [LibraryImport("dwmapi.dll")] private static partial int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out Rect rect);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsZoomed(nint window);
     [LibraryImport("user32.dll")] private static partial uint GetWindowThreadProcessId(nint window, out int pid);

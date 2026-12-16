@@ -28,9 +28,11 @@ public sealed class Docker : IDisposable
             try
             {
                 Connect(name);
-                using var answer = await client!.GetAsync("containers/json?all=1", cancel);
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                limit.CancelAfter(TimeSpan.FromSeconds(5));
+                using var answer = await client!.GetAsync("containers/json?all=1", limit.Token);
                 if (!answer.IsSuccessStatusCode) continue;
-                return Parse(await answer.Content.ReadAsStringAsync(cancel));
+                return Parse(await answer.Content.ReadAsStringAsync(limit.Token));
             }
             catch (Exception error) when (error is HttpRequestException or IOException or TimeoutException or JsonException or UnauthorizedAccessException || (error is OperationCanceledException && !cancel.IsCancellationRequested)) { }
         }
@@ -78,13 +80,15 @@ public sealed class Docker : IDisposable
         pipe = name;
         client = new HttpClient(new SocketsHttpHandler
         {
+            // Else .NET asks Windows for a proxy first, which may ask the network.
+            UseProxy = false,
             ConnectCallback = async (_, cancel) =>
             {
                 var stream = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
                 await stream.ConnectAsync(2000, cancel);
                 return stream;
             },
-        }) { BaseAddress = new Uri("http://docker/"), Timeout = TimeSpan.FromSeconds(30) };
+        }) { BaseAddress = new Uri("http://docker/"), Timeout = TimeSpan.FromMinutes(2) };
     }
 
     public void Dispose() => client?.Dispose();

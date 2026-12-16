@@ -32,13 +32,34 @@ static class RunScript
             $words = @($call.CommandElements | ForEach-Object { if ($_ -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $_.Value } else { $_.Extent.Text } })
             for ($i = 0; $i -lt 10 -and ($alias = Get-Alias -Name $words[0] -ErrorAction Ignore); $i++) { $words[0] = $alias.Definition }
             if (($words -join ' ') -match ($lcc.tools -join '|')) {
+                # Not a 0 left over from the profile, should the check not start.
+                $global:LASTEXITCODE = -1
                 & $lcc.check --check @words
                 if ($LASTEXITCODE -eq 3) { & $lcc.mark 'cluster'; exit 1 }
                 if ($LASTEXITCODE -ne 0) { & $lcc.mark 'unchecked'; exit 1 }
             }
         }
-        # Only in front of what is installed, so nothing looks installed that is not.
-        $env:PATH = (@($lcc.tools | Where-Object { Get-Command $_ -CommandType Application -ErrorAction Ignore } | ForEach-Object { Join-Path $lcc.guard $_ }) + $env:PATH) -join ';'
+        # The stand-ins first on the PATH as it is now: the profile, a line before or a tool
+        # such as mise may have changed it. Only for what is installed, so nothing looks
+        # installed that is not.
+        $lcc.front = {
+            $folders = @($env:PATH -split ';' | Where-Object { $_ -and -not $_.StartsWith($lcc.guard, 'OrdinalIgnoreCase') })
+            $env:PATH = $folders -join ';'
+            $installed = @($lcc.tools | Where-Object { Get-Command $_ -CommandType Application -ErrorAction Ignore })
+            $env:PATH = (@($installed | ForEach-Object { Join-Path $lcc.guard $_ }) + $folders) -join ';'
+        }
+        # Called by its full path, from a variable or a function, a tool is not looked for on
+        # the PATH: its stand-in takes the call all the same, and runs that copy of it.
+        $ExecutionContext.InvokeCommand.PreCommandLookupAction = {
+            param($name, $found)
+            if ($name -notmatch '[\\/]' -or $name.StartsWith($lcc.guard, 'OrdinalIgnoreCase')) { return }
+            $tool = [IO.Path]::GetFileNameWithoutExtension($name).ToLowerInvariant()
+            if ($lcc.tools -notcontains $tool) { return }
+            $real = $name; $standIn = [IO.Path]::Combine($lcc.guard, $tool, "$tool.exe")
+            $found.CommandScriptBlock = { [Environment]::SetEnvironmentVariable('LCC_GUARD_REAL', $real); try { & $standIn @args } finally { [Environment]::SetEnvironmentVariable('LCC_GUARD_REAL', $null) } }.GetNewClosure()
+            $found.StopSearch = $true
+        }
+        & $lcc.front
 
         & $lcc.mark 'start'
         if ($lcc.errors.Count) {
@@ -56,6 +77,7 @@ static class RunScript
         foreach ($part in $lcc.parts) {
             $lcc.text = $lcc.command.Substring($part[0], $part[1] - $part[0])
             if ($lcc.parts.Count -gt 1) { [Console]::Out.WriteLine("> $($lcc.text)") }
+            & $lcc.front
             $global:LASTEXITCODE = 0
             $lcc.ok = $false
             try { . ([scriptblock]::Create($lcc.text + "`n`$lcc.ok = `$?")) | Out-Default } catch { [Console]::Error.WriteLine($_.ToString()) }

@@ -118,9 +118,11 @@ public static partial class PortTable
         try
         {
             if (NtQueryInformationProcess(process, 60, buffer, size, out _) != 0) return null;
-            // UNICODE_STRING: the length in bytes, then a pointer.
-            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, nint.Size), Marshal.ReadInt16(buffer) / 2);
+            // UNICODE_STRING: the length in bytes, up to 65534, then a pointer.
+            return Marshal.PtrToStringUni(Marshal.ReadIntPtr(buffer, nint.Size), (ushort)Marshal.ReadInt16(buffer) / 2);
         }
+        // Only something more to show: the list must not fail for it.
+        catch { return null; }
         finally { Marshal.FreeHGlobal(buffer); }
     }
 

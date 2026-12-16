@@ -39,13 +39,15 @@ public static class ClusterRule
     static readonly Dictionary<string, HashSet<string>> Wrappers = new()
     {
         ["sudo"] = ["-u", "-g"], ["gsudo"] = ["-u", "--user", "-i", "--integrity"], ["env"] = ["-u"], ["nohup"] = [], ["time"] = [], ["xargs"] = ["-I", "-n", "-P", "-L"],
-        ["start"] = [], ["start-process"] = [], ["call"] = [], ["wsl"] = ["-d", "--distribution", "-u", "--user", "--cd", "--shell-type"],
+        ["start"] = [], ["start-process"] = [], ["call"] = [],
         ["tsh"] = ["--proxy", "--user", "--cluster", "-l", "--login", "-i", "--identity", "--auth", "-J", "--jumphost", "-k", "--add-keys-to-agent", "--ttl", "--mfa-mode"],
         ["minikube"] = ["-p", "--profile"], ["k3s"] = [], ["microk8s"] = [],
     };
 
-    /// Shells, whose argument is a command line of its own.
-    static readonly HashSet<string> Shells = ["cmd", "powershell", "pwsh", "bash", "sh", "zsh"];
+    /// Programs that run a command line of their own, some of them where the stand-ins are
+    /// not: in Linux, in a container, on another machine.
+    static readonly HashSet<string> Shells = ["cmd", "powershell", "pwsh", "bash", "sh", "zsh", "wsl", "ssh"];
+    static readonly Dictionary<string, HashSet<string>> ShellVerbs = new() { ["docker"] = ["exec", "run", "compose"], ["podman"] = ["exec", "run"], ["docker-compose"] = ["exec", "run"], ["tsh"] = ["ssh"], ["minikube"] = ["ssh"] };
 
     /// "kubectl" for `C:\tools\kubectl.exe`.
     public static string Name(string word)
@@ -65,8 +67,9 @@ public static class ClusterRule
             var word = words[i++];
             var name = Name(word);
             if (name.Length == 0 || word is "&" or "." or "!" || IsAssignment(word)) continue;
-            // After its options, whose values are not known here: read from every word on.
-            if (Shells.Contains(name)) return Enumerable.Range(i, words.Count - i).Any(start => TextChanges(string.Join(" ", words.Skip(start))));
+            if (Shells.Contains(name) || (ShellVerbs.TryGetValue(name, out var verbs) && words.Skip(i).Any(verbs.Contains))) return Inside(string.Join(" ", words.Skip(i)));
+            // The cluster itself.
+            if (name == "minikube" && Positional(words.Skip(i)).FirstOrDefault() == "delete") return true;
             if (Wrappers.TryGetValue(name, out var valued))
             {
                 while (i < words.Count && (words[i].StartsWith('-') || (name == "start" && words[i].StartsWith('/'))))
@@ -83,6 +86,13 @@ public static class ClusterRule
         }
         return false;
     }
+
+    /// A command line for another shell. Its options, its keywords (`do`, `then`) and its
+    /// quotes are not known here, so it is read from every word on, without quotes.
+    static bool Inside(string text) => Commands(text.Replace("\"", "").Replace("'", "").Replace("\\", ""))
+        .Any(words => Enumerable.Range(0, words.Count).Any(start => IsTool(words[start]) && Changes(words.Skip(start).ToList())));
+
+    static bool IsTool(string word) => Name(word) is var name && (Tools.Contains(name) || name.StartsWith("kubectl."));
 
     static bool KubeChanges(string tool, IEnumerable<string> arguments)
     {

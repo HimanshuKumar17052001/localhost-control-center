@@ -38,7 +38,11 @@ public sealed class Settings
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             // Written beside it and moved, so a crash leaves the old one whole.
-            File.WriteAllText(path + ".new", JsonSerializer.Serialize(Value, Format));
+            using (var file = File.Create(path + ".new"))
+            {
+                JsonSerializer.Serialize(file, Value, Format);
+                file.Flush(true);
+            }
             File.Move(path + ".new", path, true);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }

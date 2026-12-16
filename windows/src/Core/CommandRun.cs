@@ -22,6 +22,7 @@ public sealed partial class CommandRun
     readonly Action<string> onText;
     string head = "", held = "", mark = "", folder = "";
     int? code;
+    int pid;
     bool stopped, ended;
 
     public bool WasStopped => stopped;
@@ -32,7 +33,7 @@ public sealed partial class CommandRun
         this.onText = onText;
         var start = process.StartInfo = new ProcessStartInfo(shell)
         {
-            WorkingDirectory = Directory.Exists(folder) ? folder : Folders.Home, UseShellExecute = false, CreateNoWindow = true,
+            WorkingDirectory = Folders.Exists(folder) ? folder : Folders.Home, UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
         };
@@ -46,7 +47,8 @@ public sealed partial class CommandRun
 
         job = CreateJobObjectW(0, 0);
         EndWithApp(true);
-        process.Start();
+        lock (Consoles) process.Start();
+        pid = process.Id;
         if (!AssignProcessToJobObject(job, process.Handle))
         {
             var error = new Win32Exception();
@@ -135,14 +137,49 @@ public sealed partial class CommandRun
         if (text.Length > 0) onText(text);
     }
 
-    /// Ctrl-C's job, for the command and everything it started.
+    /// Ctrl-C, so that `docker compose up` takes its containers down and a server closes its
+    /// files. What still runs three seconds later is ended, with everything it started.
     public void Stop()
+    {
+        lock (gate)
+        {
+            if (ended || stopped) return;
+            stopped = true;
+        }
+        Task.Run(async () =>
+        {
+            if (Interrupt(pid)) await Task.Delay(3000);
+            End();
+        });
+    }
+
+    /// At once, for when the app quits.
+    public void End()
     {
         lock (gate)
         {
             if (ended) return;
             stopped = true;
             TerminateJobObject(job, 143);
+        }
+    }
+
+    /// While this process ignores Ctrl-C, one that it starts would ignore it, too.
+    static readonly object Consoles = new();
+
+    /// Presses Ctrl-C in the command's own, invisible console.
+    static bool Interrupt(int pid)
+    {
+        lock (Consoles)
+        {
+            // A process has one console at a time; the app has none, a test may.
+            if (!AttachConsole(pid)) return false;
+            SetConsoleCtrlHandler(0, true);
+            bool sent = GenerateConsoleCtrlEvent(0, 0);
+            Thread.Sleep(150);
+            FreeConsole();
+            SetConsoleCtrlHandler(0, false);
+            return sent;
         }
     }
 
@@ -162,6 +199,18 @@ public sealed partial class CommandRun
         return seven ?? Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
     }
 
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool AttachConsole(int pid);
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool FreeConsole();
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool SetConsoleCtrlHandler(nint handler, [MarshalAs(UnmanagedType.Bool)] bool add);
+    [LibraryImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GenerateConsoleCtrlEvent(uint kind, uint group);
     [LibraryImport("kernel32.dll", SetLastError = true)]
     private static partial nint CreateJobObjectW(nint security, nint name);
     [LibraryImport("kernel32.dll", SetLastError = true)]

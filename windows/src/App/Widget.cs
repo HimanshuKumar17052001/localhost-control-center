@@ -25,12 +25,15 @@ sealed class Widget : Window
     DockLayout layout = new(Place.Home, new Box(0, 0, 1920, 1040));
     Box shape;
     nint handle, before;
-    bool isOpen, pressed, carried, slim, hidden, hasMenu;
+    bool isOpen, pressed, carried, slim, hidden, hasKeyboard;
+    int ticks;
     Native.Point grabbed;
     DateTime? entered, left;
 
     public Panel Panel { get; }
     public Action ShowMenu { get; set; } = () => { };
+    /// True while a menu of the app is open; the panel waits for it.
+    public Func<bool> HasMenu { get; set; } = () => false;
 
     public Widget(Model model)
     {
@@ -48,7 +51,10 @@ sealed class Widget : Window
         TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
 
         Panel = new Panel(model, TakeKeyboard) { Opacity = 0, IsHitTestVisible = false };
-        Panel.ShowMenu = () => { hasMenu = true; ShowMenu(); hasMenu = false; };
+        Panel.ShowMenu = () => ShowMenu();
+        // The pointer alone opens the panel without the keyboard; a click in the run box
+        // asks for it.
+        Panel.RunView.PreviewMouseLeftButtonDown += (_, _) => { if (!hasKeyboard) TakeKeyboard(true); };
         inside.Children.Add(pill);
         inside.Children.Add(Panel);
         body.Child = inside;
@@ -69,7 +75,7 @@ sealed class Widget : Window
             // WM_MOUSEACTIVATE: a click acts, but takes the keyboard only for the run box.
             HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
             {
-                if (message != 0x21 || Panel.RunView.IsOpen) return 0;
+                if (message != 0x21 || hasKeyboard) return 0;
                 handled = true;
                 return 3;
             });
@@ -154,9 +160,9 @@ sealed class Widget : Window
         pill.Orientation = upright ? Orientation.Vertical : Orientation.Horizontal;
         var parts = new List<UIElement>();
         if (model.Containers is { } containers)
-            parts.Add(Counter("", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
+            parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
         parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
-        if (model.RunBox.Running > 0) parts.Add(Counter("", model.RunBox.Running.ToString(), Ui.Green));
+        if (model.RunBox.Running > 0) parts.Add(Counter("\uE756", model.RunBox.Running.ToString(), Ui.Green));
         for (int i = 0; i < parts.Count; i++)
         {
             if (i > 0) ((FrameworkElement)parts[i]).Margin = upright ? new Thickness(0, 7, 0, 0) : new Thickness(14, 0, 0, 0);
@@ -179,13 +185,14 @@ sealed class Widget : Window
 
     public bool IsOpen => isOpen;
 
-    public void SetOpen(bool open)
+    /// `byHand`: a click or the menu, not the pointer alone.
+    public void SetOpen(bool open, bool byHand = true)
     {
         (entered, left) = (null, null);
         if (isOpen == open) return;
         isOpen = model.IsOpen = open;
-        if (!open && Panel.RunView.IsOpen) TakeKeyboard(false);
-        if (open && Panel.RunView.IsOpen) Panel.RunView.Open();
+        if (!open) TakeKeyboard(false);
+        if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
         Shape(true);
     }
 
@@ -193,7 +200,7 @@ sealed class Widget : Window
     void NoteFront()
     {
         var front = Native.GetForegroundWindow();
-        if (front != 0 && front != handle) before = front;
+        if (front != 0 && front != handle && front != before && Native.IsProgram(front)) before = front;
     }
 
     /// The run box needs the keyboard; afterwards the program that had it gets it back.
@@ -201,12 +208,15 @@ sealed class Widget : Window
     {
         if (wanted)
         {
+            hasKeyboard = true;
             NoteFront();
             Native.SetActivatable(handle, true);
             Activate();
             Native.SetForegroundWindow(handle);
             return;
         }
+        if (!hasKeyboard) return;
+        hasKeyboard = false;
         bool had = Native.GetForegroundWindow() == handle;
         var back = before;
         Native.SetActivatable(handle, false);
@@ -233,7 +243,13 @@ sealed class Widget : Window
         if (carried) { if (Native.IsEscape) { LetGo(false); ReleaseMouseCapture(); } return; }
         var (_, screen, _) = Mine();
         NoteFront();
-        var (fullScreen, maximized) = Native.InFront(screen.Bounds);
+        // What is below the widget changes less often than the pointer moves.
+        var (fullScreen, maximized) = (hidden, slim);
+        if (ticks++ % 3 == 0)
+        {
+            double scale = Native.Scale(handle);
+            (fullScreen, maximized) = Native.Below(handle, new Native.Point { X = (int)((layout.Window.X + layout.Pill.MidX) * scale), Y = (int)((layout.Window.Y + layout.Pill.Y + 3) * scale) }, screen.Bounds);
+        }
         if (fullScreen != hidden)
         {
             hidden = fullScreen;
@@ -247,13 +263,14 @@ sealed class Widget : Window
         if (!isOpen)
         {
             entered = over && !down && !pressed ? entered ?? DateTime.UtcNow : null;
-            if (entered is { } since && (DateTime.UtcNow - since).TotalSeconds >= OpenAfter) SetOpen(true);
+            if (entered is { } since && (DateTime.UtcNow - since).TotalSeconds >= OpenAfter) SetOpen(true, byHand: false);
             return;
         }
+        bool menu = HasMenu();
         if (over) { left = DateTime.MaxValue; return; }
         // Opened from the menu or the keyboard, it waits for the pointer to come first.
         if (left is null && !down) return;
-        if (hasMenu || (Panel.RunView.IsTyping && !down)) { left = DateTime.MaxValue; return; }
+        if (menu || (Panel.RunView.IsTyping && !down)) { left = DateTime.MaxValue; return; }
         if (left == DateTime.MaxValue) left = DateTime.UtcNow;
         if (down || (DateTime.UtcNow - left!.Value).TotalSeconds >= CloseAfter) SetOpen(false);
     }
@@ -284,7 +301,7 @@ sealed class Widget : Window
         {
             double moved = Math.Max(Math.Abs(now.X - grabbed.X), Math.Abs(now.Y - grabbed.Y));
             if (moved < DragFrom * Native.Scale(handle)) return;
-            if (isOpen) { isOpen = model.IsOpen = false; if (Panel.RunView.IsOpen) TakeKeyboard(false); }
+            if (isOpen) { isOpen = model.IsOpen = false; TakeKeyboard(false); }
             carried = true;
             _ = Native.IsEscape;
             // A flat pill in the middle of the window, under the pointer.

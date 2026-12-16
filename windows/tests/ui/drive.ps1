@@ -68,7 +68,14 @@ function Drag($x, $y, $shot) {
   1..25 | ForEach-Object { [void][U]::SetCursorPos([int]($s.X + ($x - $s.X) * $_ / 25), [int]($s.Y + ($y - $s.Y) * $_ / 25)); Start-Sleep -m 12; if ($shot -and $_ -eq 13) { Shot $shot } }
   Button $false; Start-Sleep -m 100; Away
 }
-function Close_ { Away; Until 3 { (Shape_).H -lt 100 } | Out-Null }
+function Click_($pattern, $times = 1) {
+  $r = (Need $pattern).Current.BoundingRectangle; To ([int]($r.X + $r.Width / 2)) ([int]($r.Y + $r.Height / 2)); Start-Sleep -m 250
+  for ($i = 0; $i -lt $times; $i++) { [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 25; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60 }; Start-Sleep -m 350
+}
+# Typed, as on a keyboard: only while the app has it, or it would go somewhere else.
+function Keys($text) { if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
+function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
+function Close_ { Away; Until 3 { Small } | Out-Null }
 
 $os = Get-CimInstance Win32_OperatingSystem; $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
 Write-Host "$($os.Caption) build $($os.BuildNumber), $env:PROCESSOR_ARCHITECTURE, $($bounds.Width)x$($bounds.Height), work area $($area.Width)x$($area.Height)"
@@ -100,13 +107,15 @@ Check 'and with what runs there' ([bool](One 'http\.server 3000'))
 $before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.BoundingRectangle; To ([int]$r.X + 40) ([int]($r.Y + $r.Height / 2)); Button $true; Button $false; Start-Sleep -m 600
 Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' ($before -eq (Front)) "'$before' -> '$(Front)'"
 Press '^Expand Ports$'
-Close_; Check 'it closes when the pointer leaves' ((Shape_).H -lt 40)
+Close_; $s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
 
 # Running commands
 $s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
-Press '^Run a command$'; Start-Sleep -m 500
+$typing = Front; Click_ '^Run a command$'; Start-Sleep -m 500
 Check 'the run box takes the keyboard' ((Front) -eq 'Localhost Control Center') (Front)
 Run_ "cd '$work'"; Check 'cd moves it' (Until 10 { One 'lcc work$' })
+Click_ '^Command$'; Keys 'cd ap{TAB}'; Check 'Tab completes a folder' (Until 5 { (Value '^Command$') -eq 'cd api\' }) (Value '^Command$')
+Keys '{ENTER}'; Check 'and Enter goes there' (Until 10 { One 'lcc work.api$' }); Run_ 'cd ..'
 Run_ 'ping -n 90 127.0.0.1'; Start-Sleep 2
 Run_ "# two lines`n'one'`nGet-Location | ForEach-Object Path"
 Check 'lines run in order beside another command' (Until 60 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
@@ -118,17 +127,22 @@ Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 {
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
 Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
-Press '^Close the run box$'; Check 'the keyboard goes back' (Until 3 { (Front) -ne 'Localhost Control Center' }) (Front)
+Type_ 'Command' 'left here'; Click_ '^Command$'; Keys '{ESC}'; Check 'the keyboard goes back' (Until 3 { (Front) -eq $typing }) "'$typing' <- '$(Front)'"
+# Left open, it must not ask for the keyboard when the pointer only passes.
+Click_ '^Run a command$'; Close_; Start-Sleep 1; $s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500
+Check 'pointing at it leaves the keyboard alone' ((One '^Command$') -and (Front) -eq $typing) (Front)
+Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center'); Press '^Close the run box$'
 
 # Ports and containers
-Press '^Stop python on port 3000$'; Check 'it asks first' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
-Press '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
+Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
+Start-Sleep 1; Click_ '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
 $image = if (Get-Command docker -ErrorAction Ignore) { 1..2 | ForEach-Object { docker pull -q mcr.microsoft.com/windows/nanoserver:ltsc2025 | Out-Null }; docker images -q 2>$null | Select-Object -First 1 }
 if ($image) {
   docker create --name lcc-test $image ping -t localhost | Out-Null
   Check 'a container is listed' (Until 15 { One '^Start lcc-test$' }); Press '^Start lcc-test$'
   Check 'it starts' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'true' -and (One '^Stop lcc-test$') }); Shot 'containers'
-  Press '^Stop lcc-test$'; Press '^Stop lcc-test now$'; Check 'it stops' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'false' }); docker rm -f lcc-test | Out-Null
+  Press '^Stop lcc-test$'; Start-Sleep 1; Press '^Stop lcc-test now$'; Check 'it stops' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'false' }); docker rm -f lcc-test | Out-Null
+} elseif ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Check 'containers could be tested' $false
 } else { Write-Host "SKIP  containers: $(if (Get-Command docker -ErrorAction Ignore) { 'no image on this machine' } else { 'no Docker' })" }
 Close_
 
@@ -139,7 +153,7 @@ To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 400; $s 
 Check 'the panel stays on the screen there' ($s.R -le $area.Right -and $s.B -le $area.Bottom -and $s.T -ge 0 -and $s.W -gt 300) "$($s.L),$($s.T) $($s.W)x$($s.H)"; Close_
 Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
 Drag 300 ($area.Bottom - 20); $s = Shape_; Shot 'bottom'; Check 'it stays above the taskbar' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "bottom at $($s.B) of $($area.Bottom)"
-$s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
+$s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Start-Sleep -m 200; $m = Shape_; Check 'a drag carries it' ([Math]::Abs($m.X - 620) -le 8 -and [Math]::Abs($m.Y - 320) -le 8) "$($m.X),$($m.Y)"; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
 Drag 30 300; $s = Shape_; Check 'it snaps to the left edge' ([Math]::Abs($s.L - 6) -le 3) "left at $($s.L)"
 Drag ([int]($bounds.Width / 2) + 40) 15; $s = Shape_; Check 'it goes home near the top center' ($s.T -le 1 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.X),$($s.T)"
 
@@ -152,6 +166,15 @@ To $s.X 2; Check 'which still opens' (Until 3 { (Shape_).H -gt 150 }); Close_
 $film = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.FormBorderStyle = 'None'; `$f.WindowState = 'Normal'; `$f.StartPosition = 'Manual'; `$f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; `$f.BackColor = 'Navy'; `$f.Add_Shown({ `$f.Activate() }); [void]`$f.ShowDialog()"
 Start-Sleep 5; Shot 'full-screen'; Check 'gone in full screen' ((Shape_).R -lt 0); Stop-Process -Id $film.Id; Start-Sleep 2
 Check 'and back after it' (Until 5 { (Shape_).R -gt 0 })
+
+# A browser keeps its window maximized in full screen.
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+if (Test-Path $chrome) {
+  Start-Process $chrome -ArgumentList '--start-maximized', '--no-first-run', '--no-default-browser-check', "`"--user-data-dir=$env:TEMP\lcc chrome`"", 'about:blank'; Until 30 { (Front) -match 'Chrome' } | Out-Null; Start-Sleep 3
+  $s = Shape_; Check 'a lip over a browser' ($s.H -ge 1 -and $s.H -le 8) "$($s.W)x$($s.H)"; Shot 'browser'
+  if ((Front) -match 'Chrome') { Key 0x7A; Start-Sleep 3 }; Shot 'browser-full-screen'; Check 'gone over a full-screen browser' ((Shape_).R -lt 0) "$((Shape_).W)x$((Shape_).H)"
+  Get-Process chrome -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore; Start-Sleep 2
+} else { Write-Host 'SKIP  a browser' }
 
 $p = Get-Process -Id $app.Id; $cpu = $p.CPU; Start-Sleep 10; $p.Refresh()
 Write-Host "at rest: $([int]($p.WorkingSet64 / 1MB)) MB, $([Math]::Round(($p.CPU - $cpu) * 10, 1))% of one core; the program is $([int]((Get-Item $Exe).Length / 1MB)) MB"

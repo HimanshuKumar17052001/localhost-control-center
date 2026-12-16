@@ -47,7 +47,7 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
         if (command.Length == 0) return false;
         if (Folders.DestinationOfCd(command) is { } path)
         {
-            if (Folders.Resolve(path, folder) is { } target && Directory.Exists(target)) { Folder = target; return true; }
+            if (Folders.Resolve(path, folder) is { } target && Folders.Exists(target)) { Folder = target; return true; }
             return Refuse(command, $"There is no folder “{path}” in {Folders.Short(folder)}.", false);
         }
         return Start(command, folder);
@@ -97,7 +97,7 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
         run.Code = end.Code;
         run.Took = DateTime.UtcNow - run.Started;
         // It changed the folder (`cd api; npm i`): so does the box, unless the user moved on.
-        if (end.Folder is { } last && folder == run.Folder && Runs.FirstOrDefault() == run && Directory.Exists(last)) folder = last;
+        if (end.Folder is { } last && folder == run.Folder && Runs.FirstOrDefault() == run && Folders.Exists(last)) folder = last;
         Changed?.Invoke();
         Finished?.Invoke(run);
     }
@@ -115,7 +115,7 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
     public void Dismiss() { Refused = null; Changed?.Invoke(); }
 
     /// The app quits: nothing it started stays behind unseen.
-    public void StopAll() { foreach (var run in Runs) Stop(run); }
+    public void StopAll() { foreach (var run in Runs) if (run.State == RunState.Running) run.Process!.End(); }
 
     /// No prompts copied along from a guide, and no comments before the first command.
     public static string Clean(string text)
@@ -139,7 +139,8 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
         {
             var name = ClusterRule.Name(words[0]);
             if (Full.Contains(name) || (Alone.Contains(name) && words.Count == 1)) return name;
-            if (name is "docker" or "podman" && words.Any(word => word is "-it" or "-ti" or "-i" or "-t" or "--interactive" or "--tty")) return $"An interactive {name}";
+            // `docker build -t app .` has a -t as well.
+            if (name is "docker" or "podman" or "docker-compose" && words.Any(word => word is "run" or "exec") && words.Any(word => word is "-it" or "-ti" or "-i" or "-t" or "--interactive" or "--tty")) return $"An interactive {name}";
         }
         return null;
     }

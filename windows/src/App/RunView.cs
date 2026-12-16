@@ -23,6 +23,11 @@ sealed class RunView : Border
     readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(250) };
     Guid? expanded;
     bool browsing, grew;
+    /// The folders inside one folder, read off the window's thread: a network drive may
+    /// take its time.
+    (string Folder, List<string> Names) inside = ("", []);
+    string? looking;
+    string listed = "";
 
     RunBox Box => model.RunBox;
 
@@ -44,18 +49,18 @@ sealed class RunView : Border
         controls.ColumnDefinitions.Add(new ColumnDefinition());
         for (int i = 0; i < 3; i++) controls.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var place = new StackPanel { Orientation = Orientation.Horizontal };
-        place.Children.Add(Ui.Icon("", Ui.Quiet, 11));
+        place.Children.Add(Ui.Icon("\uE8B7", Ui.Quiet, 11));
         folder.Margin = new Thickness(6, 0, 6, 0);
         folder.MaxWidth = 150;
         place.Children.Add(folder);
-        place.Children.Add(Ui.Icon("", Ui.Quiet, 8));
+        place.Children.Add(Ui.Icon("\uE70D", Ui.Quiet, 8));
         var choose = Ui.Button(place, "Folder: choose another", () => Browse(!browsing));
         choose.HorizontalAlignment = HorizontalAlignment.Left;
         controls.Children.Add(choose.At(0));
         lines.Margin = new Thickness(0, 0, 6, 0);
         controls.Children.Add(lines.At(1));
         controls.Children.Add(Ui.Quietly("Close", "Close the run box", Close).At(2));
-        go = Ui.Action("Run", "Run it", Start, "", Ui.Green);
+        go = Ui.Action("Run", "Run it", Start, "\uE768", Ui.Green);
         controls.Children.Add(go.At(3));
 
         var all = new StackPanel();
@@ -76,7 +81,7 @@ sealed class RunView : Border
     public void Open(string? command = null, string? at = null)
     {
         Visibility = Visibility.Visible;
-        if (at is not null && System.IO.Directory.Exists(at)) Box.Folder = at;
+        if (at is not null && Folders.Exists(at)) Box.Folder = at;
         if (command is not null) { input.Text = command; input.CaretIndex = command.Length; }
         Browse(false);
         clock.Start();
@@ -128,8 +133,26 @@ sealed class RunView : Border
         if (browsing || !input.Text.StartsWith("cd ", StringComparison.OrdinalIgnoreCase) || input.Text.Contains('\n')) return [];
         var typed = input.Text[3..].TrimStart().Trim('"', '\'').Replace('/', '\\');
         int cut = typed.LastIndexOf('\\') + 1;
-        if (Folders.Resolve(typed[..cut], Box.Folder) is not { } inside) return [];
-        return Folders.Matching(typed[cut..], Folders.Inside(inside)).Take(6).Select(name => typed[..cut] + name + "\\").ToList();
+        if (Folders.Resolve(typed[..cut], Box.Folder) is not { } folder) return [];
+        return Folders.Matching(typed[cut..], Names(folder)).Take(6).Select(name => typed[..cut] + name + "\\").ToList();
+    }
+
+    /// The folders in a folder, or none yet: they are being read then, and drawn when they
+    /// are there.
+    List<string> Names(string folder)
+    {
+        if (inside.Folder == folder) return inside.Names;
+        if (looking != folder)
+        {
+            looking = folder;
+            Task.Run(() => Folders.Inside(folder)).ContinueWith(read => Dispatcher.BeginInvoke(() =>
+            {
+                if (looking != folder) return;
+                (inside, looking) = ((folder, read.Result), null);
+                DrawList();
+            }), TaskScheduler.Default);
+        }
+        return [];
     }
 
     void Complete(string path)
@@ -144,6 +167,8 @@ sealed class RunView : Border
     void Browse(bool on)
     {
         browsing = on;
+        // Read again: there may be new folders by now.
+        inside = ("", []);
         filter.Clear();
         (input.Visibility, filter.Visibility) = on ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
         Typed();
@@ -158,8 +183,8 @@ sealed class RunView : Border
             e.Handled = true;
             var typed = filter.Text.Trim();
             if (typed.Length == 0) { Browse(false); return; }
-            if (Folders.Resolve(typed, Box.Folder) is { } path && System.IO.Directory.Exists(path)) { Box.Folder = path; Browse(false); }
-            else if (Folders.Matching(typed, Folders.Inside(Box.Folder)) is [var first, ..]) Go(System.IO.Path.Combine(Box.Folder, first));
+            if (Folders.Resolve(typed, Box.Folder) is { } path && Folders.Exists(path)) { Box.Folder = path; Browse(false); }
+            else if (Folders.Matching(typed, Names(Box.Folder)) is [var first, ..]) Go(System.IO.Path.Combine(Box.Folder, first));
         }
     }
 
@@ -174,25 +199,31 @@ sealed class RunView : Border
 
     void DrawList()
     {
+        // Asking may start reading, so first; then only what is new is drawn, since a click
+        // may be on its way to a line.
+        var names = browsing ? Names(Box.Folder) : Completions();
+        var now = string.Join('\n', browsing, input.Text, filter.Text, Box.Folder, names.Count, string.Join('|', names.Take(30)), Box.Runs.Count, string.Join('|', model.Settings.Value.Bookmarks));
+        if (now == listed) return;
+        listed = now;
         list.Children.Clear();
         if (browsing)
         {
             var typed = filter.Text.Trim();
             if (typed.Length == 0)
             {
-                if (System.IO.Path.GetDirectoryName(Box.Folder) is { } parent) Line("", parent, "Up", () => Go(parent));
-                if (!Box.Folder.Equals(Folders.Home, StringComparison.OrdinalIgnoreCase)) Line("", "Home", "~", () => Go(Folders.Home));
+                if (System.IO.Path.GetDirectoryName(Box.Folder) is { } parent) Line("\uE74A", parent, "Up", () => Go(parent));
+                if (!Box.Folder.Equals(Folders.Home, StringComparison.OrdinalIgnoreCase)) Line("\uE80F", "Home", "~", () => Go(Folders.Home));
             }
-            foreach (var name in Folders.Matching(typed, Folders.Inside(Box.Folder)).Take(8)) Line("", name, "", () => Go(System.IO.Path.Combine(Box.Folder, name)));
+            foreach (var name in Folders.Matching(typed, names).Take(8)) Line("\uE8B7", name, "\uE76C", () => Go(System.IO.Path.Combine(Box.Folder, name)));
             foreach (var recent in Box.Runs.Select(run => run.Folder).Concat(model.Settings.Value.Bookmarks.Select(item => item.Folder)).Distinct(StringComparer.OrdinalIgnoreCase)
                 .Where(path => !path.Equals(Box.Folder, StringComparison.OrdinalIgnoreCase) && path.Contains(typed, StringComparison.OrdinalIgnoreCase)).Take(4))
-                Line("", Folders.Short(recent), "Recent", () => { Box.Folder = recent; Browse(false); });
+                Line("\uE823", Folders.Short(recent), "Recent", () => { Box.Folder = recent; Browse(false); });
         }
-        else if (Completions() is { Count: > 0 } folders)
-            foreach (var path in folders) Line("", path, null, () => Complete(path));
+        else if (names.Count > 0)
+            foreach (var path in names) Line("\uE8B7", path, null, () => Complete(path));
         else if (input.Text.Length > 0 || Box.Runs.Count == 0)
             foreach (var item in model.Settings.Value.Bookmarks.Where(item => item.Command != input.Text && item.Command.Contains(input.Text.Trim(), StringComparison.OrdinalIgnoreCase)).Take(4))
-                Line("", Redact.OneLine(item.Command), Folders.Short(item.Folder), () => Open(item.Command, item.Folder));
+                Line("\uE735", Redact.OneLine(item.Command), Folders.Short(item.Folder), () => Open(item.Command, item.Folder));
 
         void Line(string glyph, string text, string? note, Action pick)
         {
@@ -250,8 +281,8 @@ sealed class RunView : Border
         bool open = run.Id == expanded, saved = model.Settings.IsBookmarked(run.Command, run.Folder);
         var (glyph, color, word) = run.State switch
         {
-            RunState.Running => ("", Ui.Blue, "Running"), RunState.Stopped => ("", Ui.Quiet, "Stopped"),
-            _ when run.Code == 0 => ("", Ui.Green, "Done"), _ => ("", Ui.Red, $"Failed, exit {run.Code}"),
+            RunState.Running => ("\uE768", Ui.Blue, "Running"), RunState.Stopped => ("\uE71A", Ui.Quiet, "Stopped"),
+            _ when run.Code == 0 => ("\uE73E", Ui.Green, "Done"), _ => ("\uE783", Ui.Red, $"Failed, exit {run.Code}"),
         };
         var command = Redact.OneLine(run.Command);
         var face = new DockPanel { LastChildFill = true };
@@ -268,13 +299,13 @@ sealed class RunView : Border
 
         var line = new DockPanel();
         foreach (var button in run.State == RunState.Running
-            ? (Button[])[Ui.IconButton("", $"Stop {command}", () => Box.Stop(run), Ui.Red)]
-            : [Ui.IconButton("", $"Remove {command} from the list", () => Box.Remove(run)), Ui.IconButton("", $"Run {command} again", () => { Box.Again(run); expanded = Box.Runs.FirstOrDefault()?.Id; Update(); })])
+            ? (Button[])[Ui.IconButton("\uE71A", $"Stop {command}", () => Box.Stop(run), Ui.Red)]
+            : [Ui.IconButton("\uE711", $"Remove {command} from the list", () => Box.Remove(run)), Ui.IconButton("\uE72C", $"Run {command} again", () => { Box.Again(run); expanded = Box.Runs.FirstOrDefault()?.Id; Update(); })])
         {
             DockPanel.SetDock(button, Dock.Right);
             line.Children.Add(button);
         }
-        var star = Ui.IconButton(saved ? "" : "", saved ? $"Remove {command} from Bookmarks" : $"Save {command} to Bookmarks", () => model.ToggleBookmark(run.Command, run.Folder), saved ? Ui.Blue : Ui.Quiet);
+        var star = Ui.IconButton(saved ? "\uE735" : "\uE734", saved ? $"Remove {command} from Bookmarks" : $"Save {command} to Bookmarks", () => model.ToggleBookmark(run.Command, run.Folder), saved ? Ui.Blue : Ui.Quiet);
         DockPanel.SetDock(star, Dock.Right);
         line.Children.Add(star);
         line.Children.Add(header);
