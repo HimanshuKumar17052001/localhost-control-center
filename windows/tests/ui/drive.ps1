@@ -39,7 +39,8 @@ function Until($seconds, $what) { $end = (Get-Date).AddSeconds($seconds); while 
 # The accessibility tree, as a screen reader sees it.
 $uia = [Windows.Automation.AutomationElement]; $tree = [Windows.Automation.TreeScope]
 function Window_ { $uia::RootElement.FindFirst($tree::Children, (New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition $uia::ProcessIdProperty, $app.Id), (New-Object Windows.Automation.PropertyCondition $uia::NameProperty, 'Localhost Control Center'))) }
-function All($pattern) { $w = Window_; if ($w) { $w.FindAll($tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern -and -not $_.Current.IsOffscreen } } }
+# Nothing when the panel is being built again in the middle of it; the callers ask again.
+function All($pattern) { try { $w = Window_; if ($w) { $w.FindAll($tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern -and -not $_.Current.IsOffscreen } } } catch { } }
 function One($pattern) { All $pattern | Select-Object -First 1 }
 function Need($pattern) {
   $script:found = $null; if (Until 5 { $script:found = One $pattern; $script:found }) { return $script:found }

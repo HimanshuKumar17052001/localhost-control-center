@@ -13,7 +13,7 @@ namespace Lcc.App;
 sealed class Panel : Grid
 {
     readonly Model model;
-    readonly StackPanel sections = new() { Margin = new Thickness(8, 0, 8, 8) };
+    readonly StackPanel sections = new() { Margin = new Thickness(8, 0, 8, 8), VerticalAlignment = VerticalAlignment.Top };
     readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
     readonly StackPanel ports = new(), containers = new(), bookmarks = new();
     readonly RunView run;
