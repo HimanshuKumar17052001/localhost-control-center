@@ -584,6 +584,22 @@ shot("home-again")
 let before = behindText() ?? ""
 type("z")
 check("the keyboard stayed with the app behind", until(3) { behindText()?.count == before.count + 1 }, behindText() ?? "nothing")
+
+// MARK: - A dialog
+
+let rc = NSHomeDirectory() + "/.zshrc", rcBefore = try? String(contentsOfFile: rc, encoding: .utf8)
+point(strip)
+until(8) { links = find("Add to ~/.zshrc", role: kAXButtonRole); return links.map { frame($0).height > 5 } ?? false }
+press("Add to ~/.zshrc")
+check("a dialog opens", until(8) { find("Cancel", role: kAXButtonRole) != nil }, all(app).flatMap(words).joined(separator: " / "))
+shot("dialog")
+key(kVK_Escape)
+check("Esc closes it", until(5) { find("Cancel", role: kAXButtonRole) == nil } && isRunning())
+check("and nothing was changed", (try? String(contentsOfFile: rc, encoding: .utf8)) == rcBefore)
+point(CGPoint(x: 700, y: 700))
+pause(2)
+type("z")
+check("the keyboard is back with the app behind", until(3) { behindText()?.count == before.count + 2 }, behindText() ?? "nothing")
 behind?.terminate()
 }
 
