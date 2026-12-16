@@ -88,6 +88,8 @@ sealed class Widget : Window
         watch.Tick += (_, _) => Watch();
         watch.Start();
         model.Changed += DrawPill;
+        // Its output is there to be read.
+        model.RunBox.Finished += _ => used = DateTime.UtcNow;
         Panel.Resized += () => Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
         DrawPill();
     }

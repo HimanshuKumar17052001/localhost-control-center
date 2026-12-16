@@ -13,6 +13,8 @@ static class Program
     {
 #if BROKEN
         Environment.Exit(1);
+#elif HANGS
+        System.Threading.Thread.Sleep(System.Threading.Timeout.Infinite);
 #endif
         // Another folder for its files, so a test does not touch the installed copy's.
         var folder = args is ["--data", var other, ..] ? System.IO.Path.GetFullPath(other) : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalhostControlCenter");

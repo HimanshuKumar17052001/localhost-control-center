@@ -18,7 +18,8 @@ public sealed class Updater(string program, Version current, string? feed = null
     const string Repository = "HimanshuKumar17052001/localhost-control-center", Program = "LocalhostControlCenter.exe";
     public static Uri Releases => new($"https://github.com/{Repository}/releases");
 
-    readonly HttpClient http = new() { Timeout = TimeSpan.FromMinutes(10), DefaultRequestHeaders = { { "User-Agent", $"LocalhostControlCenter-Windows/{current.ToString(3)}" } } };
+    static readonly TimeSpan Limit = TimeSpan.FromMinutes(10);
+    readonly HttpClient http = new() { Timeout = Limit, DefaultRequestHeaders = { { "User-Agent", $"LocalhostControlCenter-Windows/{current.ToString(3)}" } } };
 
     string New => program + ".new";
     string Old => program + ".old";
@@ -68,8 +69,10 @@ public sealed class Updater(string program, Version current, string? feed = null
     {
         try
         {
-            await using (var source = feed is not null ? File.OpenRead(Path.Combine(feed, Path.GetFileName(release.Download.LocalPath))) : await http.GetStreamAsync(release.Download))
-            await using (var file = File.Create(Zip)) await source.CopyToAsync(file);
+            // The client's own limit ends with the headers; a download can stall after them.
+            using var limit = new CancellationTokenSource(Limit);
+            await using (var source = feed is not null ? File.OpenRead(Path.Combine(feed, Path.GetFileName(release.Download.LocalPath))) : await http.GetStreamAsync(release.Download, limit.Token))
+            await using (var file = File.Create(Zip)) await source.CopyToAsync(file, limit.Token);
             await Task.Run(() =>
             {
                 using (var file = File.OpenRead(Zip))
@@ -95,15 +98,23 @@ public sealed class Updater(string program, Version current, string? feed = null
     /// The new version did not work: this one takes its place again.
     public void SwapBack()
     {
-        // Windows may hold a program for a moment after it has ended.
-        for (int i = 0; ; i++)
-        {
-            try { File.Move(program, New, true); break; }
-            catch (Exception error) when (i < 20 && error is IOException or UnauthorizedAccessException) { Thread.Sleep(250); }
-        }
-        File.Move(Old, program);
+        Move(program, New);
+        Move(Old, program);
         Forget(New);
     }
+
+    /// Windows, or a virus scanner, may hold a program for a while after it has ended.
+    static void Move(string from, string to)
+    {
+        for (int i = 0; ; i++)
+        {
+            try { File.Move(from, to, true); return; }
+            catch (Exception error) when (i < 80 && (error is IOException or UnauthorizedAccessException)) { Thread.Sleep(250); }
+        }
+    }
+
+    /// The version laid beside this one is not wanted any more.
+    public void Discard() => Forget(New);
 
     /// What an earlier update left, once nothing uses it any more.
     public void CleanUp() { foreach (var file in (string[])[Old, New, Zip]) Forget(file); }

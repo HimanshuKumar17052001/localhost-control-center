@@ -10,6 +10,7 @@
     <!-- For windows/tests/ui/update.ps1 only: updates come from a local folder, at once. -->
     <DefineConstants Condition="'$(UpdateTest)' != ''">$(DefineConstants);UPDATE_TEST</DefineConstants>
     <DefineConstants Condition="'$(UpdateTest)' == 'broken'">$(DefineConstants);BROKEN</DefineConstants>
+    <DefineConstants Condition="'$(UpdateTest)' == 'hangs'">$(DefineConstants);HANGS</DefineConstants>
     <Company>Himanshu Kumar</Company>
     <Product>Localhost Control Center</Product>
     <Copyright>Copyright © 2026 Himanshu Kumar. MIT License.</Copyright>

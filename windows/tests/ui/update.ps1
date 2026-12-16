@@ -29,7 +29,7 @@ function Start_($settings = '{}') {
   Copy-Item "$work\one\LocalhostControlCenter.exe" $app; $script:first = Start-Process $app '--data', $data -PassThru
 }
 $env:LCC_UPDATE_FEED = $feed
-Build 'one' '0.0.1' 'yes'; Build 'two' '0.0.2' 'yes'; Build 'broken' '0.0.2' 'broken'
+Build 'one' '0.0.1' 'yes'; Build 'two' '0.0.2' 'yes'; Build 'broken' '0.0.2' 'broken'; Build 'hangs' '0.0.2' 'hangs'
 $notepad = Start-Process notepad -PassThru; Until 15 { (Front) -match 'Notepad' } | Out-Null; $before = Front
 
 Release 'two'; Start_
@@ -42,11 +42,13 @@ Start-Sleep 12; Check 'and it does not start over' ((Running).Count -eq 1 -and (
 Start_ '{ "UpdatesItself": false }'; Start-Sleep 15
 Check 'turned off, nothing is installed' ((Version) -eq '0.0.1' -and -not $first.HasExited) (Version)
 
-Release 'broken'; Start_
-Check 'one that does not start is noticed' (Until 90 { (Get-Content "$data\settings.json" -Raw) -match '"SkippedVersion": "0.0.2"' }) (Get-Content "$data\settings.json" -Raw)
-Check 'the version before it goes on' (Until 10 { (Version) -eq '0.0.1' -and -not $first.HasExited -and (Running).Count -eq 1 }) (Version)
-Start-Sleep 15; Shot 'back'
-Check 'and the broken one is not tried again' ((Version) -eq '0.0.1' -and -not $first.HasExited -and (Running).Count -eq 1) (Version)
+foreach ($kind in 'broken', 'hangs') {
+  Release $kind; Start_
+  Check "one that $(if ($kind -eq 'broken') { 'does not start' } else { 'hangs' }) is noticed" (Until 120 { (Get-Content "$data\settings.json" -Raw) -match '"SkippedVersion": "0.0.2"' }) (Get-Content "$data\settings.json" -Raw)
+  Check 'the version before it goes on' (Until 10 { (Version) -eq '0.0.1' -and -not $first.HasExited -and (Running).Count -eq 1 }) (Version)
+  Start-Sleep 15; Shot "back-from-$kind"
+  Check 'and it is not tried again' ((Version) -eq '0.0.1' -and -not $first.HasExited -and (Running).Count -eq 1) (Version)
+}
 if (Test-Path "$data\errors.txt") { $failed++; Get-Content "$data\errors.txt" }
 
 Running | Stop-Process -Force; Stop-Process -Id $notepad.Id -ErrorAction Ignore

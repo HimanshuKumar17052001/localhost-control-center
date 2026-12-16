@@ -44,8 +44,16 @@ sealed class Updates : IDisposable
     public Updates(Model model)
     {
         this.model = model;
-        look = new DispatcherTimer(First, DispatcherPriority.Background, async (_, _) => { look!.Interval = Every; await Look(); }, Dispatcher.CurrentDispatcher);
-        wait = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, async (_, _) => { if (IsQuiet(asked)) await Change(); }, Dispatcher.CurrentDispatcher) { IsEnabled = false };
+        look = new DispatcherTimer(First, DispatcherPriority.Background, async (_, _) => { look!.Interval = Every; await Safely(Look); }, Dispatcher.CurrentDispatcher);
+        wait = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, async (_, _) => { if (IsQuiet(asked)) await Safely(Change); }, Dispatcher.CurrentDispatcher) { IsEnabled = false };
+    }
+
+    /// An update is never worth a crash: whatever goes wrong, the app goes on and the next
+    /// look tries again.
+    static async Task Safely(Func<Task> step)
+    {
+        try { await step(); }
+        catch (Exception error) { Debug.WriteLine(error); }
     }
 
     public bool ItsOwnWay
@@ -66,23 +74,29 @@ sealed class Updates : IDisposable
     public async Task Install()
     {
         if (Offered is not { } release) return;
-        asked = true;
-        if (ready is not null) { Offered = null; wait.Start(); return; }
+        if (ready is not null) { (asked, Offered) = (true, null); wait.Start(); return; }
         if (!updater.CanReplace) { Process.Start(new ProcessStartInfo(Updater.Releases.ToString()) { UseShellExecute = true }); return; }
-        await Get(release);
+        asked = true;
+        await Safely(() => Get(release));
     }
 
     async Task Look()
     {
-        if (busy || ready is not null) return;
+        // One that was asked for goes in as it is. One that waits by itself may have been
+        // withdrawn meanwhile, or followed by a newer one.
+        if (busy || (ready is not null && asked)) return;
         try
         {
-            if (await updater.Find(Updater.Architecture) is not { } release) return;
+            var found = await updater.Find(Updater.Architecture);
+            if (busy || (ready is not null && found == ready)) return;
+            if (ready is not null) { wait.Stop(); ready = null; updater.Discard(); }
+            Offered = null;
+            if (found is not { } release) return;
             if (ItsOwnWay && model.Settings.Value.SkippedVersion != release.Version.ToString() && updater.CanReplace && !Native.IsMetered()) await Get(release);
             else Offered = release;
         }
-        // No network, or GitHub is busy: the next look may do better.
-        catch (Exception error) when (error is System.Net.Http.HttpRequestException or TaskCanceledException or System.IO.IOException or System.Text.Json.JsonException) { }
+        // No network, or GitHub is busy or answers something new: the next look may do better.
+        catch (Exception error) { Debug.WriteLine(error); }
     }
 
     async Task Get(Release release)
@@ -92,17 +106,18 @@ sealed class Updates : IDisposable
         try
         {
             await updater.Prepare(release);
-            (ready, Offered) = (release, null);
-            wait.Start();
+            ready = release;
+            // Turned off meanwhile, it waits to be asked for.
+            if (asked || ItsOwnWay) { Offered = null; wait.Start(); } else Offered = release;
         }
         catch (System.IO.InvalidDataException) { Skip(release); }
-        catch (Exception error) when (error is System.Net.Http.HttpRequestException or TaskCanceledException or System.IO.IOException or UnauthorizedAccessException) { }
+        catch (Exception) { (asked, Offered) = (false, release); }
         finally { busy = false; }
     }
 
     void Skip(Release release)
     {
-        Offered = release;
+        (asked, Offered) = (false, release);
         model.Settings.Value.SkippedVersion = release.Version.ToString();
         model.Settings.Save();
     }
@@ -125,18 +140,22 @@ sealed class Updates : IDisposable
             next = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, [.. Arguments, "--works", name]));
             started = await Task.Run(() =>
             {
-                var until = DateTime.UtcNow + Patience;
-                while (DateTime.UtcNow < until && next is { HasExited: false }) if (works.WaitOne(200)) return true;
+                // Counted, not timed: the PC may sleep meanwhile.
+                for (int i = 0; i < Patience.TotalSeconds * 5 && next is { HasExited: false }; i++) if (works.WaitOne(200)) return true;
                 return works.WaitOne(0);
             });
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+        catch (Exception error) { Debug.WriteLine(error); }
         if (started) { Quit(); return; }
         try { if (next is { HasExited: false }) { next.Kill(); next.WaitForExit(5000); } } catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
-        await Task.Run(updater.SwapBack);
-        busy = false;
-        Skip(release);
-        Return();
+        // Whatever happens to the files, this version is here and goes on.
+        try { await Task.Run(updater.SwapBack); }
+        finally
+        {
+            busy = false;
+            Skip(release);
+            Return();
+        }
     }
 
     /// In the new version: says that it works, after a few seconds of doing so.
