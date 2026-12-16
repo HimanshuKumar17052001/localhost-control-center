@@ -15,14 +15,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  rules:
     strategy:
       fail-fast: false
       matrix:
         include:
           - { os: windows-11-arm, arch: arm64 }
           - { os: windows-2025, arch: x64 }
-    name: Build and drive (${{ matrix.os }})
+    name: Test the rules (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the guard
+        run: dotnet publish windows/src/Guard -c Release -r win-${{ matrix.arch }} -o guard -v q --nologo
+      - name: Test
+        env:
+          LCC_GUARD_EXE: ${{ github.workspace }}\guard\guard.exe
+        run: dotnet run --project windows/tests/Core.Tests
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: arm64 }
+          - { os: windows-2025, arch: x64 }
+    name: Drive the app (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
@@ -37,11 +62,6 @@ jobs:
         run: ./windows/build.ps1 -Arch ${{ matrix.arch }}
       - name: Drive the app
         run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\${{ matrix.arch }}\LocalhostControlCenter.exe" -Out "$PWD\shots"
-      - name: Test
-        if: ${{ !cancelled() }}
-        env:
-          LCC_GUARD_EXE: ${{ github.workspace }}\windows\obj\guard-${{ matrix.arch }}\guard.exe
-        run: dotnet run --project windows/tests/Core.Tests
       - uses: actions/upload-artifact@v6
         if: always()
         with:
