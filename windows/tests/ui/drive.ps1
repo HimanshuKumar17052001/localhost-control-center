@@ -29,8 +29,13 @@ $uia = [Windows.Automation.AutomationElement]; $tree = [Windows.Automation.TreeS
 function Window_ { $uia::RootElement.FindFirst($tree::Children, (New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition $uia::ProcessIdProperty, $app.Id), (New-Object Windows.Automation.PropertyCondition $uia::NameProperty, 'Localhost Control Center'))) }
 function All($pattern) { $w = Window_; if ($w) { $w.FindAll($tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern -and -not $_.Current.IsOffscreen } } }
 function One($pattern) { All $pattern | Select-Object -First 1 }
-function Press($pattern) { $e = One $pattern; if (-not $e) { throw "no '$pattern'" }; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -m 350 }
-function Type_($name, $text) { (One "^$name$").GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -m 250 }
+function Need($pattern) {
+  $script:found = $null; if (Until 5 { $script:found = One $pattern; $script:found }) { return $script:found }
+  Shot 'stopped'; $w = Window_; if ($w) { $w.FindAll($tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name } | ForEach-Object { Write-Host "  sees: $($_.Current.ControlType.ProgrammaticName) '$($_.Current.Name)' offscreen=$($_.Current.IsOffscreen)" } }
+  throw "no '$pattern'"
+}
+function Press($pattern) { (Need $pattern).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -m 350 }
+function Type_($name, $text) { (Need "^$name`$").GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -m 250 }
 function Value($pattern) { $e = One $pattern; if ($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }
 function Run_($text) { Type_ 'Command' $text; Press '^Run it$' }
 

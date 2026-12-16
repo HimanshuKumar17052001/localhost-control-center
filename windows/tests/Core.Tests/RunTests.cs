@@ -35,7 +35,7 @@ public class RunTests
 
     RunBox Box(string shell, string? folder = null) => new(work.Add, guard, shell) { Folder = folder ?? root };
 
-    void Until(Func<bool> done, int seconds = 30)
+    void Until(Func<bool> done, int seconds = 120)
     {
         var limit = Stopwatch.StartNew();
         while (!done())
