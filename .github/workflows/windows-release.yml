@@ -2,9 +2,12 @@ name: Windows release
 
 # A tag such as windows-v0.1.0. It never becomes this repository's "latest" release: the
 # Mac app and the Homebrew tap look there for the newest Mac version.
+#
+# Started by hand it is a rehearsal: everything but the attestation and the release.
 on:
   push:
     tags: ["windows-v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write          # create the release and upload its files
@@ -29,6 +32,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - name: Release only what was merged into main from a pull request
+        if: github.ref_type == 'tag'
         run: |
           $status = gh api "repos/$env:GITHUB_REPOSITORY/compare/main...$env:GITHUB_SHA" --jq .status
           if ($status -notin 'identical', 'behind') { throw "$env:GITHUB_REF_NAME is not on main. Nothing is built or released." }
@@ -38,7 +42,7 @@ jobs:
       - name: Check that the tag matches the version
         run: |
           $version = ([xml](Get-Content windows/Directory.Build.props)).Project.PropertyGroup.Version
-          if ("windows-v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version in windows/Directory.Build.props" }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and "windows-v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version in windows/Directory.Build.props" }
           "VERSION=$version" >> $env:GITHUB_ENV
       - uses: actions/setup-dotnet@v5
         with:
@@ -58,11 +62,13 @@ jobs:
       - name: Drive the app that is released
         run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\x64\LocalhostControlCenter.exe" -Out "$PWD\shots"
       - uses: actions/attest@v4
+        if: github.ref_type == 'tag'
         with:
           subject-path: release/*.zip
       - name: Publish
         run: |
           $notes = (Get-Content windows/CHANGELOG.md -Raw) -replace "(?s)^.*?## \[$([regex]::Escape($env:VERSION))\][^\n]*\n", '' -replace '(?s)\n## \[.*$', ''
           $notes += "`n`n## Install`n`nDownload the zip for your PC (x64 for most, arm64 for Snapdragon), unpack it and start the program. Windows warns before the first start, since the app is not signed: choose **More info**, then **Run anyway**. See [the Windows app](https://github.com/$env:GITHUB_REPOSITORY/blob/$env:GITHUB_REF_NAME/windows/README.md).`n`nTo check that a download was built from this tag:`n`n``````sh`ngh attestation verify LocalhostControlCenter-$env:VERSION-windows-x64.zip --repo $env:GITHUB_REPOSITORY`n``````"
-          Set-Content notes.md $notes
+          Set-Content notes.md $notes; $notes
+          if ($env:GITHUB_REF_TYPE -ne 'tag') { 'A rehearsal: nothing is published.'; exit }
           gh release create $env:GITHUB_REF_NAME (Get-ChildItem release | ForEach-Object FullName) --title "Localhost Control Center for Windows $env:VERSION (preview)" --notes-file notes.md --verify-tag --prerelease --latest=false

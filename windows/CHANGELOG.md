@@ -2,7 +2,7 @@
 
 The Mac app has [its own](../CHANGELOG.md), with its own versions.
 
-## [0.1.0] - 2026-12-16
+## [0.1.0] - 2026-12-17
 
 The first preview: the Mac app's bar, for Windows 10 and 11.
 

@@ -60,6 +60,9 @@ jobs:
           dotnet-version: 10.0.x
       - name: Build
         run: ./windows/build.ps1 -Arch ${{ matrix.arch }}
+      - name: Build for the other kind of PC, as the release does
+        if: matrix.arch == 'x64'
+        run: ./windows/build.ps1 -Arch arm64
       - name: Drive the app
         run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\${{ matrix.arch }}\LocalhostControlCenter.exe" -Out "$PWD\shots"
       - uses: actions/upload-artifact@v6
