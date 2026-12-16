@@ -1,0 +1,369 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+using Screen = System.Windows.Forms.Screen;
+
+namespace Lcc.App;
+
+/// The widget: one transparent window of a fixed size, with one shape in it that is the
+/// pill at rest and the panel when open. Clicks on the transparent part go to whatever is
+/// below. It starts in the middle of the top edge and can be dragged to any other.
+sealed class Widget : Window
+{
+    const double OpenAfter = 0.3, CloseAfter = 0.4, DragFrom = 5;
+
+    readonly Model model;
+    readonly Border body = new() { BorderBrush = Ui.Line, Background = Ui.Solid(0x14, 0x14, 0x16), ClipToBounds = true, SnapsToDevicePixels = true };
+    readonly Grid inside = new();
+    readonly StackPanel pill = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    DockLayout layout = new(Place.Home, new Box(0, 0, 1920, 1040));
+    Box shape;
+    nint handle, before;
+    bool isOpen, pressed, carried, slim, hidden, hasKeyboard;
+    int ticks;
+    Native.Point grabbed;
+    DateTime? entered, left;
+
+    public Panel Panel { get; }
+    public Action ShowMenu { get; set; } = () => { };
+    /// True while a menu of the app is open; the panel waits for it. Told of every click.
+    public Func<bool, bool> HasMenu { get; set; } = _ => false;
+
+    public Widget(Model model)
+    {
+        this.model = model;
+        Ui.AddTheme(Resources);
+        Title = "Localhost Control Center";
+        AutomationProperties.SetName(this, Title);
+        (Width, Height) = (DockLayout.WindowWidth, DockLayout.WindowHeight);
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        (Topmost, ShowInTaskbar, ShowActivated) = (true, false, false);
+        FontFamily = Ui.Sans;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
+
+        Panel = new Panel(model, TakeKeyboard) { Opacity = 0, IsHitTestVisible = false };
+        Panel.ShowMenu = () => ShowMenu();
+        // The pointer alone opens the panel without the keyboard; a click in the run box
+        // asks for it.
+        Panel.RunView.PreviewMouseLeftButtonDown += (_, _) => { if (!hasKeyboard) TakeKeyboard(true); };
+        inside.Children.Add(pill);
+        inside.Children.Add(Panel);
+        body.Child = inside;
+        var canvas = new Canvas();
+        canvas.Children.Add(body);
+        Content = canvas;
+
+        body.PreviewMouseLeftButtonDown += Press;
+        PreviewMouseMove += Drag;
+        PreviewMouseLeftButtonUp += Release;
+        // The button's release never came (the screen locked, a dialog opened).
+        LostMouseCapture += (_, _) => { if (carried) LetGo(false); pressed = false; };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !Panel.RunView.IsTyping) SetOpen(false); };
+        SourceInitialized += (_, _) =>
+        {
+            handle = new WindowInteropHelper(this).Handle;
+            Native.SetActivatable(handle, false);
+            // WM_MOUSEACTIVATE: a click acts, but takes the keyboard only for the run box.
+            HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
+            {
+                if (message == 0x0312 && carried) { LetGo(false); ReleaseMouseCapture(); handled = true; }
+                if (message != 0x21 || hasKeyboard) return 0;
+                handled = true;
+                return 3;
+            });
+            Settle(false);
+        };
+        DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!carried) Settle(false); });
+        Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(() => Settle(false));
+        watch.Tick += (_, _) => Watch();
+        watch.Start();
+        model.Changed += DrawPill;
+        Panel.Resized += () => Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
+        DrawPill();
+    }
+
+    // Where it is
+
+    static List<(Display Display, Screen Screen, double Scale)> Displays() => Screen.AllScreens.Select(screen =>
+    {
+        double scale = Native.ScaleAt(new Native.Point { X = screen.Bounds.X + screen.Bounds.Width / 2, Y = screen.Bounds.Y + screen.Bounds.Height / 2 });
+        var area = screen.WorkingArea;
+        return (new Display(screen.DeviceName, new Box(area.X / scale, area.Y / scale, area.Width / scale, area.Height / scale), screen.Primary), screen, scale);
+    }).ToList();
+
+    (Display Display, Screen Screen, double Scale) Mine()
+    {
+        var all = Displays();
+        // A place on a display that is gone waits at home until it is back.
+        var place = model.Settings.Value.Place;
+        int found = place.Edge == Edge.Home ? -1 : all.FindIndex(item => item.Display.Name == place.Screen);
+        return found >= 0 ? all[found] : all.First(item => item.Display.IsPrimary);
+    }
+
+    /// The window stands where its place is, and the shape is the one for its state.
+    void Settle(bool animated)
+    {
+        if (handle == 0) return;
+        var (display, _, scale) = Mine();
+        var place = model.Settings.Value.Place is { Edge: not Edge.Home } chosen && chosen.Screen == display.Name ? chosen : Place.Home;
+        layout = new DockLayout(place, display.Area, slim && place.Edge == Edge.Home ? (132, 7) : null);
+        Panel.VerticalAlignment = layout.GrowsUp ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        Native.Move(handle, (int)Math.Round(layout.Window.X * scale), (int)Math.Round(layout.Window.Y * scale));
+        DrawPill();
+        Shape(animated);
+    }
+
+    void Shape(bool animated)
+    {
+        var target = isOpen ? layout.Panel(Panel.ContentHeight) : layout.Pill;
+        Panel.Height = isOpen ? target.Height : Panel.Height;
+        bool home = layout.Edge == Edge.Home;
+        double round = isOpen ? 16 : Math.Min(target.Width, target.Height) / 2;
+        body.CornerRadius = home ? new CornerRadius(0, 0, Math.Min(round, 14), Math.Min(round, 14)) : new CornerRadius(round);
+        body.BorderThickness = home ? new Thickness(1, 0, 1, 1) : new Thickness(1);
+        if (target == shape && animated) return;
+        shape = target;
+        var time = TimeSpan.FromMilliseconds(animated && SystemParameters.ClientAreaAnimation ? 220 : 0);
+        foreach (var (property, value) in new[] { (Canvas.LeftProperty, target.X), (Canvas.TopProperty, target.Y), (WidthProperty, target.Width), (HeightProperty, target.Height) })
+            Glide(body, property, value, time);
+        Glide(pill, OpacityProperty, isOpen ? 0 : 1, time / 2);
+        Glide(Panel, OpacityProperty, isOpen ? 1 : 0, time);
+        Panel.IsHitTestVisible = isOpen;
+        pill.IsHitTestVisible = !isOpen;
+    }
+
+    static void Glide(FrameworkElement element, DependencyProperty property, double value, TimeSpan time)
+    {
+        if (time == TimeSpan.Zero) { element.BeginAnimation(property, null); element.SetValue(property, value); return; }
+        var from = (double)element.GetValue(property);
+        element.BeginAnimation(property, new DoubleAnimation(double.IsNaN(from) ? value : from, value, time) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+    }
+
+    /// What the panel shows has grown or shrunk.
+    void Fit() { if (isOpen && !carried) Shape(true); }
+
+    // What it shows at rest
+
+    void DrawPill()
+    {
+        pill.Children.Clear();
+        if (slim && layout.Edge == Edge.Home && !carried) return;
+        bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
+        pill.Orientation = upright ? Orientation.Vertical : Orientation.Horizontal;
+        var parts = new List<UIElement>();
+        if (model.Containers is { } containers)
+            parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
+        parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
+        if (model.RunBox.Running > 0) parts.Add(Counter("\uE756", model.RunBox.Running.ToString(), Ui.Green));
+        for (int i = 0; i < parts.Count; i++)
+        {
+            if (i > 0) ((FrameworkElement)parts[i]).Margin = upright ? new Thickness(0, 7, 0, 0) : new Thickness(14, 0, 0, 0);
+            pill.Children.Add(parts[i]);
+        }
+
+        UIElement Counter(string glyph, string number, Brush color)
+        {
+            var stack = new StackPanel { Orientation = upright ? Orientation.Vertical : Orientation.Horizontal };
+            stack.Children.Add(Ui.Icon(glyph, color, 12));
+            var text = Ui.Text(number, 12, color, strong: true);
+            text.HorizontalAlignment = HorizontalAlignment.Center;
+            if (!upright) text.Margin = new Thickness(5, 0, 0, 1);
+            stack.Children.Add(text);
+            return stack;
+        }
+    }
+
+    // Opening
+
+    public bool IsOpen => isOpen;
+
+    /// `byHand`: a click or the menu, not the pointer alone.
+    public void SetOpen(bool open, bool byHand = true)
+    {
+        (entered, left) = (null, null);
+        if (isOpen == open) return;
+        isOpen = model.IsOpen = open;
+        if (!open) TakeKeyboard(false);
+        if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
+        Shape(true);
+    }
+
+    /// The program, or the desktop, the keyboard was with last, other than this one.
+    void NoteFront()
+    {
+        var front = Native.GetForegroundWindow();
+        if (front != 0 && front != handle && front != before && (Native.IsProgram(front) || front == Native.GetShellWindow())) before = front;
+    }
+
+    /// The run box needs the keyboard; afterwards the program that had it gets it back.
+    void TakeKeyboard(bool wanted)
+    {
+        if (wanted)
+        {
+            hasKeyboard = true;
+            NoteFront();
+            Native.SetActivatable(handle, true);
+            Activate();
+            Native.SetForegroundWindow(handle);
+            return;
+        }
+        // Also when it never asked for it: a screen reader that presses a button brings the
+        // window to the front.
+        bool had = Native.GetForegroundWindow() == handle;
+        if (!hasKeyboard && !had) return;
+        hasKeyboard = false;
+        var back = before;
+        Native.SetActivatable(handle, false);
+        System.Windows.Input.Keyboard.ClearFocus();
+        // Once WPF is done moving its own focus, which would bring this window forward again.
+        // And only if it has not gone elsewhere by then, with a click.
+        if (had) Dispatcher.BeginInvoke(() => { if (Native.GetForegroundWindow() == handle) Native.GiveKeyboard(back); }, DispatcherPriority.ContextIdle);
+    }
+
+    bool IsUnderPointer()
+    {
+        var at = Native.Cursor();
+        if (handle == 0) return false;
+        double scale = Native.Scale(handle);
+        var place = PointToScreen(new Point(0, 0));
+        var box = new Box(place.X + shape.X * scale, place.Y + shape.Y * scale, shape.Width * scale, shape.Height * scale);
+        return box.Contains(at.X, at.Y);
+    }
+
+    /// Ten times a second: whether the pointer came or went, and what is in front.
+    void Watch()
+    {
+        if (handle == 0 || carried) return;
+        var (_, screen, _) = Mine();
+        NoteFront();
+        // What is below the widget changes less often than the pointer moves.
+        var (fullScreen, maximized) = (hidden, slim);
+        if (ticks++ % 3 == 0)
+        {
+            double scale = Native.Scale(handle);
+            (fullScreen, maximized) = Native.Below(handle, new Native.Point { X = (int)((layout.Window.X + layout.Pill.MidX) * scale), Y = (int)((layout.Window.Y + layout.Pill.Y + 3) * scale) }, screen.Bounds);
+        }
+        if (fullScreen != hidden)
+        {
+            hidden = fullScreen;
+            if (hidden) SetOpen(false);
+            (body.Visibility, entered) = (hidden ? Visibility.Hidden : Visibility.Visible, null);
+        }
+        if (hidden) return;
+        // A maximized window has its tabs or its title there: only a lip stays.
+        if (maximized != slim && !isOpen) { slim = maximized; if (layout.Edge == Edge.Home) Settle(true); }
+        bool over = IsUnderPointer();
+        var (down, clicked) = Native.Buttons();
+        if (!isOpen)
+        {
+            entered = over && !down && !pressed ? entered ?? DateTime.UtcNow : null;
+            if (entered is { } since && (DateTime.UtcNow - since).TotalSeconds >= OpenAfter) SetOpen(true, byHand: false);
+            return;
+        }
+        bool menu = HasMenu(clicked);
+        if (over) { left = DateTime.MaxValue; return; }
+        // Opened from the menu or the keyboard, it waits for the pointer to come first.
+        if (left is null && !down) return;
+        if (menu || (Panel.RunView.IsTyping && !down)) { left = DateTime.MaxValue; return; }
+        if (left == DateTime.MaxValue) left = DateTime.UtcNow;
+        if (down || (DateTime.UtcNow - left!.Value).TotalSeconds >= CloseAfter) SetOpen(false);
+    }
+
+    // Moving
+
+    void Press(object sender, MouseButtonEventArgs e)
+    {
+        entered = null;
+        // With the panel open, its header is the handle; its buttons keep their clicks.
+        if (isOpen && !(Panel.Header.IsMouseOver && e.OriginalSource is DependencyObject source && Find<Button>(source) is null)) return;
+        (pressed, grabbed) = (true, Native.Cursor());
+        CaptureMouse();
+        e.Handled = true;
+    }
+
+    static T? Find<T>(DependencyObject? element) where T : DependencyObject
+    {
+        while (element is not null and not T) element = element is Visual ? VisualTreeHelper.GetParent(element) : LogicalTreeHelper.GetParent(element);
+        return element as T;
+    }
+
+    void Drag(object sender, MouseEventArgs e)
+    {
+        if (!pressed) return;
+        var now = Native.Cursor();
+        if (!carried)
+        {
+            double moved = Math.Max(Math.Abs(now.X - grabbed.X), Math.Abs(now.Y - grabbed.Y));
+            if (moved < DragFrom * Native.Scale(handle)) return;
+            if (isOpen) { isOpen = model.IsOpen = false; TakeKeyboard(false); }
+            carried = true;
+            Native.AskForEscape(handle, true);
+            // A flat pill in the middle of the window, under the pointer.
+            layout = new DockLayout(new Place(Edge.Bottom), new Box(0, 0, 1920, 1040));
+            DrawPill();
+            Shape(false);
+            body.CornerRadius = new CornerRadius(15);
+        }
+        double scale = Native.Scale(handle);
+        Native.Move(handle, (int)(now.X - layout.Pill.MidX * scale), (int)(now.Y - layout.Pill.MidY * scale));
+    }
+
+    void Release(object sender, MouseButtonEventArgs e)
+    {
+        if (!pressed) return;
+        pressed = false;
+        if (carried) LetGo(true); else SetOpen(!isOpen);
+        ReleaseMouseCapture();
+        e.Handled = true;
+    }
+
+    /// Lets it go where it is, or back where it was.
+    void LetGo(bool here)
+    {
+        (carried, pressed) = (false, false);
+        Native.AskForEscape(handle, false);
+        var at = Native.Cursor();
+        if (here)
+        {
+            var all = Displays();
+            var (display, _, scale) = all.FirstOrDefault(item => item.Screen.Bounds.Contains(at.X, at.Y), all[0]);
+            model.Settings.Value.Place = DockLayout.Landing(at.X / scale, at.Y / scale, display);
+            model.Settings.Save();
+        }
+        Land(at);
+    }
+
+    /// From under the pointer to its place: the window jumps there at once, and the shape
+    /// glides from where it was.
+    void Land(Native.Point from)
+    {
+        Settle(false);
+        double scale = Native.Scale(handle);
+        var corner = PointToScreen(new Point(0, 0));
+        var target = shape;
+        double x = Math.Clamp((from.X - corner.X) / scale - target.Width / 2, 0, Width - target.Width), y = Math.Clamp((from.Y - corner.Y) / scale - target.Height / 2, 0, Height - target.Height);
+        if (!SystemParameters.ClientAreaAnimation) return;
+        body.SetValue(Canvas.LeftProperty, x);
+        body.SetValue(Canvas.TopProperty, y);
+        foreach (var (property, value) in new[] { (Canvas.LeftProperty, target.X), (Canvas.TopProperty, target.Y) }) Glide(body, property, value, TimeSpan.FromMilliseconds(240));
+    }
+
+    /// The menu's Position: the middle of an edge of the display it is on.
+    public void MoveTo(Edge edge)
+    {
+        var (display, _, _) = Mine();
+        SetOpen(false);
+        model.Settings.Value.Place = edge == Edge.Home ? Place.Home : new Place(edge, 0.5, display.Name);
+        model.Settings.Save();
+        Settle(false);
+    }
+}

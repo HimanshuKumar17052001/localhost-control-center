@@ -55,6 +55,17 @@ Problems worth reporting include:
 - the app reading files in folders macOS guards with a permission prompt, or sending anything over the network besides the update check and the download;
 - an update downloaded or installed without your click on Update, one installed that does not match the tap's checksum, or the update reaching anything but GitHub.
 
+## The Windows app
+
+The [preview for Windows](windows/README.md) has fewer parts and the same rules. It runs with your rights and never asks for administrator ones, so that it can:
+
+- read Windows' list of listening ports and the command lines of your programs, and end a program of yours after you confirm it;
+- talk to Docker or Podman through their named pipes, and start, stop or restart a container you choose;
+- run the commands you typed or picked in the run box, in PowerShell with your profile. Their output stays in memory. Bookmarks, its place and folded sections are in `%LOCALAPPDATA%\LocalhostControlCenter`, next to the stand-ins for `kubectl` and the like and, after a crash, `errors.txt`;
+- start with Windows, with one value in your user's `Run` registry key, only after you choose it.
+
+It makes no connection to the internet and has no update check; **Releases on GitHub** in its menu opens your browser. Releases are not signed, so compare a download with `SHA256SUMS` or check it with `gh attestation verify`.
+
 ## Known limitation
 
 Release builds are signed ad hoc and not notarized, because the project has no Apple Developer ID. macOS warns before the first launch. The README explains how to open the app, how to check a download's build provenance with `gh attestation verify`, and how to build it from source instead.

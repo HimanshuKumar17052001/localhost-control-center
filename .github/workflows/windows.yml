@@ -1,0 +1,79 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: arm64 }
+          - { os: windows-2025, arch: x64 }
+    name: Test the rules (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build the guard
+        run: dotnet publish windows/src/Guard -c Release -r win-${{ matrix.arch }} -o guard -v q --nologo
+      - name: Test
+        env:
+          LCC_GUARD_EXE: ${{ github.workspace }}\guard\guard.exe
+        run: dotnet run --project windows/tests/Core.Tests
+
+  app:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: arm64 }
+          - { os: windows-2025, arch: x64 }
+    name: Drive the app (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: ./windows/build.ps1 -Arch ${{ matrix.arch }}
+      - name: Build for the other kind of PC, as the release does
+        if: matrix.arch == 'x64'
+        run: ./windows/build.ps1 -Arch arm64
+      - name: Drive the app
+        run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\${{ matrix.arch }}\LocalhostControlCenter.exe" -Out "$PWD\shots"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LocalhostControlCenter-${{ matrix.arch }}
+          path: windows/dist/${{ matrix.arch }}/LocalhostControlCenter.exe
+          retention-days: 14

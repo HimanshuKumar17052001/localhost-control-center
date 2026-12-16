@@ -1,0 +1,52 @@
+using System.Text.Json;
+
+namespace Lcc;
+
+/// A command saved to run again, with its folder.
+public sealed record Bookmark(string Command, string Folder, string? Name = null);
+
+/// What the app remembers, in one file that only holds what the user chose.
+public sealed class Settings
+{
+    static readonly JsonSerializerOptions Format = new() { WriteIndented = true };
+
+    public sealed class Data
+    {
+        public Place Place { get; set; } = Place.Home;
+        public List<Bookmark> Bookmarks { get; set; } = [];
+        public List<string> Folded { get; set; } = [];
+    }
+
+    readonly string path;
+    /// False while the file could not be read: saving would replace it.
+    readonly bool canSave = true;
+    public Data Value { get; } = new();
+
+    public Settings(string folder)
+    {
+        path = Path.Combine(folder, "settings.json");
+        if (!File.Exists(path)) return;
+        try { Value = JsonSerializer.Deserialize<Data>(File.ReadAllText(path)) ?? new(); }
+        catch (JsonException) { File.Copy(path, path + ".unreadable", true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { canSave = false; }
+    }
+
+    public void Save()
+    {
+        if (!canSave) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            // Written beside it and moved, so a crash leaves the old one whole.
+            using (var file = File.Create(path + ".new"))
+            {
+                JsonSerializer.Serialize(file, Value, Format);
+                file.Flush(true);
+            }
+            File.Move(path + ".new", path, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
+
+    public bool IsBookmarked(string command, string folder) => Value.Bookmarks.Any(item => item.Command == command && item.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase));
+}

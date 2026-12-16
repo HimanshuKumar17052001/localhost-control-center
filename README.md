@@ -73,6 +73,8 @@ gh attestation verify LocalhostControlCenter-0.6.1.dmg --repo HimanshuKumar17052
 
 Or [build it yourself](#build-from-source).
 
+**Windows?** A [preview for Windows 10 and 11](windows/README.md) has the bar, ports, containers and the run box.
+
 ## Get started
 
 The app lives in the notch and has no Dock icon. Point at the notch to open the panel. Its settings are under the network icon in the menu bar.

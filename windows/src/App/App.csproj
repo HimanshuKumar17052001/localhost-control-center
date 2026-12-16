@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <AssemblyName>LocalhostControlCenter</AssemblyName>
+    <RootNamespace>Lcc.App</RootNamespace>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <!-- A small program that mostly waits: less memory rather than more speed. -->
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <ProjectReference Include="../Core/Core.csproj" />
+    <Resource Include="app.ico" />
+    <!-- Published first (windows/build.ps1): the run box refuses to run without it. -->
+    <EmbeddedResource Include="$(GuardExe)" LogicalName="guard.exe" Condition="'$(GuardExe)' != ''" />
+  </ItemGroup>
+</Project>
