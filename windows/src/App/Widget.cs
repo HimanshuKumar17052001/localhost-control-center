@@ -146,7 +146,7 @@ sealed class Widget : Window
         var parts = new List<UIElement>();
         if (model.Containers is { } containers)
             parts.Add(Counter("", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
-        parts.Add(Counter("", model.Ports is { } ports ? ports.Count(item => item.Owner != Owner.System).ToString() : "–", Ui.Ink));
+        parts.Add(Counter("", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
         if (model.RunBox.Running > 0) parts.Add(Counter("", model.RunBox.Running.ToString(), Ui.Green));
         for (int i = 0; i < parts.Count; i++)
         {

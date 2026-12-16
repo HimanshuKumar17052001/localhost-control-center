@@ -14,7 +14,7 @@ sealed class RunView : Border
 
     readonly Model model;
     readonly Action<bool> keyboard;
-    readonly TextBox field = Ui.Field("Command"), filter = Ui.Field("Find a folder or type a path");
+    readonly TextBox input = Ui.Field("Command"), filter = Ui.Field("Find a folder or type a path");
     readonly TextBlock hint = Ui.Text("", 12, Ui.Quiet, mono: true), folder = Ui.Text("", 11, Ui.Quiet), lines = Ui.Text("", 11, Ui.Quiet);
     readonly Button go;
     readonly StackPanel list = new(), refused = new(), rows = new();
@@ -31,14 +31,14 @@ sealed class RunView : Border
         (this.model, this.keyboard) = (model, keyboard);
         (Background, CornerRadius, Padding, Margin) = (Ui.Hover, new CornerRadius(8), new Thickness(8), new Thickness(0, 0, 0, 4));
         AutomationProperties.SetName(this, "Run commands");
-        (field.AcceptsReturn, field.TextWrapping, field.MaxLines, field.MaxHeight) = (true, TextWrapping.Wrap, 6, 112);
-        field.ToolTip = "Enter runs it. Shift+Enter adds a line; several lines run in order.";
-        field.PreviewKeyDown += FieldKey;
-        field.TextChanged += (_, _) => Typed();
+        (input.AcceptsReturn, input.TextWrapping, input.MaxLines, input.MaxHeight) = (true, TextWrapping.Wrap, 6, 112);
+        input.ToolTip = "Enter runs it. Shift+Enter adds a line; several lines run in order.";
+        input.PreviewKeyDown += FieldKey;
+        input.TextChanged += (_, _) => Typed();
         filter.PreviewKeyDown += FilterKey;
         filter.TextChanged += (_, _) => DrawList();
         (hint.Margin, hint.IsHitTestVisible, hint.VerticalAlignment) = (new Thickness(11, 7, 0, 0), false, VerticalAlignment.Top);
-        foreach (var part in (UIElement[])[field, filter, hint]) entry.Children.Add(part);
+        foreach (var part in (UIElement[])[input, filter, hint]) entry.Children.Add(part);
 
         var controls = new Grid { Margin = new Thickness(0, 5, 0, 2) };
         controls.ColumnDefinitions.Add(new ColumnDefinition());
@@ -69,7 +69,7 @@ sealed class RunView : Border
 
     public bool IsOpen => Visibility == Visibility.Visible;
     /// Text waits in the field: the panel stays open meanwhile.
-    public bool IsTyping => IsOpen && ((field.IsKeyboardFocused && field.Text.Length > 0) || filter.IsKeyboardFocused);
+    public bool IsTyping => IsOpen && ((input.IsKeyboardFocused && input.Text.Length > 0) || filter.IsKeyboardFocused);
 
     public void Toggle() { if (IsOpen) Close(); else Open(); }
 
@@ -77,11 +77,11 @@ sealed class RunView : Border
     {
         Visibility = Visibility.Visible;
         if (at is not null && System.IO.Directory.Exists(at)) Box.Folder = at;
-        if (command is not null) { field.Text = command; field.CaretIndex = command.Length; }
+        if (command is not null) { input.Text = command; input.CaretIndex = command.Length; }
         Browse(false);
         clock.Start();
         keyboard(true);
-        Focus(field);
+        Focus(input);
     }
 
     void Close()
@@ -97,10 +97,10 @@ sealed class RunView : Border
 
     void Typed()
     {
-        int count = RunBox.LineCount(field.Text);
+        int count = RunBox.LineCount(input.Text);
         go.IsEnabled = count > 0;
         lines.Text = count > 1 ? $"{count} lines, in order" : "";
-        hint.Visibility = (browsing ? filter : field).Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        hint.Visibility = (browsing ? filter : input).Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         hint.Text = browsing ? "Find a folder or type a path" : Box.Running > 0 ? "Run another command" : "Run a command";
         DrawList();
     }
@@ -115,18 +115,18 @@ sealed class RunView : Border
     void Start()
     {
         int before = Box.Runs.Count == 0 ? 0 : Box.Runs[0].Id.GetHashCode();
-        if (!Box.Start(field.Text)) return;
-        field.Clear();
+        if (!Box.Start(input.Text)) return;
+        input.Clear();
         if (Box.Runs.Count > 0 && Box.Runs[0].Id.GetHashCode() != before) expanded = Box.Runs[0].Id;
         Update();
-        Focus(field);
+        Focus(input);
     }
 
     /// Folders that complete a `cd` being typed, as the whole command.
     List<string> Completions()
     {
-        if (browsing || !field.Text.StartsWith("cd ", StringComparison.OrdinalIgnoreCase) || field.Text.Contains('\n')) return [];
-        var typed = field.Text[3..].TrimStart().Trim('"', '\'').Replace('/', '\\');
+        if (browsing || !input.Text.StartsWith("cd ", StringComparison.OrdinalIgnoreCase) || input.Text.Contains('\n')) return [];
+        var typed = input.Text[3..].TrimStart().Trim('"', '\'').Replace('/', '\\');
         int cut = typed.LastIndexOf('\\') + 1;
         if (Folders.Resolve(typed[..cut], Box.Folder) is not { } inside) return [];
         return Folders.Matching(typed[cut..], Folders.Inside(inside)).Take(6).Select(name => typed[..cut] + name + "\\").ToList();
@@ -134,9 +134,9 @@ sealed class RunView : Border
 
     void Complete(string path)
     {
-        field.Text = "cd " + (path.Contains(' ') ? $"'{path}'" : path);
-        field.CaretIndex = field.Text.Length;
-        Focus(field);
+        input.Text = "cd " + (path.Contains(' ') ? $"'{path}'" : path);
+        input.CaretIndex = input.Text.Length;
+        Focus(input);
     }
 
     // Folders
@@ -145,9 +145,9 @@ sealed class RunView : Border
     {
         browsing = on;
         filter.Clear();
-        (field.Visibility, filter.Visibility) = on ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
+        (input.Visibility, filter.Visibility) = on ? (Visibility.Collapsed, Visibility.Visible) : (Visibility.Visible, Visibility.Collapsed);
         Typed();
-        Focus(on ? filter : field);
+        Focus(on ? filter : input);
     }
 
     void FilterKey(object sender, KeyEventArgs e)
@@ -190,8 +190,8 @@ sealed class RunView : Border
         }
         else if (Completions() is { Count: > 0 } folders)
             foreach (var path in folders) Line("", path, null, () => Complete(path));
-        else if (field.Text.Length > 0 || Box.Runs.Count == 0)
-            foreach (var item in model.Settings.Value.Bookmarks.Where(item => item.Command != field.Text && item.Command.Contains(field.Text.Trim(), StringComparison.OrdinalIgnoreCase)).Take(4))
+        else if (input.Text.Length > 0 || Box.Runs.Count == 0)
+            foreach (var item in model.Settings.Value.Bookmarks.Where(item => item.Command != input.Text && item.Command.Contains(input.Text.Trim(), StringComparison.OrdinalIgnoreCase)).Take(4))
                 Line("", Redact.OneLine(item.Command), Folders.Short(item.Folder), () => Open(item.Command, item.Folder));
 
         void Line(string glyph, string text, string? note, Action pick)
