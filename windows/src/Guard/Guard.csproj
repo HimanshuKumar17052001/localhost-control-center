@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Stands in front of kubectl, helm and the like in the shells the app starts. A small
+       native program, since it starts with every call of those tools. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>guard</AssemblyName>
+    <RootNamespace>Lcc.Guard</RootNamespace>
+    <PublishAot>true</PublishAot>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StackTraceSupport>false</StackTraceSupport>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Core/ClusterRule.cs" />
+  </ItemGroup>
+</Project>

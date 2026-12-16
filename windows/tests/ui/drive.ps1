@@ -1,0 +1,135 @@
+# Drives the real app on a real Windows desktop, with the mouse and the accessibility
+# tree, and checks what it does. Made for GitHub's Windows machines: it closes windows.
+#   ./windows/tests/ui/drive.ps1 -Exe <LocalhostControlCenter.exe> -Out <folder for screenshots>
+param([string]$Exe, [string]$Out)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class U {
+  public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
+}
+'@
+New-Item -ItemType Directory -Force $Out | Out-Null
+$failed = 0; $shots = 0
+function Check($name, $ok, $detail = '') { if (-not $ok) { $script:failed++; Shot "failed-$name" }; Write-Host ("{0}  {1}  {2}" -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $name, $detail) }
+function Shot($name) { $script:shots++; $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $i.Save(("{0}\{1:00}-{2}.png" -f $Out, $script:shots, ($name -replace '[^\w-]', '-'))); $g.Dispose(); $i.Dispose() }
+function Front { $s = New-Object Text.StringBuilder 200; [void][U]::GetWindowText([U]::GetForegroundWindow(), $s, 200); $s.ToString() }
+function Until($seconds, $what) { $end = (Get-Date).AddSeconds($seconds); while ((Get-Date) -lt $end) { if (& $what) { return $true }; Start-Sleep -m 150 }; [bool](& $what) }
+
+# The accessibility tree, as a screen reader sees it.
+$uia = [Windows.Automation.AutomationElement]; $tree = [Windows.Automation.TreeScope]
+function Window_ { $uia::RootElement.FindFirst($tree::Children, (New-Object Windows.Automation.AndCondition (New-Object Windows.Automation.PropertyCondition $uia::ProcessIdProperty, $app.Id), (New-Object Windows.Automation.PropertyCondition $uia::NameProperty, 'Localhost Control Center'))) }
+function All($pattern) { $w = Window_; if ($w) { $w.FindAll($tree::Descendants, [Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -match $pattern -and -not $_.Current.IsOffscreen } } }
+function One($pattern) { All $pattern | Select-Object -First 1 }
+function Press($pattern) { $e = One $pattern; if (-not $e) { throw "no '$pattern'" }; $e.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -m 350 }
+function Type_($name, $text) { (One "^$name$").GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -m 250 }
+function Value($pattern) { $e = One $pattern; if ($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }
+function Run_($text) { Type_ 'Command' $text; Press '^Run it$' }
+
+# Where the shape is: the first pixels of its color, read off the screen.
+function Shape_ {
+  $b = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $i = New-Object Drawing.Bitmap $b.Width, $b.Height; $g = [Drawing.Graphics]::FromImage($i); $g.CopyFromScreen(0, 0, 0, 0, $i.Size); $g.Dispose()
+  $d = $i.LockBits($b, 'ReadOnly', 'Format32bppArgb'); $p = New-Object int[] ($b.Width * $b.Height); [Runtime.InteropServices.Marshal]::Copy($d.Scan0, $p, 0, $p.Length); $i.UnlockBits($d); $i.Dispose()
+  $l = $b.Width; $t = $b.Height; $r = -1; $m = -1
+  for ($y = 0; $y -lt $b.Height; $y += 2) { for ($x = 0; $x -lt $b.Width; $x += 2) { if ($p[$y * $b.Width + $x] -eq -15461354) { if ($x -lt $l) { $l = $x }; if ($x -gt $r) { $r = $x }; if ($y -lt $t) { $t = $y }; if ($y -gt $m) { $m = $y } } } }
+  [pscustomobject]@{ L = $l; T = $t; R = $r; B = $m; W = $r - $l; H = $m - $t; X = [int](($l + $r) / 2); Y = [int](($t + $m) / 2) }
+}
+function To($x, $y) { [void][U]::SetCursorPos($x, $y); Start-Sleep -m 60 }
+function Button($down) { [U]::mouse_event($(if ($down) { 2 } else { 4 }), 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60 }
+function Key($code) { [U]::keybd_event($code, 0, 0, [UIntPtr]::Zero); [U]::keybd_event($code, 0, 2, [UIntPtr]::Zero); Start-Sleep -m 150 }
+function Away { To 500 600; Start-Sleep -m 900 }
+function Drag($x, $y, $shot) {
+  $s = Shape_; To $s.X $s.Y; Button $true
+  1..25 | ForEach-Object { [void][U]::SetCursorPos([int]($s.X + ($x - $s.X) * $_ / 25), [int]($s.Y + ($y - $s.Y) * $_ / 25)); Start-Sleep -m 12; if ($shot -and $_ -eq 13) { Shot $shot } }
+  Button $false; Start-Sleep -m 100; Away
+}
+function Close_ { Away; Until 3 { (Shape_).H -lt 100 } | Out-Null }
+
+$os = Get-CimInstance Win32_OperatingSystem; $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+Write-Host "$($os.Caption) build $($os.BuildNumber), $env:PROCESSOR_ARCHITECTURE, $($bounds.Width)x$($bounds.Height), work area $($area.Width)x$($area.Height)"
+# A fresh Windows 11 shows its first-start screens and the Start menu over the desktop:
+# closed, not answered.
+Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker -ErrorAction Ignore | Stop-Process -Force -ErrorAction Ignore
+Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
+for ($i = 0; $i -lt 5 -and (Front) -in 'Search', 'Start'; $i++) { Key 27; Start-Sleep 1 }
+
+$data = Join-Path $Out 'data'; $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
+$server = Start-Process python -ArgumentList '-m', 'http.server', 3000, '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
+$notepad = Start-Process notepad -PassThru; Start-Sleep 3
+To 500 600
+function Launch { $script:app = Start-Process $Exe -ArgumentList '--data', "`"$data`"" -PassThru; Until 30 { Window_ } | Out-Null; Start-Sleep 3 }
+$clock = [Diagnostics.Stopwatch]::StartNew(); Launch
+Check 'it starts' ([bool](Window_)) "$([int]$clock.Elapsed.TotalSeconds) s"
+Shot 'home'; $s = Shape_
+Check 'a pill at the top center' ($s.T -le 1 -and $s.H -lt 40 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.L),$($s.T) $($s.W)x$($s.H)"
+
+# Opening
+$before = Front; To $s.X $s.Y; Check 'the pointer opens it' (Until 3 { (Shape_).H -gt 150 }); Start-Sleep -m 400; Shot 'panel'
+Check 'the keyboard stays where it was' ($before -eq (Front)) "'$before' -> '$(Front)'"
+Check 'the port is listed with its program' ([bool](One '^Stop python on port 3000$'))
+Check 'and with what runs there' ([bool](One 'http\.server 3000'))
+Close_; Check 'it closes when the pointer leaves' ((Shape_).H -lt 40)
+
+# Running commands
+$s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
+Press '^Run a command$'; Start-Sleep -m 500
+Check 'the run box takes the keyboard' ((Front) -eq 'Localhost Control Center') (Front)
+Run_ "cd '$work'"; Check 'cd moves it' ([bool](One 'lcc work$'))
+Run_ 'ping -n 90 127.0.0.1'; Start-Sleep 2
+Run_ "# two lines`n'one'`nGet-Location | ForEach-Object Path"
+Check 'lines run in order beside another command' (Until 15 { (Value "^Output of 'one'") -match "(?s)> 'one'\s+one.*lcc work" }) (Value "^Output of 'one'")
+Check 'and the first still runs' ([bool](One '^Stop ping'))
+Shot 'run-box'
+Run_ "cd api; 'x'"; Check 'the folder follows' (Until 15 { One 'lcc work.api$' })
+Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' ([bool](One '^Remove ping .* from Bookmarks$'))
+Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' ([bool](One 'may change a cluster'))
+Shot 'refused'; Press '^Dismiss$'
+Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 15 { One 'cmd /c exit 7, Failed, exit 7' })
+Press '^Stop ping'; Check 'Stop ends it' (Until 8 { -not (Get-Process PING -ErrorAction Ignore) })
+Press '^Close the run box$'; Check 'the keyboard goes back' ((Front) -ne 'Localhost Control Center') (Front)
+
+# Ports and containers
+Press '^Stop python on port 3000$'; Check 'it asks first' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
+Press '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
+$image = docker images -q 2>$null | Select-Object -First 1
+if ($image) {
+  docker create --name lcc-test $image cmd /c ping -t localhost | Out-Null
+  Check 'a container is listed' (Until 15 { One '^Start lcc-test$' }); Press '^Start lcc-test$'
+  Check 'it starts' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'true' -and (One '^Stop lcc-test$') }); Shot 'containers'
+  Press '^Stop lcc-test$'; Press '^Stop lcc-test now$'; Check 'it stops' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'false' }); docker rm -f lcc-test | Out-Null
+} else { Write-Host "SKIP  containers: $(if (Get-Command docker -ErrorAction Ignore) { 'no image on this machine' } else { 'no Docker' })" }
+Close_
+
+# Moving
+Drag ($bounds.Width - 40) 400 'dragging'; $s = Shape_; Shot 'right'
+Check 'it snaps to the right edge' ([Math]::Abs($area.Right - 6 - $s.R) -le 3 -and $s.H -gt $s.W) "right at $($s.R) of $($area.Right), $($s.W)x$($s.H)"
+To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 400; $s = Shape_; Shot 'right-panel'
+Check 'the panel stays on the screen there' ($s.R -le $area.Right -and $s.B -le $area.Bottom -and $s.T -ge 0 -and $s.W -gt 300) "$($s.L),$($s.T) $($s.W)x$($s.H)"; Close_
+Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
+Drag 300 ($area.Bottom - 20); $s = Shape_; Shot 'bottom'; Check 'it stays above the taskbar' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "bottom at $($s.B) of $($area.Bottom)"
+$s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
+Drag 30 300; $s = Shape_; Check 'it snaps to the left edge' ([Math]::Abs($s.L - 6) -le 3) "left at $($s.L)"
+Drag ([int]($bounds.Width / 2) + 40) 15; $s = Shape_; Check 'it goes home near the top center' ($s.T -le 1 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.X),$($s.T)"
+
+# Out of the way
+$window = (Get-Process -Id $notepad.Id -ErrorAction Ignore).MainWindowHandle; if (-not $window) { $window = (Get-Process notepad | Where-Object MainWindowHandle | Select-Object -First 1).MainWindowHandle }
+[void][U]::ShowWindow($window, 3); [void][U]::SetForegroundWindow($window); Start-Sleep 1; $s = Shape_; Shot 'maximized'
+Check 'only a lip over a maximized window' ($s.H -le 8 -and $s.W -gt 60) "$($s.W)x$($s.H)"
+To $s.X 2; Check 'which still opens' (Until 3 { (Shape_).H -gt 150 }); Close_
+[void][U]::ShowWindow($window, 9)
+$film = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', "Add-Type -A System.Windows.Forms; `$f = New-Object Windows.Forms.Form; `$f.FormBorderStyle = 'None'; `$f.WindowState = 'Normal'; `$f.StartPosition = 'Manual'; `$f.Bounds = [Windows.Forms.Screen]::PrimaryScreen.Bounds; `$f.BackColor = 'Navy'; `$f.Add_Shown({ `$f.Activate() }); [void]`$f.ShowDialog()"
+Start-Sleep 5; Shot 'full-screen'; Check 'gone in full screen' ((Shape_).R -lt 0); Stop-Process -Id $film.Id; Start-Sleep 2
+Check 'and back after it' (Until 5 { (Shape_).R -gt 0 })
+
+$p = Get-Process -Id $app.Id; $cpu = $p.CPU; Start-Sleep 10; $p.Refresh()
+Write-Host "at rest: $([int]($p.WorkingSet64 / 1MB)) MB, $([Math]::Round(($p.CPU - $cpu) * 10, 1))% of one core; the program is $([int]((Get-Item $Exe).Length / 1MB)) MB"
+Stop-Process -Id $app.Id; Stop-Process -Id $notepad.Id -ErrorAction Ignore
+Write-Host "$failed failed"; exit $failed

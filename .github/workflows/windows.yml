@@ -1,0 +1,55 @@
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+  pull_request:
+    paths: ["windows/**", ".github/workflows/windows.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-11-arm, arch: arm64 }
+          - { os: windows-2025, arch: x64 }
+    name: Build and drive (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: ./windows/build.ps1 -Arch ${{ matrix.arch }}
+      - name: Test
+        env:
+          LCC_GUARD_EXE: ${{ github.workspace }}\windows\obj\guard-${{ matrix.arch }}\guard.exe
+        run: dotnet test windows/tests/Core.Tests
+      - name: Drive the app
+        run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\${{ matrix.arch }}\LocalhostControlCenter.exe" -Out "$PWD\shots"
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-${{ matrix.os }}
+          path: shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LocalhostControlCenter-${{ matrix.arch }}
+          path: windows/dist/${{ matrix.arch }}/LocalhostControlCenter.exe
+          retention-days: 14

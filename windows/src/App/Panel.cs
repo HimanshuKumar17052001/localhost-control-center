@@ -1,0 +1,216 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace Lcc.App;
+
+/// The open panel: the header, the run box and the sections in one scrolling list. It is
+/// built again when what it shows has changed, and left alone otherwise, so a row keeps
+/// the pointer and the keyboard.
+sealed class Panel : Grid
+{
+    readonly Model model;
+    readonly StackPanel sections = new() { Margin = new Thickness(8, 0, 8, 8) };
+    readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
+    readonly StackPanel ports = new(), containers = new(), bookmarks = new();
+    readonly RunView run;
+    readonly Border notice = new();
+    readonly Dictionary<object, string> drawn = [];
+    string? asking;
+    readonly DispatcherTimer forget = new() { Interval = TimeSpan.FromSeconds(4) };
+
+    /// Dragging this moves the widget.
+    public FrameworkElement Header { get; }
+    public Action ShowMenu { get; set; } = () => { };
+    public RunView RunView => run;
+
+    public Panel(Model model, Action<bool> keyboard)
+    {
+        this.model = model;
+        Width = DockLayout.PanelWidth;
+        Focusable = false;
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition());
+        run = new RunView(model, keyboard) { Visibility = Visibility.Collapsed };
+
+        var bar = new Grid { Height = 36, Background = Brushes.Transparent, Cursor = Cursors.SizeAll, ToolTip = "Drag to move" };
+        var start = Ui.IconButton("", "Run a command", () => run.Toggle());
+        (start.HorizontalAlignment, start.Margin) = (HorizontalAlignment.Left, new Thickness(8, 4, 0, 0));
+        var menu = Ui.IconButton("", "Menu", () => ShowMenu());
+        (menu.HorizontalAlignment, menu.Margin) = (HorizontalAlignment.Right, new Thickness(0, 4, 8, 0));
+        var grip = new Border { Width = 36, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Solid(255, 255, 255, 71), VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, IsHitTestVisible = false };
+        bar.Children.Add(grip);
+        bar.Children.Add(start);
+        bar.Children.Add(menu);
+        Header = bar;
+        Children.Add(bar);
+
+        foreach (var section in (UIElement[])[run, notice, ports, containers, bookmarks]) sections.Children.Add(section);
+        scroller.Content = sections;
+        SetRow(scroller, 1);
+        Children.Add(scroller);
+        forget.Tick += (_, _) => { forget.Stop(); asking = null; Update(); };
+        model.Changed += Update;
+        Update();
+    }
+
+    /// What all of it needs, without scrolling.
+    public double ContentHeight
+    {
+        get
+        {
+            sections.Measure(new Size(DockLayout.PanelWidth, double.PositiveInfinity));
+            return Math.Ceiling(36 + sections.DesiredSize.Height);
+        }
+    }
+
+    void Update()
+    {
+        run.Update();
+        Draw(notice, model.Notice ?? "", () =>
+        {
+            notice.Child = model.Notice is null ? null : Note(model.Notice, () => { model.Notice = null; Update(); });
+        });
+        DrawPorts();
+        DrawContainers();
+        DrawBookmarks();
+    }
+
+    /// Runs `build` only when the state, written down, is another one than last time.
+    void Draw(object part, string state, Action build)
+    {
+        if (drawn.TryGetValue(part, out var last) && last == state) return;
+        drawn[part] = state;
+        build();
+    }
+
+    static UIElement Note(string text, Action dismiss)
+    {
+        var line = new DockPanel { Margin = new Thickness(10, 6, 4, 6) };
+        var close = Ui.IconButton("", "Dismiss", dismiss);
+        DockPanel.SetDock(close, Dock.Right);
+        line.Children.Add(close);
+        var words = Ui.Text(text, 11);
+        (words.TextWrapping, words.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
+        line.Children.Add(words);
+        return new Border { Background = Ui.Solid(0xFF, 0xBD, 0x52, 41), CornerRadius = new CornerRadius(8), Margin = new Thickness(0, 0, 0, 6), Child = line };
+    }
+
+    // Sections
+
+    void Section(StackPanel into, string title, string? count, Action rows)
+    {
+        into.Children.Clear();
+        bool folded = model.Settings.Value.Folded.Contains(title);
+        var face = new StackPanel { Orientation = Orientation.Horizontal };
+        face.Children.Add(Ui.Icon(folded ? "" : "", Ui.Quiet, 9));
+        var name = Ui.Text(title, 12, Ui.Quiet, strong: true);
+        name.Margin = new Thickness(7, 0, 6, 0);
+        face.Children.Add(name);
+        if (count is not null) face.Children.Add(Ui.Text(count, 12, Ui.Quiet));
+        var header = Ui.Button(face, folded ? $"Expand {title}" : $"Collapse {title}", () =>
+        {
+            if (!model.Settings.Value.Folded.Remove(title)) model.Settings.Value.Folded.Add(title);
+            model.Settings.Save();
+            Update();
+        });
+        (header.HorizontalContentAlignment, header.Margin) = (HorizontalAlignment.Left, new Thickness(0, 6, 0, 0));
+        into.Children.Add(new Border { Height = 1, Background = Ui.Line, Margin = new Thickness(8, 4, 8, 0) });
+        into.Children.Add(header);
+        if (!folded) rows();
+    }
+
+    void DrawPorts()
+    {
+        var list = model.Ports;
+        var folds = string.Join(',', model.Settings.Value.Folded);
+        Draw(ports, $"{folds}|{asking}|{(list is null ? "?" : string.Join(';', list.Select(item => $"{item.Port},{item.Pid},{item.Program},{item.OnNetwork},{item.Owner}")))}", () =>
+            Section(ports, "Ports", list?.Count.ToString(), () =>
+            {
+                if (list is null) { Plain(ports, "", "Looking…"); return; }
+                var mine = list.Where(item => item.Owner is Owner.Mine or Owner.Runtime or Owner.Other).OrderBy(item => item.Port >= 49152).ThenBy(item => item.Port).ToList();
+                if (mine.Count == 0) Plain(ports, "", "Nothing of yours is listening");
+                foreach (var item in mine) ports.Children.Add(PortRow(item));
+                var system = list.Where(item => item.Owner == Owner.System).ToList();
+                if (system.Count > 0)
+                    ports.Children.Add(Ui.Row(Ui.Icon(""), 52, Ui.Text($"Windows · {system.Count} ports"), string.Join(" ", system.Select(item => $":{item.Port}").Distinct()), null));
+            }));
+    }
+
+    UIElement PortRow(Listener item)
+    {
+        var title = new StackPanel { Orientation = Orientation.Horizontal };
+        title.Children.Add(Ui.Text(item.Program));
+        if (item.OnNetwork) title.Children.Add(Ui.Badge("LAN", Ui.Amber, "Other devices on your network can reach it"));
+        var number = Ui.Text($":{item.Port}");
+        var detail = item.Owner switch { Owner.Runtime => "Docker's port forwarder", Owner.Other => "Run by another user", _ => item.Arguments ?? $"pid {item.Pid}" };
+        if (item.Owner != Owner.Mine)
+            return Ui.Row(number, 52, title, detail, new Border { Child = Ui.Icon(""), ToolTip = item.Owner == Owner.Runtime ? "Ending it would break every container" : "This app has no administrator rights" });
+        var key = $"stop {item.Port} {item.Pid}";
+        // Windows has no polite way to end a console program, so a second click confirms.
+        var stop = asking == key
+            ? Ui.Action($"End {item.Program}?", $"End {item.Program} on port {item.Port} now", () => { asking = null; model.Stop(item); }, "", Ui.Red)
+            : Ui.Action("Stop", $"Stop {item.Program} on port {item.Port}", () => Ask(key), "", Ui.Red);
+        var row = Ui.Row(number, 52, title, detail, asking == key ? stop : null, asking == key ? Array.Empty<UIElement>() : new UIElement[] { stop });
+        row.ToolTip = item.CommandLine;
+        return row;
+    }
+
+    void Ask(string key)
+    {
+        asking = key;
+        forget.Stop();
+        forget.Start();
+        Update();
+    }
+
+    void DrawContainers()
+    {
+        var list = model.Containers;
+        containers.Visibility = list is null ? Visibility.Collapsed : Visibility.Visible;
+        if (list is null) return;
+        Draw(containers, $"{string.Join(',', model.Settings.Value.Folded)}|{asking}|{string.Join(',', model.Busy)}|{string.Join(';', list.Select(item => $"{item.Id},{item.State},{item.Status}"))}", () =>
+            Section(containers, "Containers", $"{list.Count(item => item.IsRunning)}/{list.Count}", () =>
+            {
+                if (list.Count == 0) Plain(containers, "", "No containers");
+                foreach (var item in list)
+                {
+                    var key = $"container {item.Id}";
+                    bool busy = model.Busy.Contains(item.Id);
+                    var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = item.IsRunning ? Ui.Green : item.NeedsAttention ? Ui.Red : Ui.Quiet };
+                    var actions = busy ? (UIElement[])[] : item.IsRunning
+                        ? [Ui.IconButton("", $"Restart {item.Name}", () => model.Do("restart", item)),
+                           asking == key ? Ui.Action("Stop it?", $"Stop {item.Name} now", () => { asking = null; model.Do("stop", item); }, "", Ui.Red) : Ui.Action("Stop", $"Stop {item.Name}", () => Ask(key), "", Ui.Red)]
+                        : [Ui.Action("Start", $"Start {item.Name}", () => model.Do("start", item), "", Ui.Green)];
+                    var portsText = item.Ports.Length == 0 ? "" : "  " + string.Join(" ", item.Ports.Select(port => $":{port}"));
+                    containers.Children.Add(Ui.Row(dot, 26, Ui.Text(item.Name), busy ? "Working…" : item.Status + portsText, null, actions));
+                }
+            }));
+    }
+
+    void DrawBookmarks()
+    {
+        var list = model.Settings.Value.Bookmarks;
+        bookmarks.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        Draw(bookmarks, $"{string.Join(',', model.Settings.Value.Folded)}|{string.Join(';', list)}", () => Section(bookmarks, "Bookmarks", list.Count.ToString(), () =>
+        {
+            foreach (var item in list.ToList())
+                bookmarks.Children.Add(Ui.Row(Ui.Icon("", Ui.Blue, 12), 26, Ui.Text(Redact.OneLine(item.Command), 12, mono: true), Folders.Short(item.Folder), null,
+                    Ui.IconButton("", $"Put {Redact.OneLine(item.Command)} in the run box", () => run.Open(item.Command, item.Folder), Ui.Green),
+                    Ui.IconButton("", "Copy the command", () => Copy(item.Command)),
+                    Ui.IconButton("", "Delete the bookmark", () => model.ToggleBookmark(item.Command, item.Folder))));
+        }));
+    }
+
+    static void Plain(StackPanel into, string glyph, string text) => into.Children.Add(Ui.Row(Ui.Icon(glyph), 26, Ui.Text(text, 13, Ui.Quiet), null, null));
+
+    /// The clipboard may be held by another program for a moment.
+    public static void Copy(string text)
+    {
+        for (int attempt = 0; attempt < 5; attempt++)
+            try { Clipboard.SetDataObject(text, true); return; } catch (System.Runtime.InteropServices.COMException) { System.Threading.Thread.Sleep(30); }
+    }
+}
