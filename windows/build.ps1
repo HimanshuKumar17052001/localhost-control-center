@@ -9,5 +9,5 @@ if (Test-Path $out) { Remove-Item $out -Recurse }
 function Publish { dotnet publish @args -c Release -r "win-$Arch" -v q --nologo; if ($LASTEXITCODE) { throw "publish failed" } }
 Publish (Join-Path $root 'src/Guard') -o (Join-Path $root "obj/guard-$Arch")
 $guard = Join-Path $root "obj/guard-$Arch/guard.exe"
-Publish (Join-Path $root 'src/App') -o $out "-p:GuardExe=$guard" -p:PublishSingleFile=true --self-contained true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none
+Publish (Join-Path $root 'src/App') -o $out "-p:GuardExe=$guard" '-p:PublishSingleFile=true' --self-contained true '-p:IncludeNativeLibrariesForSelfExtract=true' '-p:EnableCompressionInSingleFile=true' '-p:DebugType=none'
 Get-ChildItem $out, $guard | ForEach-Object { '{0}  {1:n1} MB' -f $_.Name, ($_.Length / 1MB) }
