@@ -89,7 +89,7 @@ function Click_($pattern, $times = 1) {
   for ($i = 0; $i -lt $times; $i++) { [U]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 25; [U]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -m 60 }; Start-Sleep -m 350
 }
 # Typed, as on a keyboard: only while the app has it, or it would go somewhere else.
-function Keys($text) { if ((Front) -ne 'Localhost Control Center') { Click_ '^Command$' }; if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; [Windows.Forms.SendKeys]::SendWait($text); Start-Sleep -m 300 }
+function Keys { if ((Front) -ne 'Localhost Control Center') { Click_ '^Command$' }; if ((Front) -ne 'Localhost Control Center') { throw "the keyboard is with '$(Front)'" }; $args | ForEach-Object { [Windows.Forms.SendKeys]::SendWait($_); Start-Sleep -m 300 } }
 function Small { $s = Shape_; $s.R -gt 0 -and $s.H -ge 1 -and $s.H -lt 100 }
 # A click into Notepad, which has the keyboard then.
 function Calm { Away; Button $true; Button $false; Start-Sleep -m 300 }
@@ -154,11 +154,11 @@ Click_ '^Command$'; Keys 'cd sh{TAB}'; Check 'Tab knows the new folder' (Until 5
 Type_ 'Command' ''; Click_ '^Command$'; Keys 'cd zz{TAB}x'; Check 'Tab stays in the field' ((Value '^Command$') -eq 'cd zzx') (Value '^Command$')
 
 # The keys everyone knows
-Type_ 'Command' 'echo one two'; Click_ '^Command$'; Set-Clipboard 'before'; Keys '^a^c'; Check 'Ctrl+A and Ctrl+C copy it' ((Get-Clipboard -Raw) -eq 'echo one two') (Get-Clipboard -Raw)
-Keys '^a^x'; Check 'Ctrl+X cuts' ((Value '^Command$') -eq ''); Keys '^v'; Check 'Ctrl+V pastes' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
+Type_ 'Command' 'echo one two'; Click_ '^Command$'; Set-Clipboard 'before'; Keys '^a' '^c'; Check 'Ctrl+A and Ctrl+C copy it' ((Get-Clipboard -Raw) -eq 'echo one two') (Get-Clipboard -Raw)
+Keys '^a' '^x'; Check 'Ctrl+X cuts' ((Value '^Command$') -eq ''); Keys '^v'; Check 'Ctrl+V pastes' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
 Keys '^z'; Check 'Ctrl+Z undoes it' ((Value '^Command$') -eq '') (Value '^Command$'); Keys '^y'; Check 'Ctrl+Y does it again' ((Value '^Command$') -eq 'echo one two') (Value '^Command$')
-$block = "echo `"a`" 'b' -- é`r`necho two"; Set-Clipboard $block; Keys '^a^v'; Check 'a pasted block stays as it is, and does not run' ((Value '^Command$').Trim() -replace "`r", '' -eq ($block -replace "`r", '') -and -not (One '^echo .*output$')) (Value '^Command$')
-Type_ 'Command' ''; Run_ "'copy me'"; Check 'it ran' (Until 60 { One "'copy me', Done" }); Click_ "^Output of 'copy me'"; Set-Clipboard 'before'; Keys '^a^c'; Check 'the output can be copied' ((Get-Clipboard -Raw).Trim() -eq 'copy me') (Get-Clipboard -Raw)
+$block = "echo `"a`" 'b' -- é`r`necho two"; Set-Clipboard $block; Keys '^a' '^v'; Check 'a pasted block stays as it is, and does not run' ((Value '^Command$').Trim() -replace "`r", '' -eq ($block -replace "`r", '') -and -not (One '^echo .*output$')) (Value '^Command$')
+Type_ 'Command' ''; Run_ "'copy me'"; Check 'it ran' (Until 60 { One "'copy me', Done" }); Click_ "^Output of 'copy me'"; Set-Clipboard 'before'; Keys '^a' '^c'; Check 'the output can be copied' ((Get-Clipboard -Raw).Trim() -eq 'copy me') (Get-Clipboard -Raw)
 Click_ '^Command$'
 
 # The menu
