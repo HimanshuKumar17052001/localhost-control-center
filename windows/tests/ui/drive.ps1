@@ -181,6 +181,8 @@ Check 'closed meanwhile, the next program gets the keyboard' (Has $typing) (Fron
 # Ports and containers
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
 Start-Sleep 1; Click_ '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
+# GitHub's machine does not always have it running.
+if (Get-Service docker -ErrorAction Ignore) { Start-Service docker -ErrorAction Continue; Until 60 { docker version -f '{{.Server.Version}}' 2>$null } | Out-Null }
 $image = if (Get-Command docker -ErrorAction Ignore) { 1..2 | ForEach-Object { docker pull -q mcr.microsoft.com/windows/nanoserver:ltsc2025 | Out-Null }; docker images -q 2>$null | Select-Object -First 1 }
 if ($image) {
   docker create --name lcc-test $image ping -t localhost | Out-Null
