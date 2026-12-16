@@ -7,7 +7,8 @@ import LCCCore
 /// A short-lived `.command` file is written to Application Support/run and opened
 /// with its default app (Terminal unless changed). The file deletes itself as soon
 /// as it starts. The command runs in an interactive zsh so aliases and the hook
-/// work, and the window stays open afterwards.
+/// work, and the window stays open afterwards. A command that turns out to change a
+/// cluster, read with the shell's aliases, is not run: no prompt would show its context.
 enum TerminalLauncher {
     /// Give Terminal time to open a queued file, including a first-launch dialog.
     static let pendingLifetime: TimeInterval = 3600
@@ -83,7 +84,7 @@ enum TerminalLauncher {
         if (try? file.read(upToCount: header.count)) == header { _ = unlink(url.path) }
     }
 
-    static func script(command: String, directory: String?) -> String {
+    static func script(command: String, directory: String?, hook: String = AppPaths.installedHookPath) -> String {
         // Enter the folder before shell startup, then check again after .zshrc:
         // the directory may have moved, or the shell may have changed directories.
         let destination = directory.map(quote) ?? "\"$HOME\""
@@ -93,11 +94,28 @@ enum TerminalLauncher {
             exit 1
         }
         """
+        // Several lines stop at the first failure, as in the run box.
+        let run = """
+        \(cd)
+        _lcc_run=$1
+        shift
+        (( ${+functions[_lcc_prod_changes]} )) || source \(quote(hook)) 2>/dev/null
+        if (( ${+functions[_lcc_prod_changes]} )); then
+            \(ClusterGuard.script)
+            if _lcc_changes "$_lcc_run"; then
+                builtin print -ru2 -- 'Not run: this may change a cluster. Check the context below, then run it yourself.'
+                exit 1
+            fi
+            _lcc_guard
+        fi
+        [[ $_lcc_run == *$'\\n'* ]] && setopt err_exit interactive_comments
+        eval "$_lcc_run"
+        """
         return """
         \(scriptHeader)\(cd)
         LCC_RERUN=\(quote(command))
         print -r -- "$ $LCC_RERUN"
-        /bin/zsh -i -c \(quote(cd + "\n"))"$LCC_RERUN"
+        /bin/zsh -i -c \(quote(run)) lcc "$LCC_RERUN"
         exec /bin/zsh -il
 
         """

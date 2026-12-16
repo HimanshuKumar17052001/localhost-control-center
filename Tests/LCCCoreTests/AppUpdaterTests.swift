@@ -42,7 +42,7 @@ final class AppUpdaterTests: XCTestCase {
     }
 
     private func prepare(_ package: AppUpdater.Package) async throws -> URL {
-        try await AppUpdater.prepare(package, for: installed, progress: { _ in }, checking: {})
+        try await AppUpdater.prepare(package, in: AppUpdater.makeWorkFolder(for: installed), for: installed, progress: { _ in }, checking: {})
     }
 
     private func assertRefused(_ package: AppUpdater.Package, _ expected: AppUpdater.Problem, line: UInt = #line) async {
@@ -60,12 +60,29 @@ final class AppUpdaterTests: XCTestCase {
         XCTAssertEqual(version(of: new), "0.6.1")
         XCTAssertEqual(version(of: installed), "0.6.0", "nothing is in place yet")
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: new.deletingLastPathComponent().path).sorted(), ["LocalhostControlCenter.app", "image"], "the download is gone and the image is detached")
+        try AppUpdater.checkAgain(new, version: AppVersion(0, 6, 1), target: installed, current: "0.6.0")
+        XCTAssertThrowsError(try AppUpdater.checkAgain(new, version: AppVersion(0, 6, 1), target: installed, current: "0.5.9"), "brew was quicker")
         try AppUpdater.swap(new, installed)
         XCTAssertEqual(version(of: installed), "0.6.1")
         XCTAssertEqual(version(of: new), "0.6.0")
         try AppUpdater.swap(new, installed)
         XCTAssertEqual(version(of: installed), "0.6.0", "the same step undoes it")
-        try FileManager.default.removeItem(at: new.deletingLastPathComponent())
+        // Days later, after a cleanup of temporary files.
+        try FileManager.default.removeItem(at: new.appendingPathComponent("Contents/MacOS/App"))
+        XCTAssertThrowsError(try AppUpdater.checkAgain(new, version: AppVersion(0, 6, 1), target: installed, current: "0.6.0"))
+        AppUpdater.discard(new.deletingLastPathComponent())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: new.deletingLastPathComponent().path))
+    }
+
+    /// The app quits while the image is attached.
+    func testNothingIsLeftOfAnUpdateThatWasCutShort() throws {
+        let package = try package()
+        let work = try AppUpdater.makeWorkFolder(for: installed), mount = work.appendingPathComponent("image")
+        try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+        try run("/usr/bin/hdiutil", "attach", package.url.path, "-nobrowse", "-readonly", "-quiet", "-mountpoint", mount.path)
+        XCTAssertTrue(AppUpdater.isAttached(mount))
+        AppUpdater.discard(work)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: work.path), "detached and deleted")
     }
 
     func testAnythingUnexpectedIsThrownAway() async throws {

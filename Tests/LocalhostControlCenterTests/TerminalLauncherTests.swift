@@ -82,9 +82,30 @@ final class TerminalLauncherTests: XCTestCase {
         XCTAssertEqual(Set(remaining), Set([pending, other, symlink].map(\.lastPathComponent)))
     }
 
-    private func prepareLauncher() throws -> URL {
+    /// Read with the shell's aliases, which the app cannot see.
+    func testAClusterChangeBehindAnAliasIsNotRunInTheTerminalEither() throws {
+        let hook = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell/lcc.zsh")
+        try "alias k=kubectl\nkubectl() { print -r -- \"$@\" >> \"$LCC_TEST_RESULT\" }\nsource '\(hook.path)'\n".write(to: root.appendingPathComponent(".zshrc"), atomically: true, encoding: .utf8)
+        for command in ["k delete pod web-1 | less", "print hi # it's fine\nk delete pod x", "x=kubectl; $x delete pod a"] {
+            let execution = try execute(try prepareLauncher(command))
+            XCTAssertTrue(execution.stderr.contains("Not run: this may change a cluster."), execution.stderr)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: result.path), command)
+        }
+        _ = try execute(try prepareLauncher("k get pods"))
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "get pods\n")
+    }
+
+    func testSeveralLinesStopAtTheFirstFailureInTheTerminalToo() throws {
+        let execution = try execute(try prepareLauncher("# it's a block\ncd nowhere\nprint -r -- ran > \"$LCC_TEST_RESULT\""))
+        XCTAssertTrue(execution.stderr.contains("nowhere"), execution.stderr)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: result.path))
+        _ = try execute(try prepareLauncher("cd /\nprint -r -- $PWD > \"$LCC_TEST_RESULT\""))
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "/\n")
+    }
+
+    private func prepareLauncher(_ command: String = #"print -r -- "$PWD" > "$LCC_TEST_RESULT""#) throws -> URL {
         var launcher: URL?
-        try TerminalLauncher.run(#"print -r -- "$PWD" > "$LCC_TEST_RESULT""#, in: project.path, runDirectory: run.path) {
+        try TerminalLauncher.run(command, in: project.path, runDirectory: run.path) {
             launcher = $0
             return true
         }

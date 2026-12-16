@@ -3,10 +3,11 @@ import LCCCore
 
 /// Reads notch measurements from NSScreen and hands them to LCCCore's NotchGeometry.
 enum ScreenGeometry {
-    /// The built-in notched display if there is one, else the main screen.
+    /// The built-in notched display if there is one, else the one with the menu bar and the
+    /// origin. Not NSScreen.main, which is wherever the keyboard is at the moment.
     @MainActor
     static func targetScreen() -> NSScreen? {
-        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.main ?? NSScreen.screens.first
+        NSScreen.screens.first { $0.safeAreaInsets.top > 0 } ?? NSScreen.screens.first
     }
 
     @MainActor

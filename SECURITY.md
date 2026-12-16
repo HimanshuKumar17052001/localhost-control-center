@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-Fixes go into the latest release only. Update with `brew upgrade --cask localhost-control-center` or a new download from [Releases](https://github.com/HimanshuKumar17052001/localhost-control-center/releases/latest).
+Fixes go into the latest release only. Update with **Update** in the app, `brew upgrade --cask localhost-control-center` or a new download from [Releases](https://github.com/HimanshuKumar17052001/localhost-control-center/releases/latest).
 
 ## Reporting a vulnerability
 
@@ -14,7 +14,7 @@ Include what an attacker needs (another local user, a crafted file, a process on
 
 The app is not sandboxed. It runs with your user's rights so that it can:
 
-- run `lsof` and `ps` and send SIGTERM or SIGKILL to processes you choose;
+- run `lsof`, `netstat` and `ps` and send SIGTERM or SIGKILL to processes you choose. Other users' processes are only listed;
 - talk to the Docker Engine socket and stop, start or restart containers;
 - run `kubectl config use-context` when you switch the context;
 - read kubeconfig and AWS config, credentials and cache files (keys and tokens are dropped while parsing);
@@ -25,9 +25,19 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - write the original command to short-lived `.command` files (mode 0700) and open them in Terminal for Re-run and Restart. A file deletes itself when it starts; one that never starts is removed after an hour;
 - run `git` in repositories that your agents, servers and commands run in: to list worktrees and read their status, and, when you ask, to add, lock or remove a worktree or delete a merged branch. Removing moves the folder to the Trash;
 - copy the `.env` files (or what `.worktreeinclude` names) from a repository to a worktree you create, unless you untick it;
-- run a command you typed or picked in the run box, in zsh, and show its output. Output is kept in memory only;
+- run the commands you typed, pasted or picked in the run box, in zsh, and show their output, which is kept in memory only. List the folders inside a folder while you choose where to run them;
 - add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600);
-- ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When you click Update, it runs `brew update` and `brew upgrade --cask localhost-control-center` in a Terminal window you can see, or opens the release page on github.com.
+- ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When there is a newer one, it also reads the Homebrew tap's cask from `raw.githubusercontent.com` for the version and checksum listed there;
+- replace itself when you click Update (see below).
+
+### How an update is checked
+
+1. Only your click on **Update** starts it. The disk image comes from the release on github.com.
+2. Its SHA-256 must match the one in the [Homebrew tap](https://github.com/HimanshuKumar17052001/homebrew-tap), the same one `brew` checks. The tap's workflow lists a checksum only after it has verified the release's build attestation.
+3. The app inside must have this app's identifier, the expected version and a valid signature.
+4. The new app and the old one change places in one step, without admin rights. The old one is deleted only once the new one runs; otherwise it goes back.
+
+The download has no quarantine flag, as with any app that updates itself, so macOS does not ask about the new version. The checksum is what stands for it: whoever controls both the app's releases and the tap controls the updates.
 
 Problems worth reporting include:
 
@@ -37,13 +47,13 @@ Problems worth reporting include:
 - making Re-run or Restart run anything other than the original command line;
 - making Set Up or Remove zsh Hook change anything in `~/.zshrc` other than its comment and its one line, or change it without your confirmation;
 - a worktree or branch removed without your confirmation, or with work in it that is nowhere else;
-- the run box running anything but the command in its field, running one before Return or Run, or running a `kubectl`, `oc` or `helm` change that the check should catch;
+- the run box running anything but the commands in its field, running one before Return or Run, text printed by a command changing the folder the next one runs in, or it or a terminal window opened by the app running a `kubectl`, `oc` or `helm` change that the check should catch (what a script or another program starts is out of its reach);
 - the zsh hook running code from an event, a file or a command line;
 - an agent's permission prompt answered without your click on that prompt's card, or an agent socket that another user or a non-hook process can use to get a decision;
 - Connect or Disconnect changing anything in an agent's config other than the app's own entries;
 - Show typing, running or closing anything in a terminal, or a hook event's text reaching the AppleScript;
-- the app reading files in folders macOS guards with a permission prompt, or sending anything over the network besides the update check;
-- an update installing without your click on Update, or the update check reaching a host other than `api.github.com`.
+- the app reading files in folders macOS guards with a permission prompt, or sending anything over the network besides the update check and the download;
+- an update downloaded or installed without your click on Update, one installed that does not match the tap's checksum, or the update reaching anything but GitHub.
 
 ## Known limitation
 

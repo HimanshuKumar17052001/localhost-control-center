@@ -26,6 +26,7 @@ struct PanelView: View {
     @State private var showsRunBox = false
     /// Away from the notch there is no strip to drag the panel by.
     @State private var showsGrabber = false
+    @State private var heightLimit = CGFloat.infinity
     /// Commands the run box runs now; they go on while it is closed.
     @State private var runsCommands = false
     @ObservedObject var updates: UpdatesStore
@@ -51,13 +52,18 @@ struct PanelView: View {
     /// Agents only with a session, a prompt or a connected agent.
     private var showsAgents: Bool { !agents.sessions.isEmpty || !agents.approvals.isEmpty || !agents.connected.isEmpty }
 
-    private var isScrollable: Bool { contentHeight > NotchLayout.maxViewportHeight + 0.5 }
+    private var isScrollable: Bool { contentHeight > maxViewportHeight + 0.5 }
+
+    /// Less on a small screen, so the footer is never past its edge.
+    private var maxViewportHeight: CGFloat {
+        min(NotchLayout.maxViewportHeight, heightLimit - headerHeight - PanelView.footerHeight - PanelView.bottomPadding)
+    }
 
     /// All of the content, or up to the last row edge that fits.
     private var viewportHeight: CGFloat {
         guard isScrollable else { return contentHeight }
-        let edges = rows.map(\.contentMaxY).filter { $0 <= NotchLayout.maxViewportHeight }
-        return (edges.max() ?? NotchLayout.maxViewportHeight) + 1
+        let edges = rows.map(\.contentMaxY).filter { $0 <= maxViewportHeight }
+        return (edges.max() ?? maxViewportHeight) + 1
     }
 
     /// A row is cut by the top edge (scrolled), so the top fades.
@@ -135,6 +141,7 @@ struct PanelView: View {
                 }
             }
             .padding(.bottom, PanelView.bottomPadding)
+            .onReceive(state.$panelHeightLimit.removeDuplicates()) { heightLimit = $0 }
             .onReceive(state.$edge.map { $0 != nil }.removeDuplicates()) { showsGrabber = $0 }
             .onReceive(quickRun.$isOpen.removeDuplicates()) { showsRunBox = $0 }
             .onReceive(quickRun.$runningCount.map { $0 > 0 }.removeDuplicates()) { runsCommands = $0 }
@@ -502,7 +509,7 @@ private struct UpdateNote: View {
         case .idle: return release.summary ?? "You have \(updates.currentText)."
         case .downloading: return "From GitHub"
         case .checking: return "Against its published checksum"
-        case .ready(let busy): return "\(busy). Restarting stops it."
+        case .ready(let busy): return "Restarting stops \(busy)"
         case .restarting: return "Opening version \(release.version)"
         case .failed(let reason): return reason
         }

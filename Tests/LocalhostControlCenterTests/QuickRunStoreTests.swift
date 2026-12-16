@@ -83,6 +83,24 @@ final class QuickRunStoreTests: XCTestCase {
         try await waitUntil { store.runningCount == 0 }
     }
 
+    /// With the panel closed nobody reads the output, and drawing it costs.
+    func testOutputWaitsWhileNobodySeesIt() async throws {
+        let store = makeStore()
+        var visible = false
+        store.isVisible = { visible }
+        store.command = "print one; sleep 30"
+        store.start()
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(store.runs.first?.output.text, "")
+        visible = true
+        store.catchUp()
+        XCTAssertEqual(store.runs.first?.output.text, "one")
+        visible = false
+        store.stop(store.runs[0].id)
+        try await waitUntil { store.runningCount == 0 }
+        XCTAssertEqual(store.runs.first?.output.text, "one")
+    }
+
     func testTheListStaysShortAndTheNumberOfRunsIsLimited() async throws {
         let store = makeStore()
         for number in 1...10 {

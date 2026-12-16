@@ -36,11 +36,15 @@ final class HoverMonitor {
     var isSuspended = false {
         didSet {
             cancelTimers()
+            guard !isSuspended else { return }
             // Let go, the pointer is still on it; it opens the panel when it comes back.
-            if !isSuspended { waitsForExit = true }
+            waitsForExit = true
+            onPointer(isInside())
         }
     }
     private var waitsForExit = false
+    /// A press on the widget is a click or the start of a move: nothing opens under it.
+    var isButtonDown: () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
     /// Our own window: a click in it outside the visible outline (the shadow) closes the panel too.
     weak var window: NSWindow?
 
@@ -163,7 +167,7 @@ final class HoverMonitor {
                 wasInside = inside
                 onInsideChange(inside)
             }
-            if inside && (waitsForExit || !expandsOnHover()) {
+            if inside && (waitsForExit || isButtonDown() || !expandsOnHover()) {
                 expandTask?.cancel()
                 expandTask = nil
             } else if inside {
@@ -171,7 +175,7 @@ final class HoverMonitor {
                     expandTask = delayed(expandDelay) { [weak self] in
                         guard let self else { return }
                         self.expandTask = nil
-                        if !self.isExpanded() && self.isInside() { self.onExpand() }
+                        if !self.isExpanded() && !self.isButtonDown() && self.isInside() { self.onExpand() }
                     }
                 }
             } else {

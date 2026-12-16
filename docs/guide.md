@@ -26,6 +26,15 @@ Everything Localhost Control Center does, and how to change it. For a quick star
 
 The counts are the last known ones, kept across launches, so the strip never shows a placeholder.
 
+**Moving it.** The notch is where it starts. Drag it to the left, right, top or bottom edge of any screen:
+
+- **While you drag**, an outline shows where it will land. Let go, and it slides to the nearest edge, as far along it as you like. Esc puts it back.
+- **At an edge** it's a small pill with the same numbers. It grows into the panel and the toasts, always clear of the menu bar and the Dock.
+- **With the panel open**, drag the strip above it, or the grabber at its top.
+- **Back to the notch:** drop it near the notch, or choose **Position › Notch** in the menu. **Position** also has the edges, so it works without dragging.
+
+The app remembers the place. When the display it was on is unplugged, it waits in the notch until that display is back.
+
 **The panel** opens when the pointer reaches the notch, or on a click. It closes when the pointer moves away, on Esc, or on a click elsewhere. While one of its menus is open (the **⋯** menu, a row's menu), it stays open, even with the pointer on the menu outside it. It also stays while you're typing in it.
 
 - All sections are stacked in one scroll view. The links at the top jump to them, and a link shows a count only when its section needs you (**Agents 2** in amber while a prompt waits). When there are too many sections for their names to fit, the links show as icons, with the name on hover.
@@ -65,12 +74,13 @@ Every TCP port in the LISTEN state, with the program that owns it.
 - **LAN badge:** the port is bound to all interfaces, so other devices on your network can reach it. Hover it for the addresses.
 - **Kill and Force kill:** **Kill** sends SIGTERM, and **Force kill** (SIGKILL) appears if the process ignores it. Before sending a signal, the app checks the listener, its owner and its start time again.
 - **Container ports:** when Docker's or OrbStack's forwarder holds a container's published port, the row shows the container and **Stop container** instead. Forwarders are never offered for killing.
+- **Other users' servers**, such as nginx started with `sudo`, say who runs them (**Run by root**). The app has no admin rights, so instead of **Kill** they offer to copy the command that stops them (`sudo kill 812`).
 - **System services** are grouped in one **System** row with a lock instead of an action. AirPlay Receiver (ports 5000 and 7000) gets **Open Settings**, where you can turn it off.
 
 **Port taken.** When a command fails because another process holds its port, the toast says who: **Port 3000 is in use** / `next-server, running 2 days` / **Stop next-server**.
 
 - **Stopping:** **Stop** sends SIGTERM after checking that the same process (same pid and start time) still holds the port. The toast then says **Port 3000 is free. Run your command again.** If the process is still running 3 seconds later, the Ports row offers **Force kill**.
-- **Other holders:** a container's port gets **Stop db** (`docker stop`). AirPlay Receiver gets **Open System Settings**. A macOS service, or a process owned by another user, gets no button.
+- **Other holders:** a container's port gets **Stop db** (`docker stop`). AirPlay Receiver gets **Open System Settings**. A macOS service gets no button, and neither does another user's process: the toast says who runs it.
 - **Finding the port:** the port comes from the command (`--port 3000`, `-p 3000`, `PORT=3000`, `docker run -p 8080:80`, `kubectl port-forward svc/api 8080:80`, Django's `runserver 8001`), from the `package.json` script that `npm run dev` runs, or from a dev server's usual port (Flask 5000, Rails 3000, Django and uvicorn 8000, Next.js 3000, Angular 4200, Spring Boot 8080).
 - **No false alarms:**
   - Servers that move to the next free port on their own (Vite, Astro, Nuxt, Hugo, serve) never get this toast, except Vite with `strictPort`. Neither do clients such as `psql -p 5432`.
@@ -209,21 +219,28 @@ The dialog names the files git ignores that go with the folder, such as `.env.lo
 
 ## Run a command
 
-The terminal button at the top left of the panel (or **Run Command…** in the menu) opens a field for one command: run the tests, pull, look at a log, without switching windows.
+The terminal button at the top left of the panel (or **Run Command…** in the menu) opens a field for commands: run the tests, pull, look at a log, without switching windows.
 
 - **The command:** type it, paste it, or pick one from the list below the field: your bookmarks and the commands that ran lately. Picking one only fills the field. Return or **Run** runs it.
-- **The folder** is shown below the field. Click it for your worktrees and the folders you used lately.
-- **The output** appears as it comes, with the result and the time. **Copy Output** copies it, and **Run in Terminal** runs the same command in a terminal window.
-- **Stop** ends the command and everything it started.
-- **Closing the panel** doesn't stop it: a toast tells you when it's done. Quitting the app does stop it.
+- **Several at once:** the field is free again as soon as a command starts, so start the server, then run the tests beside it. Each command has its own row with its time or result; click a row for its output. Up to 8 run at a time.
+- **Several in order:** paste a block from a guide, or press Option-Return (or Shift-Return on macOS 14 and later) for a new line. The lines run one after another in one shell, and the first that fails ends the run. Comments and the `$` in front of copied commands are left out.
+- **Each row** has **Stop** (the command and everything it started) while it runs, and **Run again** and **Remove** after. **Copy Output** and **Run in Terminal** are below the output.
+- **The bookmark** on a row saves the command with its folder in [Bookmarks](#bookmarks), in one click. Click it again to see it there.
+- **Closing the panel** doesn't stop anything: a toast tells you when a command is done, and a green dot on the terminal button says that something runs. Quitting the app does stop them.
+
+**The folder** is shown below the field. It starts at your home folder and stays where you leave it until the app restarts.
+
+- **Click it** to look around: up, into the folders inside, or straight to a recent folder or a worktree. Type to filter, or type a path.
+- **Or type `cd`**, as in a terminal. Folders are listed as you type, and Tab completes the first.
+- **It follows your commands:** after `cd api && npm install`, the next command runs in `api`.
 
 Commands run in zsh with your `~/.zshrc`, so your aliases work, and are listed in Commands like any other. The last 400 lines of output are kept, in memory only.
 
 **What it won't run:**
 
-- **Commands that may change a Kubernetes cluster** (`kubectl delete`, `helm upgrade`, also behind an alias) are offered for copying only, so you can check the context in your terminal first.
+- **Commands that may change a Kubernetes cluster** (`kubectl delete`, `helm upgrade`, also behind an alias, in a function or loop, or in the middle of a block) are offered for copying only, so you can check the context in your terminal first. What another program starts (a script, `make deploy`, `bash -c`) can't be seen from here.
 - **Programs that need a real terminal** (`vim`, `top`, `ssh`, `sudo`, an agent) get **Run in Terminal** instead. A command that asks a question here gets no answer, so it usually fails right away.
-- **Folders macOS guards** (Desktop, Documents, Downloads and others) also get **Run in Terminal**. If a command itself reads one of those folders, macOS asks for access on behalf of Localhost Control Center.
+- **Folders macOS guards** (Desktop, Documents, Downloads and others) also get **Run in Terminal**, and their contents aren't listed. If a command itself reads one of those folders, macOS asks for access on behalf of Localhost Control Center.
 
 ## Commands and the zsh hook
 
@@ -333,17 +350,24 @@ When the startup disk falls under 10% free, one toast says so, and the right win
 
 The app checks for a newer release a minute after it starts and every 6 hours. When one is out, a toast says so once, **Update to 0.x.y…** appears at the top of the menu, and a line appears at the top of the panel.
 
-- **Homebrew install:** **Update** runs `brew update` and then `brew upgrade --cask localhost-control-center` in a Terminal window you can watch, then opens the new version. (`brew upgrade` alone refreshes Homebrew's taps only once a day, so it could miss a release that just came out.) Installing by the full name, as in the README, trusts the cask. If the window says it isn't trusted (Homebrew 6 and later), run `brew trust --cask HimanshuKumar17052001/tap/localhost-control-center` and click **Update** again.
-- **DMG install:** **Update** opens the release page.
+**Update** does the rest, without a terminal or a password. Its line in the panel shows how far it is:
+
+1. It downloads the new version from GitHub.
+2. It compares the download with the checksum in the Homebrew tap, the one `brew` checks, and looks at the app inside: the right app, the right version, a valid signature.
+3. It puts the new version in place and restarts. If commands still run in the run box, it waits for you to click **Restart**.
+4. If the new version doesn't start, the one you had comes back, and a toast says so.
+
+It works the same however you installed the app. Homebrew notices the new version by itself, and `brew upgrade --cask localhost-control-center` still works.
+
+- **When it can't:** the app has to be in a folder your account can change, such as Applications on your own Mac. Otherwise the line says why and offers the release page.
+- **Right after a release** it can take up to half an hour until the update is offered: the Homebrew tap first verifies the release's build attestation and checksum.
 - **Turning it off:** **Check for Updates…** checks now, and **Check for Updates Automatically** turns the check off.
 
-The check is one HTTPS request, `GET https://api.github.com/repos/HimanshuKumar17052001/localhost-control-center/releases/latest`, with `LocalhostControlCenter/<version>` as its User-Agent. GitHub sees your IP address, as with any request. Nothing else is sent.
-
-The Homebrew cask updates itself within 30 minutes of a release, once the release's build attestation and checksum verify.
+The check is one HTTPS request, `GET https://api.github.com/repos/HimanshuKumar17052001/localhost-control-center/releases/latest`, with `LocalhostControlCenter/<version>` as its User-Agent. When there is a newer version, a second one reads its checksum from the tap on `raw.githubusercontent.com`. GitHub sees your IP address, as with any request. Nothing else is sent.
 
 ## Opening an app that is not notarized
 
-Releases are signed ad hoc, not with an Apple Developer ID, so Apple hasn't notarized them, and macOS stops the first launch of a downloaded copy with "Apple could not verify…". Homebrew leaves this check to macOS too. To open it once:
+Releases are signed ad hoc, not with an Apple Developer ID, so Apple hasn't notarized them, and macOS stops the first launch of a downloaded copy with "Apple could not verify…". Homebrew leaves this check to macOS too. To open it once (updates the app installs itself don't ask again):
 
 - **macOS 15 and later**: open the app and close the warning. Then go to **System Settings › Privacy & Security**, scroll to **Security**, click **Open Anyway** next to the app's name and confirm.
 - **macOS 13 and 14**: Control-click the app in Applications, choose **Open**, then **Open** again.
@@ -367,7 +391,7 @@ Most settings are in the menu. A few more are set with `defaults write dev.local
 
 | What | Panel open | Closed | Closed, on battery |
 | --- | --- | --- | --- |
-| Ports (`lsof`) | 3s | 15s | 30s |
+| Ports (`lsof`, `netstat`) | 3s | 15s | 30s |
 | Containers | 3s | 5s | 10s |
 | kubeconfig | 5s | 5s | 15s |
 | AWS files | 30s | 30s | 30s |

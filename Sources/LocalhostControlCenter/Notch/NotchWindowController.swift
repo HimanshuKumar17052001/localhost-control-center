@@ -265,7 +265,7 @@ final class NotchWindowController {
     }
 
     private func screenParametersChanged() {
-        mover.cancel()
+        mover.abandon()
         flight.cancel()
         isMoving = false
         isHeld = false
@@ -295,6 +295,8 @@ final class NotchWindowController {
     private func describe(_ layout: DockLayout?) {
         if state.edge != layout?.edge { state.edge = layout?.edge }
         if state.growsUp != (layout?.growsUp ?? false) { state.growsUp = layout?.growsUp ?? false }
+        let limit = layout?.panelHeightLimit ?? .infinity
+        if state.panelHeightLimit != limit { state.panelHeightLimit = limit }
         hover.expandDelay = layout == nil ? HoverMonitor.expandDelay : HoverMonitor.edgeExpandDelay
     }
 
@@ -307,10 +309,12 @@ final class NotchWindowController {
 
     /// Moves it to an edge of the screen it is on, or to the notch (the menu's Position).
     func move(to edge: WidgetPlace.Edge?) {
-        guard !isMoving else { return }
-        guard let edge else { return land(at: .notch, from: restingCenter) }
+        // On its way somewhere; in the hand, it leaves the hand.
+        guard !isMoving || isHeld else { return }
+        let center = isHeld ? carriedCenter : restingCenter
+        mover.abandon()
+        guard let edge else { return land(at: .notch, from: center) }
         let screens = ScreenGeometry.dockScreens()
-        let center = restingCenter
         guard let screen = screens.first(where: { $0.frame.contains(center) }) ?? screens.first else { return }
         land(at: .edge(edge, along: 0.5, screen: screen.id), from: center)
     }
@@ -343,11 +347,7 @@ final class NotchWindowController {
     /// The grabber and the links of an open panel away from the notch.
     static let grabHeight: CGFloat = 34
 
-    /// Any place's layout does while it is carried: only its pill shows.
-    private static let carried = DockLayout(
-        edge: .bottom, along: 0.5, visible: CGRect(x: 0, y: 0, width: 1_200, height: 800),
-        windowSize: NotchLayout.windowSize, panelWidth: NotchLayout.panelWidth
-    )
+    private static let carried = DockLayout.carried(windowSize: NotchLayout.windowSize)
 
     private var carriedCenter: CGPoint {
         let pill = NotchWindowController.carried.pill
@@ -391,6 +391,8 @@ final class NotchWindowController {
         describe(flying)
         let pill = flying.pill
         window.setFrameOrigin(CGPoint(x: center.x - pill.midX, y: center.y + pill.midY - window.frame.height))
+        // Nothing is clicked on its way, and the rest of the window is in the way of others.
+        window.ignoresMouseEvents = true
         motion.jump(to: flying.carriedShape, content: 0, toast: 0, wings: 1)
         target = .collapsed
         apply(animated: animated)

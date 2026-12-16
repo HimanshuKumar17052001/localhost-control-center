@@ -135,10 +135,7 @@ struct RunBox: View {
     }
 
     /// Lines that will run: a pasted block's comments and blank lines don't count.
-    private var lines: Int {
-        let text = QuickCommand.clean(store.command)
-        return text.isEmpty ? 0 : text.components(separatedBy: "\n").count
-    }
+    private var lines: Int { QuickCommand.lineCount(store.command) }
 
     /// Return on a highlighted line takes it; a command is only put in the field, so
     /// nothing runs unread.
@@ -181,7 +178,7 @@ struct RunBox: View {
     private func list<Row: View>(_ count: Int, @ViewBuilder row: @escaping (Int) -> Row) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 0) {
+                LazyVStack(spacing: 0) {
                     ForEach(0..<count, id: \.self) { index in row(index).id(index) }
                 }
             }
@@ -335,6 +332,8 @@ private struct RunRow: View {
     @State private var copied = false
 
     private static let outputHeight: CGFloat = 170
+    /// Shown while it runs; all that is kept shows when it ends.
+    private static let liveLines = 80
     private var command: String { FlashAlertFactory.displayCommand(Redactor.redact(run.command), maxLength: 120) }
 
     var body: some View {
@@ -357,7 +356,7 @@ private struct RunRow: View {
                 .buttonStyle(.plain)
                 .help(isExpanded ? "Hide the output" : "Show the output")
                 .accessibilityLabel("\(command), in \(Formatting.shortenPath(run.folder))")
-                .accessibilityValue(isExpanded ? "Output shown" : "Output hidden")
+                .accessibilityValue("\(spokenState). \(isExpanded ? "Output shown" : "Output hidden")")
                 IconButton(symbol: isSaved ? "bookmark.fill" : "bookmark", help: isSaved ? "In Bookmarks. Click to see it there" : "Save to Bookmarks, with its folder",
                            tint: isSaved ? NotchStyle.info : NotchStyle.secondaryText) { store.bookmark(run) }
                 if run.isRunning {
@@ -368,7 +367,7 @@ private struct RunRow: View {
                 }
             }
             if isExpanded {
-                if !run.output.isEmpty { OutputView(output: run.output, height: RunRow.outputHeight) }
+                if !run.output.isEmpty { OutputView(output: run.isRunning ? run.output.tail(RunRow.liveLines) : run.output, height: RunRow.outputHeight) }
                 footer
             }
         }
@@ -377,6 +376,7 @@ private struct RunRow: View {
         .background(ControlShape.shape.fill(isHovered || isExpanded ? Color.white.opacity(0.05) : .clear))
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(command)
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -387,7 +387,7 @@ private struct RunRow: View {
     @ViewBuilder
     private var lead: some View {
         switch run.state {
-        case .running: ProgressView().controlSize(.mini).accessibilityLabel("Running")
+        case .running: ProgressView().controlSize(.mini).accessibilityHidden(true)
         case .finished(0, _): glyph("checkmark.circle.fill", NotchStyle.success)
         case .finished: glyph("xmark.octagon.fill", NotchStyle.failure)
         case .stopped: glyph("stop.circle", NotchStyle.secondaryText)
@@ -396,6 +396,15 @@ private struct RunRow: View {
 
     private func glyph(_ symbol: String, _ color: Color) -> some View {
         Image(systemName: symbol).font(.system(size: 12)).foregroundColor(color).accessibilityHidden(true)
+    }
+
+    private var spokenState: String {
+        switch run.state {
+        case .running: return "Running"
+        case .finished(0, let seconds): return "Done in \(Formatting.formatDuration(max(1, seconds)))"
+        case .finished(let code, _): return "Failed, exit \(code)"
+        case .stopped: return "Stopped"
+        }
     }
 
     @ViewBuilder

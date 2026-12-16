@@ -46,7 +46,7 @@ final class UpdatesStore: ObservableObject {
     var onAvailable: ((ReleaseInfo) -> Void)?
     /// The update ended without a restart: the version and why.
     var onFailed: ((String, String) -> Void)?
-    /// What a restart would stop ("2 commands are still running here"), if anything.
+    /// What a restart would stop ("2 running commands"), if anything.
     var whatWouldStop: () -> String? = { nil }
     var quit: () -> Void = { NSApp.terminate(nil) }
 
@@ -61,6 +61,8 @@ final class UpdatesStore: ObservableObject {
     private let defaults: UserDefaults
     private var package: AppUpdater.Package?
     private var staged: (new: URL, target: URL)?
+    /// The files of the update under way.
+    private var workFolder: URL?
     private var loop: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard, bundle: Bundle = .main) {
@@ -78,8 +80,8 @@ final class UpdatesStore: ObservableObject {
     func stop() {
         loop?.cancel()
         loop = nil
-        // Downloaded, then never restarted into.
-        if let staged { try? FileManager.default.removeItem(at: staged.new.deletingLastPathComponent()) }
+        // In the middle of an update, or before the restart into it.
+        if let workFolder { AppUpdater.discard(workFolder) }
     }
 
     private func schedule() {
@@ -179,15 +181,19 @@ final class UpdatesStore: ObservableObject {
             return nil
         }
         guard !phase.isWorking, let package else { return nil }
-        let target: URL
-        do { target = try AppUpdater.target() } catch {
+        let target: URL, folder: URL
+        do {
+            target = try AppUpdater.target()
+            folder = try AppUpdater.makeWorkFolder(for: target)
+        } catch {
             phase = .failed(error.localizedDescription)
             return error.localizedDescription
         }
         phase = .downloading(0)
+        workFolder = folder
         Task {
             do {
-                let new = try await AppUpdater.prepare(package, for: target, progress: { [weak self] share in
+                let new = try await AppUpdater.prepare(package, in: folder, for: target, progress: { [weak self] share in
                     Task { @MainActor in self?.progressed(share) }
                 }, checking: { [weak self] in
                     Task { @MainActor in self?.phase = .checking }
@@ -213,6 +219,7 @@ final class UpdatesStore: ObservableObject {
         guard let (new, target) = staged, let package else { return }
         phase = .restarting
         do {
+            try AppUpdater.checkAgain(new, version: package.version, target: target, current: currentText)
             try AppUpdater.swap(new, target)
             do {
                 try UpdateRelaunch.start(app: target, previous: new, from: currentText, to: package.version.description)
@@ -221,15 +228,18 @@ final class UpdatesStore: ObservableObject {
                 throw error
             }
             staged = nil
+            // The helper's now: the old version waits in it.
+            workFolder = nil
             quit()
         } catch {
-            try? FileManager.default.removeItem(at: new.deletingLastPathComponent())
-            staged = nil
+            AppUpdater.discard(new.deletingLastPathComponent())
             fail(error)
         }
     }
 
     private func fail(_ error: Error) {
+        staged = nil
+        workFolder = nil
         phase = .failed(error.localizedDescription)
         onFailed?(package?.version.description ?? "", error.localizedDescription)
     }

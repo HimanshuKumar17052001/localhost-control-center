@@ -73,6 +73,8 @@ final class QuickRunStore: ObservableObject {
     var onFinished: (CommandEvent) -> Void = { _ in }
     /// Opens the panel with the keyboard in it.
     var showPanel: () -> Void = {}
+    /// Output that nobody sees waits until the panel opens (`catchUp`).
+    var isVisible: () -> Bool = { true }
 
     static let maxRunning = 8
     /// Finished ones beyond this leave the list, oldest first.
@@ -302,7 +304,7 @@ final class QuickRunStore: ObservableObject {
     }
 
     private func refuse(_ refusal: QuickCommand.Refusal, _ command: String, _ folder: String) {
-        refused = Refused(command: command, folder: folder, message: refusal.message, terminal: refusal != .cluster)
+        refused = Refused(command: command, folder: folder, message: refusal.message, terminal: refusal != .cluster && refusal != .unchecked)
     }
 
     /// Ctrl-C's job: the command and everything it started.
@@ -322,9 +324,11 @@ final class QuickRunStore: ObservableObject {
         flush = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 100_000_000)
             self?.flush = nil
-            self?.live.keys.forEach { self?.show($0) }
+            if self?.isVisible() == true { self?.catchUp() }
         }
     }
+
+    func catchUp() { live.keys.forEach(show) }
 
     private func show(_ id: UUID) {
         guard let text = live[id]?.pending, let index = runs.firstIndex(where: { $0.id == id }) else { return }
@@ -375,7 +379,8 @@ final class QuickRunStore: ObservableObject {
     }
 
     /// The same command in a terminal window, in the same folder. Never a way around the
-    /// cluster rule: what the shell refused is not offered here, and this asks again.
+    /// cluster rule: what the shell refused is not offered here, and the terminal's shell
+    /// checks again, with its aliases (TerminalLauncher).
     func runInTerminal(_ command: String, in folder: String) {
         guard !ShellCommand.containsClusterChange(command), refused?.command != command || refused?.terminal == true else { return }
         do {

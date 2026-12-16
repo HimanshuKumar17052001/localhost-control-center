@@ -48,7 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         updates.whatWouldStop = { [weak self] in
             guard let count = self?.quickRun.runningCount, count > 0 else { return nil }
-            return count == 1 ? "A command is still running here" : "\(count) commands are still running here"
+            return count == 1 ? "a running command" : "\(count) running commands"
         }
         agents.onAttention = { [weak self] transition in
             guard let alert = FlashAlertFactory.agentAlert(for: transition) else { return }
@@ -122,7 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self?.containers.isExpanded = expanded
                 self?.disk.isExpanded = expanded
                 self?.worktrees.isExpanded = expanded
-                if expanded { self?.containers.markSeen() }
+                if expanded {
+                    self?.containers.markSeen()
+                    self?.quickRun.catchUp()
+                }
             }
             .store(in: &cancellables)
 
@@ -206,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let alert: FlashAlert
         if value(after: UpdateRelaunch.updatedFlag) != nil {
+            UpdateRelaunch.confirm()
             alert = FlashAlertFactory.updatedAlert(to: updates.currentText)
         } else if let version = value(after: UpdateRelaunch.undoneFlag) {
             alert = FlashAlertFactory.updateUndoneAlert(version, current: updates.currentText)
@@ -240,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.commands.record(event)
             if !self.state.isExpanded { self.commandFinished(event) }
         }
+        quickRun.isVisible = { [weak self] in self?.state.isExpanded ?? false }
         quickRun.showPanel = { [weak self] in
             self?.state.expand()
             self?.notchController?.focusPanel()
@@ -376,6 +381,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        // Quit right after an update: it did start.
+        UpdateRelaunch.confirmNow()
         commands.stop()
         ports.stop()
         containers.stop()
@@ -659,9 +666,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updates.automatic.toggle()
     }
 
-    /// The panel's first row shows the progress.
+    /// The panel's first row shows the progress. When a restart would stop commands, it
+    /// says so there, and only its button restarts.
     @objc private func installUpdateFromMenu() {
-        updates.install()
+        if case .ready = updates.phase {} else { updates.install() }
         state.expand()
     }
 

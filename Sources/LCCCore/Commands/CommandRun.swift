@@ -160,6 +160,16 @@ public struct TerminalText: Equatable, Sendable {
         return (current.isEmpty ? lines : lines + [last]).joined(separator: "\n")
     }
 
+    /// The last `count` lines, for while it grows: laying out all of it again and again
+    /// would keep the main thread busy.
+    public func tail(_ count: Int) -> TerminalText {
+        guard lines.count > count else { return self }
+        var tail = self
+        tail.lines = Array(lines.suffix(count))
+        tail.dropped += lines.count - count
+        return tail
+    }
+
     public mutating func append(_ data: Data) {
         for byte in data { take(byte) }
     }

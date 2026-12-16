@@ -93,6 +93,11 @@ final class HoverMonitorMenuTests: XCTestCase {
         monitor.pressed()
         RunLoop.main.run(until: Date().addingTimeInterval(HoverMonitor.expandDelay + 0.2))
         XCTAssertEqual(expands, 0, "pressed: a click or a move begins")
+        var down = true
+        monitor.isButtonDown = { down }
+        move()
+        XCTAssertEqual(expands, 0, "a press that wobbles opens nothing")
+        down = false
         move()
         XCTAssertEqual(expands, 1)
     }

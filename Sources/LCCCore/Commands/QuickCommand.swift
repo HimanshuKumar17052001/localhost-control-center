@@ -16,6 +16,8 @@ public enum QuickCommand {
         case needsTerminal(String)
         /// Running there would make macOS ask for access to the folder for this app.
         case guardedFolder
+        /// The shell had no check to read it with, so nobody knows what it does.
+        case unchecked
 
         public var message: String {
             switch self {
@@ -23,6 +25,7 @@ public enum QuickCommand {
             case .cluster: return "This may change a cluster. Copy it and check the context in your terminal first."
             case .needsTerminal(let program): return "\(program) needs a real terminal window."
             case .guardedFolder: return "macOS guards this folder, so the command runs in your terminal."
+            case .unchecked: return "The shell could not check the command, so it was not run."
             }
         }
     }
@@ -67,20 +70,26 @@ public enum QuickCommand {
     // MARK: - Several lines
 
     /// What was typed or pasted, ready to run: no "$ " prompts copied along from a guide,
-    /// no comment lines, no blank ones. Text with a here-document is left as it is, since
-    /// any line may be part of it.
+    /// and no comments before the first command. Everything else stays as it is, since a
+    /// line may be part of a quoted text or a here-document; the shell skips comments.
     public static func clean(_ text: String) -> String {
-        let text = text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        if text.contains("<<") { return text }
-        var lines = text.components(separatedBy: "\n")
-        if lines.count > 1 {
-            lines = lines.compactMap { line in
-                let line = line.replacingOccurrences(of: "[ \\t]+$", with: "", options: .regularExpression)
-                return line.isEmpty || line.drop(while: { $0 == " " || $0 == "\t" }).hasPrefix("#") ? nil : line
-            }
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").trimmingCharacters(in: .whitespacesAndNewlines).components(separatedBy: "\n")
+        var rest = lines.drop(while: isLayout)
+        if rest.first?.hasPrefix("$ ") == true, !text.contains("<<") {
+            rest = ArraySlice(rest.map { $0.hasPrefix("$ ") ? String($0.dropFirst(2)) : $0 })
         }
-        if lines.first?.hasPrefix("$ ") == true { lines = lines.map { $0.hasPrefix("$ ") ? String($0.dropFirst(2)) : $0 } }
-        return lines.joined(separator: "\n")
+        // A lone comment is left to the shell, which says what it is.
+        return rest.isEmpty ? lines.joined(separator: "\n") : rest.joined(separator: "\n")
+    }
+
+    /// Lines with something to run.
+    public static func lineCount(_ text: String) -> Int {
+        clean(text).components(separatedBy: "\n").filter { !isLayout($0) }.count
+    }
+
+    private static func isLayout(_ line: String) -> Bool {
+        let start = line.drop { $0 == " " || $0 == "\t" }
+        return start.isEmpty || start.hasPrefix("#")
     }
 
     // MARK: - The shell
@@ -97,8 +106,9 @@ public enum QuickCommand {
 
     /// A login shell with the user's aliases and PATH. Before the command runs, the
     /// hook's own check reads it with aliases expanded, so `k delete …` is caught when k
-    /// means kubectl; when that check is missing nothing runs. Interactive zsh ignores
-    /// SIGTERM: the trap makes Stop end the line instead of going on to its next part.
+    /// means kubectl; when that check is missing nothing runs. ClusterGuard then watches
+    /// the tools themselves. Interactive zsh ignores SIGTERM: the trap makes Stop end the
+    /// line instead of going on to its next part.
     ///
     /// Several lines run in order, each shown before its output as a terminal does, and
     /// the first that fails ends the run: what follows "cd build" must not run elsewhere.
@@ -113,7 +123,9 @@ public enum QuickCommand {
     builtin cd -q -- "$LCC_RUN_FOLDER" 2>/dev/null || { _lcc_mark folder; exit 1 }
     (( ${+functions[_lcc_prod_changes]} )) || source "$LCC_RUN_HOOK" 2>/dev/null
     (( ${+functions[_lcc_prod_changes]} )) || { _lcc_mark unchecked; exit 1 }
-    _lcc_prod_changes "$LCC_RUN_COMMAND" && { _lcc_mark cluster; exit 1 }
+    \(ClusterGuard.script)
+    _lcc_changes "$LCC_RUN_COMMAND" && { _lcc_mark cluster; exit 1 }
+    _lcc_guard
     _lcc_mark start
     _lcc_run=$LCC_RUN_COMMAND
     unset LCC_RUN_COMMAND LCC_RUN_FOLDER LCC_RUN_HOOK LCC_RUN_KEY
@@ -134,17 +146,16 @@ public enum QuickCommand {
         _lcc_code=0
         _lcc_part=
         for _lcc_line in "${(@f)_lcc_run}"; do
+            # Between commands, blank lines and comments are only layout.
+            [[ -z $_lcc_part && ${_lcc_line//[[:blank:]]/} == (|'#'*) ]] && continue
             _lcc_part+=$_lcc_line
-            if [[ $_lcc_part == *('&&'|'||'|\\\\) ]] || ! _lcc_reads "$_lcc_part"; then
+            # Its words without comments: "test -f x || # or else" goes on, too.
+            _lcc_words=(${(Z:C:)_lcc_part})
+            if [[ $_lcc_part == *\\\\ || ${_lcc_words[-1]-} == ('&&'|'||') ]] || ! _lcc_reads "$_lcc_part"; then
                 _lcc_part+=$'\\n'
                 continue
             fi
             print -r -- "$ $_lcc_part"
-            if _lcc_prod_changes "$_lcc_part"; then
-                print -r -- "Not run: this may change a cluster. Run it in your terminal, where you can check the context first."
-                _lcc_code=1
-                break
-            fi
             true
             eval "$_lcc_part"
             _lcc_code=$?
@@ -264,7 +275,7 @@ public enum QuickCommand {
             case .start: return .exited(code)
             case .cluster: return .refused(.cluster)
             case .folder: return .notRun("The folder is gone or can't be opened.")
-            case .unchecked: return .notRun("The shell could not check the command, so it was not run.")
+            case .unchecked: return .refused(.unchecked)
             case nil: return code == 143 || code == 137 ? .exited(code) : .notRun("Your shell ended before it got to the command (exit \(code)).")
             }
         }

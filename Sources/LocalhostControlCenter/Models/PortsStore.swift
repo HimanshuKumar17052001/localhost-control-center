@@ -372,7 +372,8 @@ final class PortsStore: ObservableObject {
 
         // New holders are saved at once; "last seen" times every few minutes.
         if book.record(result, cwds: cwds, now: now) || now.timeIntervalSince(lastSave) > 300 { saveBook() }
-        updateTunnels(TunnelDetector.tunnels(in: result), now: now)
+        // Only the user's own: Restart runs a tunnel's command line again, as this user.
+        updateTunnels(TunnelDetector.tunnels(in: result.filter { !$0.isOtherUsers }), now: now)
     }
 
     private func updateTunnels(_ current: [Tunnel], now: Date) {

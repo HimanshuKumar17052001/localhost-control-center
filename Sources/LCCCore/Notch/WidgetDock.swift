@@ -66,7 +66,7 @@ public struct DockLayout: Equatable, Sendable {
     static let bottomRoom: CGFloat = 36
     /// The tallest the panel gets. The space is kept clear, so a panel that grows while it
     /// is open never has to move.
-    static let maxPanelHeight: CGFloat = 560
+    static let maxPanelHeight: CGFloat = 568
 
     public static let flatPill = CGSize(width: 116, height: 30)
     public static let uprightPill = CGSize(width: 40, height: 88)
@@ -124,6 +124,19 @@ public struct DockLayout: Equatable, Sendable {
         windowFrame = CGRect(x: visible.minX + windowLeft, y: visible.maxY - windowTop - windowSize.height, width: windowSize.width, height: windowSize.height)
     }
 
+    /// In the user's hand: a flat pill in the middle of the window. With a display above and
+    /// one below, macOS shows a window only on the one that has most of it.
+    public static func carried(windowSize: CGSize) -> DockLayout { DockLayout(windowSize: windowSize) }
+
+    private init(windowSize: CGSize) {
+        edge = .bottom
+        growsUp = true
+        windowFrame = CGRect(origin: .zero, size: windowSize)
+        let size = DockLayout.flatPill
+        pill = CGRect(x: (windowSize.width - size.width) / 2, y: (windowSize.height - size.height) / 2, width: size.width, height: size.height)
+        (panelHeightLimit, panelLeft, panelWidth, panelRest) = (pill.height, pill.minX, pill.width, pill.maxY)
+    }
+
     public static func pillSize(at edge: WidgetPlace.Edge) -> CGSize { edge.isSide ? uprightPill : flatPill }
 
     /// Where the panel's content is, from the top of the tallest panel to its bottom.
@@ -147,7 +160,8 @@ public struct DockLayout: Equatable, Sendable {
     public func toastShape(_ size: CGSize) -> SilhouetteParams { shape(toastRect(size), radius: DockLayout.panelRadius) }
 
     public func panelShape(contentHeight: CGFloat) -> SilhouetteParams {
-        let height = min(max(contentHeight, 0), panelHeightLimit)
+        // It covers the pill, so it opens under the pointer however little is in it.
+        let height = min(max(contentHeight, growsUp ? panelRest - pill.minY : pill.maxY - panelRest), panelHeightLimit)
         return shape(CGRect(x: panelLeft, y: growsUp ? panelRest - height : panelRest, width: panelWidth, height: height), radius: DockLayout.panelRadius)
     }
 

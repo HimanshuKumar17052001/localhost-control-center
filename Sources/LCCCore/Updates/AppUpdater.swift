@@ -49,6 +49,7 @@ public enum AppUpdater {
 
     public static let caskURL = URL(string: "https://raw.githubusercontent.com/HimanshuKumar17052001/homebrew-tap/main/Casks/localhost-control-center.rb")!
     static let appName = "LocalhostControlCenter"
+    private static let mountName = "image"
 
     static func imageName(_ version: AppVersion) -> String { "\(appName)-\(version).dmg" }
 
@@ -88,15 +89,35 @@ public enum AppUpdater {
         return url
     }
 
-    /// Downloads, checks and unpacks the package into a new folder on the app's own disk,
-    /// and returns the new app in it. Deletes the folder when anything is not as expected.
-    public static func prepare(_ package: Package, for target: URL, progress: @escaping @Sendable (Double) -> Void, checking: @escaping @Sendable () -> Void) async throws -> URL {
-        let folder: URL
+    /// A new folder on the app's own disk for one update: the download, the image while it
+    /// is attached, the new app, and then the old one until the new one runs.
+    public static func makeWorkFolder(for target: URL) throws -> URL {
         do {
-            folder = try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
+            return try FileManager.default.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: target, create: true)
         } catch {
             throw Problem.replace(error.localizedDescription)
         }
+    }
+
+    /// Deletes the folder, also in the middle of an update.
+    public static func discard(_ folder: URL) {
+        let mount = folder.appendingPathComponent(mountName)
+        if isAttached(mount) {
+            _ = try? ProcessRunner.run(executable: "/usr/bin/hdiutil", arguments: ["detach", mount.path, "-force", "-quiet"], timeout: 10)
+        }
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    /// An attached image is another device than the folder around it. Looking inside instead
+    /// could make macOS ask for access to the volume.
+    static func isAttached(_ mount: URL) -> Bool {
+        var inside = stat(), outside = stat()
+        return stat(mount.path, &inside) == 0 && stat(mount.deletingLastPathComponent().path, &outside) == 0 && inside.st_dev != outside.st_dev
+    }
+
+    /// Downloads, checks and unpacks the package into `folder` and returns the new app in
+    /// it. Deletes the folder when anything is not as expected.
+    public static func prepare(_ package: Package, in folder: URL, for target: URL, progress: @escaping @Sendable (Double) -> Void, checking: @escaping @Sendable () -> Void) async throws -> URL {
         do {
             let image = folder.appendingPathComponent(imageName(package.version))
             try await download(package.url, to: image, progress: progress)
@@ -104,15 +125,27 @@ public enum AppUpdater {
             return try await Task.detached(priority: .userInitiated) {
                 guard try checksum(of: image) == package.sha256 else { throw Problem.checksum }
                 let app = try unpack(image, in: folder)
-                try check(app, version: package.version, identifier: Bundle(url: target)?.bundleIdentifier)
+                try check(app, version: package.version, replacing: target)
                 try? FileManager.default.removeItem(at: image)
                 return app
             }.value
         } catch {
-            try? FileManager.default.removeItem(at: folder)
+            discard(folder)
             throw error
         }
     }
+
+    /// Once more right before the swap, which may come days later: the new app is still
+    /// whole, and the installed one is still the version that this update is for.
+    public static func checkAgain(_ app: URL, version: AppVersion, target: URL, current: String) throws {
+        guard self.version(of: target) == current else { throw Problem.replace("another update was installed meanwhile. Quit the app and open it again") }
+        try check(app, version: version, replacing: target)
+    }
+
+    private static func version(of app: URL) -> String? { info(of: app)?["CFBundleShortVersionString"] as? String }
+
+    /// From the file itself: Bundle remembers what it read before.
+    private static func info(of app: URL) -> NSDictionary? { NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) }
 
     static func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
@@ -143,17 +176,18 @@ public enum AppUpdater {
 
     /// Copies the app out of the image, which is attached without showing up in the Finder.
     static func unpack(_ image: URL, in folder: URL) throws -> URL {
-        let mount = folder.appendingPathComponent("image")
+        let mount = folder.appendingPathComponent(mountName)
         func run(_ tool: String, _ arguments: [String]) throws {
             let result = try ProcessRunner.run(executable: tool, arguments: arguments, timeout: 60)
             if result.status != 0 { throw Problem.unpack(result.stderr.split(separator: "\n").last.map(String.init) ?? "status \(result.status)") }
         }
         do {
             try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
-            try run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", mount.path])
+            // Also after an attach that failed or took too long: it may have attached.
             defer {
                 if (try? run("/usr/bin/hdiutil", ["detach", mount.path, "-quiet"])) == nil { try? run("/usr/bin/hdiutil", ["detach", mount.path, "-force", "-quiet"]) }
             }
+            try run("/usr/bin/hdiutil", ["attach", image.path, "-nobrowse", "-readonly", "-noautoopen", "-quiet", "-mountpoint", mount.path])
             let app = folder.appendingPathComponent("\(appName).app")
             try run("/usr/bin/ditto", [mount.appendingPathComponent("\(appName).app").path, app.path])
             return app
@@ -165,10 +199,9 @@ public enum AppUpdater {
     }
 
     /// The right app, in the right version, with every file as it was signed.
-    static func check(_ app: URL, version: AppVersion, identifier: String?) throws {
-        let info = NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist"))
-        guard let found = info?["CFBundleIdentifier"] as? String, found == identifier else { throw Problem.wrongApp("another app") }
-        guard (info?["CFBundleShortVersionString"] as? String).flatMap(AppVersion.init) == version else { throw Problem.wrongApp("another version") }
+    static func check(_ app: URL, version: AppVersion, replacing target: URL) throws {
+        guard let found = info(of: app)?["CFBundleIdentifier"] as? String, found == info(of: target)?["CFBundleIdentifier"] as? String else { throw Problem.wrongApp("another app") }
+        guard self.version(of: app).flatMap(AppVersion.init) == version else { throw Problem.wrongApp("another version") }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &code) == errSecSuccess, let code,
               SecStaticCodeCheckValidity(code, SecCSFlags(rawValue: kSecCSCheckAllArchitectures | kSecCSCheckNestedCode | kSecCSStrictValidate), nil) == errSecSuccess

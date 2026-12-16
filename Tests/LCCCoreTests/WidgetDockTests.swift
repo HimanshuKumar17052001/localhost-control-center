@@ -24,7 +24,7 @@ final class WidgetDockTests: XCTestCase {
     /// Wherever it is, the pill, the toast and the tallest panel are on the screen, clear of
     /// the menu bar and the Dock, and in the window that draws them.
     func testEverythingStaysOnTheScreenAtEveryPlace() {
-        for area in [visible, CGRect(x: -1280, y: 200, width: 1280, height: 660), CGRect(x: 0, y: 0, width: 5120, height: 2850)] {
+        for area in [visible, CGRect(x: 0, y: 70, width: 1024, height: 504), CGRect(x: -1280, y: 200, width: 1280, height: 660), CGRect(x: 0, y: 0, width: 5120, height: 2850)] {
             for edge in WidgetPlace.Edge.allCases {
                 for step in 0...20 {
                     let layout = layout(edge, CGFloat(step) / 20, visible: area)
@@ -39,8 +39,10 @@ final class WidgetDockTests: XCTestCase {
                         XCTAssertEqual(shape.hitRects(windowFrame: layout.windowFrame), [layout.onScreen(rect)])
                     }
                     // The panel opens where the pill is, not beside it.
-                    let panel = layout.panelShape(contentHeight: 900).floatingRect!
-                    XCTAssertTrue(panel.insetBy(dx: -0.01, dy: -0.01).contains(layout.pill), "\(edge) \(step)")
+                    for height in [60, 203, 900] {
+                        let panel = layout.panelShape(contentHeight: CGFloat(height)).floatingRect!
+                        XCTAssertTrue(panel.insetBy(dx: -0.01, dy: -0.01).contains(layout.pill), "\(edge) \(step) \(height)")
+                    }
                 }
             }
         }

@@ -49,6 +49,8 @@ final class NotchState: ObservableObject {
     @Published var edge: WidgetPlace.Edge?
     /// The panel stands on the pill there and grows up.
     @Published var growsUp = false
+    /// The room it has there.
+    @Published var panelHeightLimit = CGFloat.infinity
 
     var notchHeight: CGFloat { geometry.notchHeight }
     var menuBarHeight: CGFloat { geometry.menuBarHeight }

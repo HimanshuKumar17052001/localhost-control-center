@@ -35,6 +35,9 @@ final class TerminalTextTests: XCTestCase {
         XCTAssertEqual(text.lines.count, TerminalText.maxLines)
         XCTAssertEqual(text.lines.last, "line 1000")
         XCTAssertEqual(text.dropped, 600)
+        XCTAssertEqual(text.tail(2).lines, ["line 999", "line 1000"])
+        XCTAssertEqual(text.tail(2).dropped, 998)
+        XCTAssertEqual(text.tail(1_000), text)
         text.append(Data(repeating: 0x61, count: 100_000))
         XCTAssertLessThan(text.text.count, 10_000)
     }
@@ -84,9 +87,14 @@ final class QuickCommandTextTests: XCTestCase {
     func testWhatAPastedBlockBecomes() {
         XCTAssertEqual(QuickCommand.clean("  npm test \n"), "npm test")
         XCTAssertEqual(QuickCommand.clean("$ cd shop\r\n$ npm i\r\n"), "cd shop\nnpm i")
-        XCTAssertEqual(QuickCommand.clean("# install\nnpm i  \n\n  # don't\nnpm test"), "npm i\nnpm test")
+        XCTAssertEqual(QuickCommand.clean("# install\n\nnpm i\n\n  # don't\nnpm test"), "npm i\n\n  # don't\nnpm test", "only before the first command")
+        XCTAssertEqual(QuickCommand.lineCount("# install\n\nnpm i\n\n  # don't\nnpm test"), 2)
+        XCTAssertEqual(QuickCommand.lineCount("  \n"), 0)
+        let message = "git commit -m \"Add login\n\n#42 fix the redirect\n- keeps the query\""
+        XCTAssertEqual(QuickCommand.clean(message), message, "a quoted text keeps its blank lines and its #")
         XCTAssertEqual(QuickCommand.clean("# install\n$ npm i\n$ npm test"), "npm i\nnpm test")
-        XCTAssertEqual(QuickCommand.clean("# a\n# b"), "")
+        XCTAssertEqual(QuickCommand.clean("# a\n# b"), "# a\n# b")
+        XCTAssertEqual(QuickCommand.lineCount("# a\n# b"), 0)
         XCTAssertEqual(QuickCommand.clean("echo '$ x'"), "echo '$ x'")
         XCTAssertEqual(QuickCommand.clean("cat <<EOF\n# kept\n\nEOF"), "cat <<EOF\n# kept\n\nEOF")
     }
@@ -190,16 +198,45 @@ final class QuickCommandRunTests: XCTestCase {
         XCTAssertEqual(try output("f() {\n  false\n  print = in\n}\nf"), "= in", "only a whole command's failure stops the run")
         XCTAssertEqual(try output("cat <<EOF\n= one\n# = two\nEOF\nprint = after"), "= one|= after")
         XCTAssertEqual(try output("# don't stop here\nprint = x # it's fine\nprint = y"), "= x|= y")
+        XCTAssertTrue(try run("print \"a\n\n#42 b\"\nprint c").text.hasSuffix("\"\na\n\n#42 b\n$ print c\nc"), "quoted lines stay whole")
+        XCTAssertEqual(try output("true || # keep it\n  print = never\nprint = next"), "= next", "a comment after || does not end it")
         // An open quote: zsh says so, and nothing ran.
         XCTAssertEqual(try output("print = x\nprint \"= y"), "")
     }
 
-    func testAnAliasInALaterLineDoesNotHideAClusterChange() throws {
-        XCTAssertEqual(try run("print one\nk delete pod web-1").end, .refused(.cluster), "found before anything runs")
-        // Set up by the lines themselves, so only the line's own turn can tell.
-        let result = try run("alias z=kubectl\nz delete pod web-1")
-        XCTAssertEqual(result.end, .exited(1))
-        XCTAssertTrue(result.text.hasSuffix("where you can check the context first."), result.text)
+    /// Every way to hide a change from the check, against a stand-in kubectl: it must never
+    /// be called with one.
+    func testNoChangeReachesTheClusterHoweverItIsWritten() throws {
+        let bin = home.appendingPathComponent("bin"), calls = home.appendingPathComponent("calls").path
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        for tool in ["kubectl", "helm", "tsh"] {
+            let url = bin.appendingPathComponent(tool)
+            try Data("#!/bin/sh\necho \"\(tool) $*\" >> '\(calls)'\necho \"\(tool) ran: $*\"\n".utf8).write(to: url)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        }
+        let rc = "path=('\(bin.path)' $path)\nalias k=kubectl\nalias t='tsh kubectl'\nmine() { kubectl \"$@\" }\nhelm() { print wrapped; command helm \"$@\" }\n"
+        try Data(rc.utf8).write(to: home.appendingPathComponent(".zshrc"))
+        let commands = [
+            "# Don't run this twice\nkubectl apply -f - <<EOF\nx\nEOF",
+            "cat > pod.yaml <<EOF\n# don't edit\nEOF\nkubectl apply -f pod.yaml",
+            "for p in a b; do # it's ok\n  kubectl delete pod $p\ndone",
+            "print hi # it's fine\nkubectl delete pod x", "print hi # it's fine\nk delete pod x", "print hi # it's fine\nt delete pod x",
+            "alias z=kubectl\nz delete pod web-1", "mine delete pod x", "x=$(kubectl delete pod x); print $x", "f() { kubectl delete pod x }; f",
+            "case a in\n  a) kubectl delete pod x ;;\nesac", "for p (a b) kubectl delete pod $p", "K=kubectl\n$K delete pod x", ">/dev/stdout kubectl delete pod x",
+            "helm upgrade api .", "H=helm; $H upgrade api .", "K=tsh; $K kubectl delete pod x", "kubectl get pods | while read p; do k delete pod $p; done",
+            "print \"it's\"; print 'a\n'; kubectl scale deploy/x --replicas=0",
+        ]
+        for command in commands {
+            let result = try run(QuickCommand.clean(command))
+            let made = (try? String(contentsOfFile: calls, encoding: .utf8)) ?? ""
+            for verb in ["delete", "apply", "upgrade", "scale"] { XCTAssertFalse(made.contains(verb), "\(command)\n\(made)") }
+            if !command.hasPrefix("x=$(") { XCTAssertNotEqual(result.end, .exited(0), command) }
+            try? FileManager.default.removeItem(atPath: calls)
+        }
+        // Reading still works, through the user's own wrappers too.
+        XCTAssertEqual(try run("kubectl get pods -n 'a b'").text, "kubectl ran: get pods -n a b")
+        XCTAssertEqual(try run("t get pods; mine logs x").text, "tsh ran: kubectl get pods\nkubectl ran: logs x")
+        XCTAssertEqual(try run("helm list").text, "wrapped\nhelm ran: list")
     }
 
     func testTheShellSaysWhereItEnded() throws {
@@ -230,7 +267,7 @@ final class QuickCommandRunTests: XCTestCase {
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker), "no part of the line ran")
         // Without the check, nothing runs.
-        XCTAssertEqual(try run("print x", hook: "/nowhere").end, .notRun("The shell could not check the command, so it was not run."))
+        XCTAssertEqual(try run("print x", hook: "/nowhere").end, .refused(.unchecked))
         XCTAssertEqual(try run("print x", folder: "gone").end, .notRun("The folder is gone or can't be opened."))
     }
 

@@ -34,22 +34,30 @@ final class WidgetMover {
 
     func start() {
         guard monitor == nil else { return }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]) { [weak self] event in
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .mouseMoved, .keyDown]) { [weak self] event in
             guard let self else { return event }
             return self.handle(event)
         }
     }
 
-    /// Displays changed under it.
-    func cancel() {
+    /// Something else decides where it goes (a display change, the Position menu): the
+    /// hand lets go without a drop.
+    func abandon() {
         guard case .moving = phase else { return }
-        finish(nil, next: .ignoring)
+        phase = .ignoring
+        landing = nil
+        outline.hide()
     }
 
-    /// Nil swallows the event.
-    private func handle(_ event: NSEvent) -> NSEvent? {
+    /// Nil swallows the event. (Tests call it directly.)
+    func handle(_ event: NSEvent) -> NSEvent? {
         let point = WidgetMover.location(of: event)
         switch (event.type, phase) {
+        case (.mouseMoved, .moving), (.leftMouseDown, .moving):
+            // The button is up, or down again: its release went elsewhere (the screen
+            // locked, a dialog opened). It lands where it is.
+            finish(landing, next: .idle)
+            return nil
         case (.leftMouseDown, _):
             phase = .idle
             if event.window === window, handle()?.contains(point) == true {
@@ -88,7 +96,7 @@ final class WidgetMover {
 
     /// On the screen. Not from the event's place in the window, which is moving.
     private static func location(of event: NSEvent) -> CGPoint {
-        guard event.type != .keyDown, let place = event.cgEvent?.location, let top = NSScreen.screens.first?.frame.maxY else { return NSEvent.mouseLocation }
+        guard event.type != .keyDown, event.type != .mouseMoved, let place = event.cgEvent?.location, let top = NSScreen.screens.first?.frame.maxY else { return NSEvent.mouseLocation }
         return CGPoint(x: place.x, y: top - place.y)
     }
 
