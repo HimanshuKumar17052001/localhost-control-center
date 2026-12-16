@@ -59,6 +59,7 @@ sealed class Widget : Window
         body.PreviewMouseLeftButtonDown += Press;
         PreviewMouseMove += Drag;
         PreviewMouseLeftButtonUp += Release;
+        // The button's release never came (the screen locked, a dialog opened).
         LostMouseCapture += (_, _) => { if (carried) LetGo(false); pressed = false; };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !Panel.RunView.IsTyping) SetOpen(false); };
         SourceInitialized += (_, _) =>
@@ -146,7 +147,7 @@ sealed class Widget : Window
         var parts = new List<UIElement>();
         if (model.Containers is { } containers)
             parts.Add(Counter("", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
-        parts.Add(Counter("", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
+        parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
         if (model.RunBox.Running > 0) parts.Add(Counter("", model.RunBox.Running.ToString(), Ui.Green));
         for (int i = 0; i < parts.Count; i++)
         {
@@ -193,9 +194,12 @@ sealed class Widget : Window
             return;
         }
         bool had = Native.GetForegroundWindow() == handle;
-        Native.SetActivatable(handle, false);
-        if (had && before != 0) Native.SetForegroundWindow(before);
+        var back = before;
         before = 0;
+        Native.SetActivatable(handle, false);
+        System.Windows.Input.Keyboard.ClearFocus();
+        // Once WPF is done moving its own focus, which would bring this window forward again.
+        if (had && back != 0) Dispatcher.BeginInvoke(() => Native.SetForegroundWindow(back), DispatcherPriority.ContextIdle);
     }
 
     bool IsUnderPointer()
@@ -211,7 +215,9 @@ sealed class Widget : Window
     /// Ten times a second: whether the pointer came or went, and what is in front.
     void Watch()
     {
-        if (carried || handle == 0) return;
+        if (handle == 0) return;
+        // The keyboard is with another program during a drag, so Esc is asked for.
+        if (carried) { if (Native.IsEscape) { LetGo(false); ReleaseMouseCapture(); } return; }
         var (_, screen, _) = Mine();
         var (fullScreen, maximized) = Native.InFront(screen.Bounds);
         if (fullScreen != hidden)
@@ -266,6 +272,7 @@ sealed class Widget : Window
             if (moved < DragFrom * Native.Scale(handle)) return;
             if (isOpen) { isOpen = model.IsOpen = false; if (Panel.RunView.IsOpen) TakeKeyboard(false); }
             carried = true;
+            _ = Native.IsEscape;
             // A flat pill in the middle of the window, under the pointer.
             layout = new DockLayout(new Place(Edge.Bottom), new Box(0, 0, 1920, 1040));
             DrawPill();

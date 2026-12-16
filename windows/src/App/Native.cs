@@ -29,6 +29,9 @@ static partial class Native
 
     public static bool IsButtonDown => (GetAsyncKeyState(1) & 0x8000) != 0;
 
+    /// Esc is down, or was since this was last asked.
+    public static bool IsEscape => (GetAsyncKeyState(27) & 0x8001) != 0;
+
     /// How much of a display the window in front takes: all of it (a film, a game), or all
     /// but the taskbar, with its title bar or tabs where the widget is.
     public static (bool FullScreen, bool Maximized) InFront(System.Drawing.Rectangle display)

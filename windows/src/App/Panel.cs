@@ -130,9 +130,9 @@ sealed class Panel : Grid
         Draw(ports, $"{folds}|{asking}|{(list is null ? "?" : string.Join(';', list.Select(item => $"{item.Port},{item.Pid},{item.Program},{item.OnNetwork},{item.Owner}")))}", () =>
             Section(ports, "Ports", list?.Count.ToString(), () =>
             {
-                if (list is null) { Plain(ports, "", "Looking…"); return; }
+                if (list is null) { Plain(ports, "\uEC05", "Looking…"); return; }
                 var mine = list.Where(item => item.Owner is Owner.Mine or Owner.Runtime or Owner.Other).OrderBy(item => item.Port >= 49152).ThenBy(item => item.Port).ToList();
-                if (mine.Count == 0) Plain(ports, "", "Nothing of yours is listening");
+                if (mine.Count == 0) Plain(ports, "\uEC05", "Nothing of yours is listening");
                 foreach (var item in mine) ports.Children.Add(PortRow(item));
                 var system = list.Where(item => item.Owner == Owner.System).ToList();
                 if (system.Count > 0)

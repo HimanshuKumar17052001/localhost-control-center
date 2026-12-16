@@ -14,6 +14,8 @@ public static class U {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool SystemParametersInfo(uint what, uint n, string s, uint how);
+  [DllImport("user32.dll")] public static extern bool SetSysColors(int n, int[] which, int[] colors);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
 }
 '@
@@ -66,6 +68,8 @@ Get-Process WWAHost, CloudExperienceHost*, UserOOBEBroker -ErrorAction Ignore | 
 Start-Sleep 2; (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 1
 for ($i = 0; $i -lt 5 -and (Front) -in 'Search', 'Start'; $i++) { Key 27; Start-Sleep 1 }
 
+# A plain background: the widget is found by its color, which a picture may hold as well.
+[void][U]::SystemParametersInfo(20, 0, '', 0); [void][U]::SetSysColors(1, @(1), @(0x806040))
 $data = Join-Path $Out 'data'
 trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Content "$data\errors.txt" | Select-Object -First 25 | Write-Host }; Write-Host "app running: $(-not $app.HasExited)"; break }
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
@@ -106,9 +110,10 @@ Press '^Close the run box$'; Check 'the keyboard goes back' ((Front) -ne 'Localh
 # Ports and containers
 Press '^Stop python on port 3000$'; Check 'it asks first' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
 Press '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
+if ((Get-Command docker -ErrorAction Ignore) -and $os.BuildNumber -eq 26100) { docker pull -q mcr.microsoft.com/windows/nanoserver:ltsc2025 | Out-Null }
 $image = docker images -q 2>$null | Select-Object -First 1
 if ($image) {
-  docker create --name lcc-test $image cmd /c ping -t localhost | Out-Null
+  docker create --name lcc-test $image ping -t localhost | Out-Null
   Check 'a container is listed' (Until 15 { One '^Start lcc-test$' }); Press '^Start lcc-test$'
   Check 'it starts' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'true' -and (One '^Stop lcc-test$') }); Shot 'containers'
   Press '^Stop lcc-test$'; Press '^Stop lcc-test now$'; Check 'it stops' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'false' }); docker rm -f lcc-test | Out-Null
