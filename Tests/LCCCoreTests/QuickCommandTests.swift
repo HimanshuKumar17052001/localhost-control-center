@@ -124,12 +124,16 @@ final class QuickCommandRunTests: XCTestCase {
         home = FileManager.default.temporaryDirectory.appendingPathComponent("lcc-run-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: home.appendingPathComponent("my project"), withIntermediateDirectories: true)
         try Data("print 'welcome banner'\nalias k='tsh kubectl'\nalias hi='print hello'\ncd /\n".utf8).write(to: home.appendingPathComponent(".zshrc"))
+        let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
+        try FileManager.default.createDirectory(at: home.appendingPathComponent("App Support"), withIntermediateDirectories: true)
+        hook = home.appendingPathComponent("App Support/lcc.zsh").path
+        try FileManager.default.copyItem(atPath: shell.appendingPathComponent("lcc.zsh").path, toPath: hook)
+        try ClusterGuard.install(from: shell.appendingPathComponent("lcc-guard.zsh"), besideHook: hook)
     }
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: home) }
 
-    private static let hook = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("shell/lcc.zsh").path
+    private var hook = ""
 
     private final class Box: @unchecked Sendable {
         var text = TerminalText()
@@ -137,9 +141,9 @@ final class QuickCommandRunTests: XCTestCase {
         var folder: String?
     }
 
-    private func start(_ command: String, hook: String = QuickCommandRunTests.hook, folder: String = "my project", box: Box, done: XCTestExpectation) throws -> CommandRun {
+    private func start(_ command: String, hook: String? = nil, folder: String = "my project", box: Box, done: XCTestExpectation) throws -> CommandRun {
         let output = QuickCommand.Output()
-        var environment = QuickCommand.environment(command: command, folder: home.appendingPathComponent(folder).path, hook: hook, key: output.key, inherited: [:])
+        var environment = QuickCommand.environment(command: command, folder: home.appendingPathComponent(folder).path, hook: hook ?? self.hook, key: output.key, inherited: [:])
         environment["HOME"] = home.path
         return try CommandRun(executable: "/bin/zsh", arguments: ["-lic", QuickCommand.script], environment: environment, folder: "/", onOutput: {
             if output.take($0) { box.text = output.text }
@@ -151,7 +155,7 @@ final class QuickCommandRunTests: XCTestCase {
         })
     }
 
-    private func run(_ command: String, hook: String = QuickCommandRunTests.hook, folder: String = "my project") throws -> (text: String, end: QuickCommand.End?, folder: String?) {
+    private func run(_ command: String, hook: String? = nil, folder: String = "my project") throws -> (text: String, end: QuickCommand.End?, folder: String?) {
         let (box, done) = (Box(), expectation(description: command))
         let run = try start(command, hook: hook, folder: folder, box: box, done: done)
         wait(for: [done], timeout: 20)
@@ -199,7 +203,9 @@ final class QuickCommandRunTests: XCTestCase {
         XCTAssertEqual(try output("cat <<EOF\n= one\n# = two\nEOF\nprint = after"), "= one|= after")
         XCTAssertEqual(try output("# don't stop here\nprint = x # it's fine\nprint = y"), "= x|= y")
         XCTAssertTrue(try run("print \"a\n\n#42 b\"\nprint c").text.hasSuffix("\"\na\n\n#42 b\n$ print c\nc"), "quoted lines stay whole")
-        XCTAssertEqual(try output("true || # keep it\n  print = never\nprint = next"), "= next", "a comment after || does not end it")
+        for pause in [" # keep it", "\n  # first time only", "\n"] {
+            XCTAssertEqual(try output("true ||\(pause)\n  print = never\nprint = next"), "= next", "nothing after || ends it but its command")
+        }
         // An open quote: zsh says so, and nothing ran.
         XCTAssertEqual(try output("print = x\nprint \"= y"), "")
     }
@@ -214,29 +220,49 @@ final class QuickCommandRunTests: XCTestCase {
             try Data("#!/bin/sh\necho \"\(tool) $*\" >> '\(calls)'\necho \"\(tool) ran: $*\"\n".utf8).write(to: url)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
         }
-        let rc = "path=('\(bin.path)' $path)\nalias k=kubectl\nalias t='tsh kubectl'\nmine() { kubectl \"$@\" }\nhelm() { print wrapped; command helm \"$@\" }\n"
+        // Aliases, wrappers and a lazy completion, as people write them.
+        let rc = """
+        path=('\(bin.path)' $path)
+        alias k=kubectl
+        alias t='tsh kubectl'
+        mine() { kubectl "$@" }
+        direct() { command kubectl "$@" }
+        staging() { KUBECONFIG=/dev/null env X=1 kubectl "$@" }
+        helm() { unfunction "$0"; source <(helm completion zsh | grep nothing); $0 "$@" }
+
+        """
         try Data(rc.utf8).write(to: home.appendingPathComponent(".zshrc"))
+        try Data("#!/bin/sh\nkubectl delete pod x\n".utf8).write(to: home.appendingPathComponent("my project/deploy.sh"))
+        let real = bin.appendingPathComponent("kubectl").path
         let commands = [
             "# Don't run this twice\nkubectl apply -f - <<EOF\nx\nEOF",
             "cat > pod.yaml <<EOF\n# don't edit\nEOF\nkubectl apply -f pod.yaml",
             "for p in a b; do # it's ok\n  kubectl delete pod $p\ndone",
             "print hi # it's fine\nkubectl delete pod x", "print hi # it's fine\nk delete pod x", "print hi # it's fine\nt delete pod x",
-            "alias z=kubectl\nz delete pod web-1", "mine delete pod x", "x=$(kubectl delete pod x); print $x", "f() { kubectl delete pod x }; f",
-            "case a in\n  a) kubectl delete pod x ;;\nesac", "for p (a b) kubectl delete pod $p", "K=kubectl\n$K delete pod x", ">/dev/stdout kubectl delete pod x",
-            "helm upgrade api .", "H=helm; $H upgrade api .", "K=tsh; $K kubectl delete pod x", "kubectl get pods | while read p; do k delete pod $p; done",
-            "print \"it's\"; print 'a\n'; kubectl scale deploy/x --replicas=0",
+            "alias z=kubectl\nz delete pod web-1", "alias kp='env FOO=prod kubectl'\nkp delete pod x",
+            "mine delete pod x", "direct delete pod x", "staging delete pod x", "x=$(kubectl delete pod x) && print $x",
+            "f() { kubectl delete pod x }; f", "f() { command kubectl delete pod x }; f", "=kubectl delete pod x", "$commands[kubectl] delete pod x",
+            "K='\(real)'\n$K delete pod x", "f() { '\(real)' delete pod x }; f", "K=$(which kubectl)\n$K delete pod x",
+            "case a in\n  a) kubectl delete pod x ;;\nesac", "for p (a b) kubectl delete pod $p", "for p (a b) env FOO=1 kubectl delete pod $p",
+            "K=kubectl\n$K delete pod x", ">/dev/stdout kubectl delete pod x", "print x | xargs kubectl delete pod", "bash -c 'kubectl delete pod x'", "sh deploy.sh",
+            "helm upgrade api .", "H=helm; $H upgrade api .", "helm list\nH=helm\n$H upgrade api .", "K=tsh; $K kubectl delete pod x",
+            "kubectl get pods | while read p; do k delete pod $p; done", "print \"it's\"; print 'a\n'; kubectl scale deploy/x --replicas=0",
         ]
         for command in commands {
             let result = try run(QuickCommand.clean(command))
             let made = (try? String(contentsOfFile: calls, encoding: .utf8)) ?? ""
             for verb in ["delete", "apply", "upgrade", "scale"] { XCTAssertFalse(made.contains(verb), "\(command)\n\(made)") }
-            if !command.hasPrefix("x=$(") { XCTAssertNotEqual(result.end, .exited(0), command) }
+            XCTAssertNotEqual(result.end, .exited(0), command)
             try? FileManager.default.removeItem(atPath: calls)
         }
-        // Reading still works, through the user's own wrappers too.
-        XCTAssertEqual(try run("kubectl get pods -n 'a b'").text, "kubectl ran: get pods -n a b")
-        XCTAssertEqual(try run("t get pods; mine logs x").text, "tsh ran: kubectl get pods\nkubectl ran: logs x")
-        XCTAssertEqual(try run("helm list").text, "wrapped\nhelm ran: list")
+        // Reading still works, through the user's own wrappers too, with every argument as
+        // it was given.
+        XCTAssertEqual(try run("kubectl get pods -n 'a  b' \"it's\" '*' ''").text, "kubectl ran: get pods -n a  b it's * ")
+        XCTAssertEqual(try run("t get pods; mine logs x; direct get x; staging top").text, "tsh ran: kubectl get pods\nkubectl ran: logs x\nkubectl ran: get x\nkubectl ran: top")
+        XCTAssertEqual(try run("helm list; helm list").text, "helm ran: list\nhelm ran: list")
+        XCTAssertEqual(try run("K=$(which kubectl)\n$K get pods | tr a-z A-Z").text.components(separatedBy: "\n").last, "KUBECTL RAN: GET PODS")
+        XCTAssertEqual(try run("tsh login --proxy x; kubectl").text, "tsh ran: login --proxy x\nkubectl ran: ")
+        XCTAssertEqual(try run("oc get pods").end, .exited(127), "a tool that is not installed still isn't")
     }
 
     func testTheShellSaysWhereItEnded() throws {
@@ -268,6 +294,8 @@ final class QuickCommandRunTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker), "no part of the line ran")
         // Without the check, nothing runs.
         XCTAssertEqual(try run("print x", hook: "/nowhere").end, .refused(.unchecked))
+        try FileManager.default.removeItem(atPath: ClusterGuard.folder(besideHook: hook) + "/helm")
+        XCTAssertEqual(try run("print x").end, .refused(.unchecked), "a stand-in is missing")
         XCTAssertEqual(try run("print x", folder: "gone").end, .notRun("The folder is gone or can't be opened."))
     }
 

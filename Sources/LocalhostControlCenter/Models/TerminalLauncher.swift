@@ -28,7 +28,7 @@ enum TerminalLauncher {
     }
 
     static func run(
-        _ command: String, in directory: String?, runDirectory: String = AppPaths.runDirectory,
+        _ command: String, in directory: String?, runDirectory: String = AppPaths.runDirectory, hook: String = AppPaths.installedHookPath,
         open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) throws {
         if let directory {
@@ -42,7 +42,7 @@ enum TerminalLauncher {
         }
         try FileManager.default.createDirectory(atPath: runDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = URL(fileURLWithPath: runDirectory).appendingPathComponent("lcc-\(UUID().uuidString).command")
-        try Data(script(command: command, directory: directory).utf8).write(to: url, options: .withoutOverwriting)
+        try Data(script(command: command, directory: directory, hook: hook).utf8).write(to: url, options: .withoutOverwriting)
         do {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
             guard open(url) else { throw LaunchError.couldNotOpen }
@@ -100,14 +100,16 @@ enum TerminalLauncher {
         _lcc_run=$1
         shift
         (( ${+functions[_lcc_prod_changes]} )) || source \(quote(hook)) 2>/dev/null
-        if (( ${+functions[_lcc_prod_changes]} )); then
-            \(ClusterGuard.script)
-            if _lcc_changes "$_lcc_run"; then
-                builtin print -ru2 -- 'Not run: this may change a cluster. Check the context below, then run it yourself.'
-                exit 1
-            fi
-            _lcc_guard
+        \(ClusterGuard.script)
+        if (( ! ${+functions[_lcc_prod_changes]} )) || ! _lcc_guard \(quote(ClusterGuard.folder(besideHook: hook))); then
+            builtin print -ru2 -- 'Not run: it could not be checked whether this changes a cluster. Open Localhost Control Center again, or run it yourself below.'
+            exit 1
         fi
+        if _lcc_changes "$_lcc_run"; then
+            builtin print -ru2 -- 'Not run: this may change a cluster. Check the context below, then run it yourself.'
+            exit 1
+        fi
+        export LCC_GUARD_SHELL=$$
         [[ $_lcc_run == *$'\\n'* ]] && setopt err_exit interactive_comments
         eval "$_lcc_run"
         """

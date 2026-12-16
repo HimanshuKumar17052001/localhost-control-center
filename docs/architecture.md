@@ -38,7 +38,8 @@ Sources/
     Views/     the strip, toasts, the panel and its sections; NotchStyle
                (colors, type, rows, buttons)
 Tests/         XCTest suites for LCCCore, the zsh scripts and the stores
-shell/         lcc.zsh (the command hook), lcc-agent.zsh (the agent helper)
+shell/         lcc.zsh (the command hook), lcc-agent.zsh (the agent helper),
+               lcc-guard.zsh (stand-ins for kubectl and the like)
 scripts/       build-app.sh, package-release.sh, dev-signing.sh
 ```
 
@@ -68,7 +69,7 @@ The polls (`lsof`, Docker, kubeconfig, AWS) run off the main thread and publish 
 **The run box** starts `zsh -lic` in a session of its own (`CommandRun`), with a terminal device for its output only. Programs print line by line, and one that asks for input fails instead of waiting. Before the command runs, the hook's own check (`_lcc_prod_changes`) reads it with the shell's aliases; without that check, nothing runs.
 
 - **Several lines** run one by one in the same shell: lines are added up until zsh can parse them (`functions[name]=…` fails on half a loop), and the first part that fails ends the run. Text with a here-document can't be split that way and runs under `err_exit`.
-- **Cluster changes** are caught twice. The text is read first, as a whole and line by line, since a quote in a comment would hide what follows it. Then `kubectl`, `helm`, `tsh` and the like are functions in that shell that read their real arguments (`ClusterGuard`), so a function, a loop or a variable can't hide one. The terminal windows the app opens have the same guard.
+- **Cluster changes** are caught twice. The text is read first, as a whole and line by line, since a quote in a comment would hide what follows it. Then stand-ins for `kubectl`, `helm`, `tsh` and the like (`shell/lcc-guard.zsh`, installed by `ClusterGuard`) come first on that shell's `PATH`. They read the real arguments and either run the real tool or refuse, however it was called: from a function, through a variable, by `command`, `env` or `xargs`, or in a script. The terminal windows the app opens have them too, but there they let scripts through.
 - **The folder afterwards** comes from the shell, in a marker after the output. The marker holds a key that is new for every run, so nothing a command prints can pass for one.
 
 ## Updates

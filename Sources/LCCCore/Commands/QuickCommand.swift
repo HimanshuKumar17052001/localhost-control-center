@@ -106,8 +106,8 @@ public enum QuickCommand {
 
     /// A login shell with the user's aliases and PATH. Before the command runs, the
     /// hook's own check reads it with aliases expanded, so `k delete …` is caught when k
-    /// means kubectl; when that check is missing nothing runs. ClusterGuard then watches
-    /// the tools themselves. Interactive zsh ignores SIGTERM: the trap makes Stop end the
+    /// means kubectl; when that check is missing nothing runs. ClusterGuard's stand-ins then
+    /// watch the tools themselves. Interactive zsh ignores SIGTERM: the trap makes Stop end the
     /// line instead of going on to its next part.
     ///
     /// Several lines run in order, each shown before its output as a terminal does, and
@@ -125,7 +125,7 @@ public enum QuickCommand {
     (( ${+functions[_lcc_prod_changes]} )) || { _lcc_mark unchecked; exit 1 }
     \(ClusterGuard.script)
     _lcc_changes "$LCC_RUN_COMMAND" && { _lcc_mark cluster; exit 1 }
-    _lcc_guard
+    _lcc_guard "${LCC_RUN_HOOK:h}/guard" || { _lcc_mark unchecked; exit 1 }
     _lcc_mark start
     _lcc_run=$LCC_RUN_COMMAND
     unset LCC_RUN_COMMAND LCC_RUN_FOLDER LCC_RUN_HOOK LCC_RUN_KEY
@@ -150,7 +150,7 @@ public enum QuickCommand {
             [[ -z $_lcc_part && ${_lcc_line//[[:blank:]]/} == (|'#'*) ]] && continue
             _lcc_part+=$_lcc_line
             # Its words without comments: "test -f x || # or else" goes on, too.
-            _lcc_words=(${(Z:C:)_lcc_part})
+            _lcc_words=(${(Z:Cn:)_lcc_part})
             if [[ $_lcc_part == *\\\\ || ${_lcc_words[-1]-} == ('&&'|'||') ]] || ! _lcc_reads "$_lcc_part"; then
                 _lcc_part+=$'\\n'
                 continue

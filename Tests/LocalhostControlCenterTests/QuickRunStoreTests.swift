@@ -7,8 +7,14 @@ import XCTest
 /// what it only lets the user copy.
 @MainActor
 final class QuickRunStoreTests: XCTestCase {
-    private static let hook = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .deletingLastPathComponent().appendingPathComponent("shell/lcc.zsh").path
+    private static let hook: String = {
+        let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
+        let hook = FileManager.default.temporaryDirectory.appendingPathComponent("lcc-support-\(getpid())/lcc.zsh").path
+        try? FileManager.default.createDirectory(atPath: (hook as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try? FileManager.default.copyItem(atPath: shell.appendingPathComponent("lcc.zsh").path, toPath: hook)
+        try? ClusterGuard.install(from: shell.appendingPathComponent("lcc-guard.zsh"), besideHook: hook)
+        return hook
+    }()
     private var folder = ""
     private var inTerminal: [String] = []
     private var finished: [CommandEvent] = []
@@ -21,6 +27,11 @@ final class QuickRunStoreTests: XCTestCase {
     }
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(atPath: folder) }
+
+    override class func tearDown() {
+        try? FileManager.default.removeItem(atPath: (hook as NSString).deletingLastPathComponent)
+        super.tearDown()
+    }
 
     private func makeStore() -> QuickRunStore {
         let store = QuickRunStore(hook: QuickRunStoreTests.hook, terminal: { [unowned self] command, _ in inTerminal.append(command) })

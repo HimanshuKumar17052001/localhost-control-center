@@ -238,7 +238,7 @@ Commands run in zsh with your `~/.zshrc`, so your aliases work, and are listed i
 
 **What it won't run:**
 
-- **Commands that may change a Kubernetes cluster** (`kubectl delete`, `helm upgrade`, also behind an alias, in a function or loop, or in the middle of a block) are offered for copying only, so you can check the context in your terminal first. What another program starts (a script, `make deploy`, `bash -c`) can't be seen from here.
+- **Commands that may change a Kubernetes cluster** (`kubectl delete`, `helm upgrade`, also behind an alias or in the middle of a block) are offered for copying only, so you can check the context in your terminal first. When a function, a script or `make deploy` turns out to call one, that call is refused and the command fails there. In a terminal window opened by the app, scripts may change a cluster as usual.
 - **Programs that need a real terminal** (`vim`, `top`, `ssh`, `sudo`, an agent) get **Run in Terminal** instead. A command that asks a question here gets no answer, so it usually fails right away.
 - **Folders macOS guards** (Desktop, Documents, Downloads and others) also get **Run in Terminal**, and their contents aren't listed. If a command itself reads one of those folders, macOS asks for access on behalf of Localhost Control Center.
 

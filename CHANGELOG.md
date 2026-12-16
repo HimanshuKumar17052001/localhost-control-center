@@ -23,7 +23,7 @@ Updates install themselves without a terminal, the run box runs several commands
 
 ### Fixed
 
-- **Nothing hides a cluster change from the run box any more.** An apostrophe in a comment, a function or a variable could keep the check from seeing a `kubectl delete`. Run in Terminal, Re-run and bookmarks now check with your shell's aliases, too.
+- **Nothing hides a cluster change from the run box any more.** An apostrophe in a comment, a function, a variable or a script could keep the check from seeing a `kubectl delete`. Run in Terminal, Re-run and bookmarks now check with your shell's aliases, too.
 - **Commands from the run box never outlive the app**, also when it is ended with `kill`.
 - **Long output no longer slows the panel down** while a command runs.
 - **Without a notch, the strip stays on the main display** (the one with the menu bar) instead of moving to another one when displays change.

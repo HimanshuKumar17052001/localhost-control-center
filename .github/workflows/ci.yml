@@ -43,7 +43,7 @@ jobs:
           swift --version
 
       - name: Check that the zsh hook parses
-        run: zsh -n shell/lcc.zsh && zsh -n shell/lcc-agent.zsh
+        run: zsh -n shell/lcc.zsh && zsh -n shell/lcc-agent.zsh && zsh -n shell/lcc-guard.zsh
 
       - name: Build
         run: swift build

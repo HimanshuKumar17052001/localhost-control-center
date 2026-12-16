@@ -1,18 +1,37 @@
 import Foundation
 
-/// zsh code that keeps a shell started by the app from changing a Kubernetes cluster. It
-/// needs the hook's `_lcc_prod_changes`, which reads a command line with the shell's
-/// aliases expanded.
+/// Keeps the shells that the app starts from changing a Kubernetes cluster.
 ///
-/// Reading a line is not enough: a quote in a comment or a here-document hides what comes
-/// after it, and a function, a loop or a variable can put the command together. So the
-/// tools themselves are functions here that read their real arguments first. What another
-/// program starts (a script, make, `bash -c`) is out of reach.
+/// A command is read before it runs, with the shell's aliases (`_lcc_changes`, from the
+/// hook's own check). Reading is not enough: a function, a variable or a quote in a comment
+/// can hide what a line does. So those shells also have stand-ins for the tools first on
+/// their PATH (shell/lcc-guard.zsh), which read the real arguments however the tool is
+/// called: from a function, by `command`, `env` or `xargs`, or in a script.
 public enum ClusterGuard {
-    static let message = "Not run: this may change a cluster. Run it in your terminal, where you can check the context first."
+    /// Tools that can change a cluster, or that bring a kubectl of their own.
+    static let tools = ["kubectl", "kubecolor", "oc", "helm", "helm3", "tsh", "microk8s", "k3s", "minikube"]
+
+    /// The stand-ins' folder, beside the installed hook, which they read.
+    public static func folder(besideHook hook: String) -> String {
+        ((hook as NSString).deletingLastPathComponent as NSString).appendingPathComponent("guard")
+    }
+
+    /// Writes the stand-ins beside the hook: the same script under each tool's name.
+    public static func install(from script: URL, besideHook hook: String) throws {
+        let folder = folder(besideHook: hook)
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let data = try Data(contentsOf: script)
+        for tool in tools {
+            let path = (folder as NSString).appendingPathComponent(tool)
+            // Unchanged ones stay: a shell may be reading one right now.
+            if FileManager.default.contents(atPath: path) != data { try data.write(to: URL(fileURLWithPath: path), options: .atomic) }
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        }
+    }
 
     /// Defines `_lcc_changes <text>`, true when the text, or a line of it, changes a
-    /// cluster; `_lcc_guard` then puts the functions in place.
+    /// cluster, and `_lcc_guard <folder>`, which puts the stand-ins in front and fails when
+    /// one is missing.
     public static let script = """
     _lcc_changes() {
         _lcc_prod_changes "$1" && return 0
@@ -20,26 +39,17 @@ public enum ClusterGuard {
         for line in "${(@f)1}"; do _lcc_prod_changes "$line" && return 0; done
         return 1
     }
-    _lcc_guarded() {
-        if _lcc_prod_changes "${(j: :)${(@q)@}}"; then
-            print -ru2 -- '\(message)'
-            return 1
-        fi
-        local own=_lcc_own_$1
-        if (( ${+functions[$own]} )); then
-            shift
-            $own "$@"
-        else
-            command "$@"
-        fi
-    }
     _lcc_guard() {
-        local tool
-        for tool in kubectl kubecolor oc helm helm3 tsh; do
-            # The user's own wrapper, if there is one, goes on working behind it.
-            (( ${+functions[$tool]} )) && functions[_lcc_own_$tool]=$functions[$tool]
-            functions[$tool]="_lcc_guarded $tool \\"\\$@\\""
+        emulate -L zsh
+        local tool real
+        for tool in \(tools.joined(separator: " ")); do
+            [[ -x $1/$tool ]] || return 1
+            # Called by its full path, too: zsh runs a function of that name first.
+            for real in "${(@f)$(whence -pa -- $tool)}"; do
+                [[ -z $real ]] || functions[$real]="${(q)1}/$tool \\"\\$@\\""
+            done
         done
+        export PATH="$1:$PATH"
     }
     """
 }

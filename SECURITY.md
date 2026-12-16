@@ -47,7 +47,7 @@ Problems worth reporting include:
 - making Re-run or Restart run anything other than the original command line;
 - making Set Up or Remove zsh Hook change anything in `~/.zshrc` other than its comment and its one line, or change it without your confirmation;
 - a worktree or branch removed without your confirmation, or with work in it that is nowhere else;
-- the run box running anything but the commands in its field, running one before Return or Run, text printed by a command changing the folder the next one runs in, or it or a terminal window opened by the app running a `kubectl`, `oc` or `helm` change that the check should catch (what a script or another program starts is out of its reach);
+- the run box running anything but the commands in its field, running one before Return or Run, text printed by a command changing the folder the next one runs in, or it or a terminal window opened by the app running a `kubectl`, `oc` or `helm` change that the check should catch. A program that calls the tool by its full path is out of reach, and so are scripts in terminal windows;
 - the zsh hook running code from an event, a file or a command line;
 - an agent's permission prompt answered without your click on that prompt's card, or an agent socket that another user or a non-hook process can use to get a decision;
 - Connect or Disconnect changing anything in an agent's config other than the app's own entries;
