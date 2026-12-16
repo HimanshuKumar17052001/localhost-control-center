@@ -49,7 +49,31 @@ jobs:
         run: swift build
 
       - name: Test
+        # Shorter than the job, whose own limit would take the log with it.
+        timeout-minutes: 15
         run: swift test
 
       - name: Build the app bundle
         run: ./scripts/build-app.sh --adhoc
+
+  keys:
+    name: Press keys in the app
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build
+        run: |
+          ./scripts/build-app.sh --adhoc
+          swiftc Tests/keys/main.swift -o "$RUNNER_TEMP/keys"
+      - name: Press keys
+        timeout-minutes: 25
+        run: |
+          "$RUNNER_TEMP/keys" build/LocalhostControlCenter.app shots
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: screenshots-keys
+          path: shots/*.png
+          if-no-files-found: ignore
+          retention-days: 7

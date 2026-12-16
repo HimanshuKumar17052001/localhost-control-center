@@ -46,7 +46,7 @@ body:
     attributes:
       label: App version
       description: The first lines of `--diagnose` show it. On Windows, it is in the zip's name.
-      placeholder: "0.6.0"
+      placeholder: "0.6.1"
     validations:
       required: true
   - type: dropdown

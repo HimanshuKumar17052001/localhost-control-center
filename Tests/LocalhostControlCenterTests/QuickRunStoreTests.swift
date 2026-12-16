@@ -157,6 +157,11 @@ final class QuickRunStoreTests: XCTestCase {
         XCTAssertEqual(store.runs, [])
         store.command = "npm\nrun"
         XCTAssertEqual(store.suggestions, [], "a block of lines is not completed")
+
+        store.command = "ls"
+        store.pick(CommandSuggestion(command: String(repeating: "a\n", count: 300), name: "Long", folder: "/usr", isBookmark: true))
+        XCTAssertEqual([store.command, store.folder], ["ls", "/shop"], "too long: nor does its folder come alone")
+        XCTAssertNotNil(store.refused)
     }
 
     // MARK: - Folders
