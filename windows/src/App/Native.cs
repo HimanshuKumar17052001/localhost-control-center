@@ -29,8 +29,9 @@ static partial class Native
 
     public static bool IsButtonDown => (GetAsyncKeyState(1) & 0x8000) != 0;
 
-    /// Esc is down, or was since this was last asked.
-    public static bool IsEscape => (GetAsyncKeyState(27) & 0x8001) != 0;
+    /// While the widget is dragged the keyboard is with another program: Windows hands Esc
+    /// over for that long (WM_HOTKEY).
+    public static void AskForEscape(nint window, bool on) { if (on) RegisterHotKey(window, 1, 0x4000, 27); else UnregisterHotKey(window, 1); }
 
     static string Kind(nint window)
     {
@@ -75,6 +76,8 @@ static partial class Native
     [LibraryImport("user32.dll")] private static partial nint SetWindowLongPtrW(nint window, int index, nint value);
     [LibraryImport("user32.dll")] private static partial uint GetDpiForWindow(nint window);
     [LibraryImport("user32.dll")] private static partial nint MonitorFromPoint(Point point, uint flags);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool RegisterHotKey(nint window, int id, uint modifiers, uint key);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool UnregisterHotKey(nint window, int id);
     [LibraryImport("shcore.dll")] private static partial int GetDpiForMonitor(nint monitor, int kind, out uint x, out uint y);
     [LibraryImport("user32.dll")] private static partial short GetAsyncKeyState(int key);
     [LibraryImport("user32.dll")] public static partial nint GetForegroundWindow();

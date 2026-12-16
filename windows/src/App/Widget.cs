@@ -75,6 +75,7 @@ sealed class Widget : Window
             // WM_MOUSEACTIVATE: a click acts, but takes the keyboard only for the run box.
             HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
             {
+                if (message == 0x0312 && carried) { LetGo(false); ReleaseMouseCapture(); handled = true; }
                 if (message != 0x21 || hasKeyboard) return 0;
                 handled = true;
                 return 3;
@@ -238,9 +239,7 @@ sealed class Widget : Window
     /// Ten times a second: whether the pointer came or went, and what is in front.
     void Watch()
     {
-        if (handle == 0) return;
-        // The keyboard is with another program during a drag, so Esc is asked for.
-        if (carried) { if (Native.IsEscape) { LetGo(false); ReleaseMouseCapture(); } return; }
+        if (handle == 0 || carried) return;
         var (_, screen, _) = Mine();
         NoteFront();
         // What is below the widget changes less often than the pointer moves.
@@ -303,7 +302,7 @@ sealed class Widget : Window
             if (moved < DragFrom * Native.Scale(handle)) return;
             if (isOpen) { isOpen = model.IsOpen = false; TakeKeyboard(false); }
             carried = true;
-            _ = Native.IsEscape;
+            Native.AskForEscape(handle, true);
             // A flat pill in the middle of the window, under the pointer.
             layout = new DockLayout(new Place(Edge.Bottom), new Box(0, 0, 1920, 1040));
             DrawPill();
@@ -327,6 +326,7 @@ sealed class Widget : Window
     void LetGo(bool here)
     {
         (carried, pressed) = (false, false);
+        Native.AskForEscape(handle, false);
         var at = Native.Cursor();
         if (here)
         {

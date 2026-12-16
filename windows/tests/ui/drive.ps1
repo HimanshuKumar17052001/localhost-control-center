@@ -106,11 +106,12 @@ Check 'the port is listed with its program' (Until 20 { One '^Stop python on por
 Check 'and with what runs there' ([bool](One 'http\.server 3000'))
 $before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.BoundingRectangle; To ([int]$r.X + 40) ([int]($r.Y + $r.Height / 2)); Button $true; Button $false; Start-Sleep -m 600
 Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' ($before -eq (Front)) "'$before' -> '$(Front)'"
-Press '^Expand Ports$'
-Close_; $s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
+Write-Host "  front before expanding: $(Front)"; Press '^Expand Ports$'; Write-Host "  after: $(Front)"
+Close_; Write-Host "  after closing: $(Front)"; $s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
 
 # Running commands
 $s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
+Check 'a click on the pill leaves the keyboard alone' ((Front) -eq $before) "'$before' -> '$(Front)'"
 $typing = Front; Click_ '^Run a command$'; Start-Sleep -m 500
 Check 'the run box takes the keyboard' ((Front) -eq 'Localhost Control Center') (Front)
 Run_ "cd '$work'"; Check 'cd moves it' (Until 10 { One 'lcc work$' })
@@ -134,7 +135,7 @@ Check 'pointing at it leaves the keyboard alone' ((One '^Command$') -and (Front)
 Click_ '^Command$'; Check 'a click in the field takes it' ((Front) -eq 'Localhost Control Center'); Press '^Close the run box$'
 
 # Ports and containers
-Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' ((-not $server.HasExited) -and (One '^End python on port 3000 now$'))
+Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
 Start-Sleep 1; Click_ '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
 $image = if (Get-Command docker -ErrorAction Ignore) { 1..2 | ForEach-Object { docker pull -q mcr.microsoft.com/windows/nanoserver:ltsc2025 | Out-Null }; docker images -q 2>$null | Select-Object -First 1 }
 if ($image) {
