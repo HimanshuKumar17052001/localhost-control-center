@@ -125,10 +125,10 @@ public enum QuickCommand {
     (( ${+functions[_lcc_prod_changes]} )) || { _lcc_mark unchecked; exit 1 }
     \(ClusterGuard.script)
     _lcc_changes "$LCC_RUN_COMMAND" && { _lcc_mark cluster; exit 1 }
-    _lcc_guard "${LCC_RUN_HOOK:h}/guard" || { _lcc_mark unchecked; exit 1 }
+    _lcc_guard "$LCC_RUN_GUARD" || { _lcc_mark unchecked; exit 1 }
     _lcc_mark start
     _lcc_run=$LCC_RUN_COMMAND
-    unset LCC_RUN_COMMAND LCC_RUN_FOLDER LCC_RUN_HOOK LCC_RUN_KEY
+    unset LCC_RUN_COMMAND LCC_RUN_FOLDER LCC_RUN_HOOK LCC_RUN_GUARD LCC_RUN_KEY
     _lcc_reads() {
         setopt localoptions no_short_loops
         unfunction _lcc_try 2>/dev/null
@@ -156,7 +156,8 @@ public enum QuickCommand {
                 continue
             fi
             print -r -- "$ $_lcc_part"
-            true
+            # A line before may have changed the PATH.
+            _lcc_front
             eval "$_lcc_part"
             _lcc_code=$?
             _lcc_part=
@@ -169,14 +170,14 @@ public enum QuickCommand {
     exit $_lcc_code
     """
 
-    static func environment(command: String, folder: String, hook: String, key: String, inherited: [String: String]) -> [String: String] {
+    static func environment(command: String, folder: String, hook: String, guardFolder: String, key: String, inherited: [String: String]) -> [String: String] {
         var environment = [
             "HOME": NSHomeDirectory(), "SHELL": "/bin/zsh", "LANG": "en_US.UTF-8",
             "PATH": "/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
             // Plain output, and no program that waits for a key.
             "TERM": "dumb", "NO_COLOR": "1", "CLICOLOR": "0", "PAGER": "cat", "GIT_PAGER": "cat", "MANPAGER": "cat",
             "GIT_TERMINAL_PROMPT": "0",
-            "LCC_RUN_COMMAND": command, "LCC_RUN_FOLDER": folder, "LCC_RUN_HOOK": hook, "LCC_RUN_KEY": key,
+            "LCC_RUN_COMMAND": command, "LCC_RUN_FOLDER": folder, "LCC_RUN_HOOK": hook, "LCC_RUN_GUARD": guardFolder, "LCC_RUN_KEY": key,
         ]
         for key in ["USER", "LOGNAME", "TMPDIR", "SSH_AUTH_SOCK", "LANG"] {
             if let value = inherited[key] { environment[key] = value }
@@ -195,7 +196,7 @@ public enum QuickCommand {
     /// Starts `command` in `folder`. `onText` and `onEnd` come on a background queue;
     /// `onEnd` also gets the folder the shell ended in, as `cd` changes it.
     public static func start(
-        _ command: String, in folder: String, hook: String = AppPaths.installedHookPath,
+        _ command: String, in folder: String, hook: String = AppPaths.installedHookPath, guardFolder: String = AppPaths.guardDirectory,
         inherited: [String: String] = ProcessInfo.processInfo.environment,
         onText: @escaping @Sendable (TerminalText) -> Void, onEnd: @escaping @Sendable (End, String?) -> Void
     ) throws -> CommandRun {
@@ -203,7 +204,7 @@ public enum QuickCommand {
         let output = Output()
         return try CommandRun(
             executable: "/bin/zsh", arguments: ["-lic", script],
-            environment: environment(command: command, folder: folder, hook: hook, key: output.key, inherited: inherited), folder: "/",
+            environment: environment(command: command, folder: folder, hook: hook, guardFolder: guardFolder, key: output.key, inherited: inherited), folder: "/",
             onOutput: { data in if output.take(data) { onText(output.text) } },
             onEnd: { code in
                 let end = output.end(code)

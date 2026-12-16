@@ -7,13 +7,12 @@ import XCTest
 /// what it only lets the user copy.
 @MainActor
 final class QuickRunStoreTests: XCTestCase {
-    private static let hook: String = {
-        let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
-        let hook = FileManager.default.temporaryDirectory.appendingPathComponent("lcc-support-\(getpid())/lcc.zsh").path
-        try? FileManager.default.createDirectory(atPath: (hook as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
-        try? FileManager.default.copyItem(atPath: shell.appendingPathComponent("lcc.zsh").path, toPath: hook)
-        try? ClusterGuard.install(from: shell.appendingPathComponent("lcc-guard.zsh"), besideHook: hook)
-        return hook
+    private static let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
+    private static let hook = shell.appendingPathComponent("lcc.zsh").path
+    private static let guardFolder: String = {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lcc-guard-\(getpid())").path
+        try? ClusterGuard.install(script: shell.appendingPathComponent("lcc-guard.zsh"), hook: shell.appendingPathComponent("lcc.zsh"), into: folder)
+        return folder
     }()
     private var folder = ""
     private var inTerminal: [String] = []
@@ -29,12 +28,12 @@ final class QuickRunStoreTests: XCTestCase {
     override func tearDownWithError() throws { try FileManager.default.removeItem(atPath: folder) }
 
     override class func tearDown() {
-        try? FileManager.default.removeItem(atPath: (hook as NSString).deletingLastPathComponent)
+        try? FileManager.default.removeItem(atPath: guardFolder)
         super.tearDown()
     }
 
     private func makeStore() -> QuickRunStore {
-        let store = QuickRunStore(hook: QuickRunStoreTests.hook, terminal: { [unowned self] command, _ in inTerminal.append(command) })
+        let store = QuickRunStore(hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { [unowned self] command, _ in inTerminal.append(command) })
         store.onFinished = { [unowned self] in finished.append($0) }
         store.open(folder: folder)
         return store
@@ -168,7 +167,7 @@ final class QuickRunStoreTests: XCTestCase {
 
     func testStartsAtHomeAndFollowsCd() async throws {
         try makeFolders("api/src", "My Docs")
-        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, terminal: { _, _ in })
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
         XCTAssertEqual(store.folder, folder)
         for (command, expected) in [("cd api", "/api"), ("cd src/", "/api/src"), ("cd ../..", ""), ("cd My\\ Docs", "/My Docs"), ("cd", "")] {
             store.command = command
@@ -201,7 +200,7 @@ final class QuickRunStoreTests: XCTestCase {
 
     func testLookingThroughFolders() async throws {
         try makeFolders("api/src", "web", ".git")
-        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, terminal: { _, _ in })
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
         let home = folder
         store.places = { [.init(title: "Home", path: home, kind: .home), .init(title: "~/web", path: home + "/web", kind: .recent), .init(title: "feat · shop", path: "/trees/feat", kind: .worktree)] }
         store.browse()
@@ -233,7 +232,7 @@ final class QuickRunStoreTests: XCTestCase {
 
     func testTypingCdCompletesFolders() async throws {
         try makeFolders("My Docs/in", "web")
-        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, terminal: { _, _ in })
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
         store.command = "cd m"
         try await waitUntil { store.listing != nil }
         XCTAssertEqual(store.completions.map(\.command), ["cd My\\ Docs/"])

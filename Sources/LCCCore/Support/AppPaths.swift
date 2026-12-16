@@ -38,6 +38,13 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("lcc-agent.zsh")
     }
 
+    /// ~/Library/Caches/<bundle id>/guard: the stand-ins for kubectl and the like. Not in
+    /// Application Support, whose space breaks `KUBECTL=$(which kubectl)` in scripts. The app
+    /// writes them again whenever they are needed.
+    public var guardDirectory: String {
+        (homeDirectory as NSString).appendingPathComponent("Library/Caches/dev.localhostcontrolcenter.app/guard")
+    }
+
     /// <appSupport>/ports.json: port labels and the last holder of each port.
     public var portBookPath: String {
         (appSupportDirectory as NSString).appendingPathComponent("ports.json")
@@ -68,6 +75,7 @@ public struct AppPaths: Sendable {
     public static var appSupportDirectory: String { current.appSupportDirectory }
     public static var eventSocketPath: String { current.eventSocketPath }
     public static var installedHookPath: String { current.installedHookPath }
+    public static var guardDirectory: String { current.guardDirectory }
     public static var portBookPath: String { current.portBookPath }
     public static var bookmarksPath: String { current.bookmarksPath }
     public static var worktreesPath: String { current.worktreesPath }

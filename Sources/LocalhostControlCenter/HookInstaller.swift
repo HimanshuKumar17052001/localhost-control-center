@@ -33,12 +33,19 @@ enum HookInstaller {
                 return error.localizedDescription
             }
         }
-        guard let source = sourceURL(named: "lcc-guard") else { return "lcc-guard.zsh is missing from the app bundle" }
+        return installGuard()
+    }
+
+    /// The stand-ins are in Caches, which may be emptied, so they are also put in place
+    /// right before a shell needs them. Unchanged ones are only read.
+    @discardableResult
+    static func installGuard() -> String? {
+        guard let script = sourceURL(named: "lcc-guard"), let hook = sourceURL() else { return "lcc-guard.zsh is missing from the app bundle" }
         do {
-            try ClusterGuard.install(from: source, besideHook: AppPaths.installedHookPath)
+            try ClusterGuard.install(script: script, hook: hook, into: AppPaths.guardDirectory)
+            return nil
         } catch {
             return error.localizedDescription
         }
-        return nil
     }
 }

@@ -125,15 +125,14 @@ final class QuickCommandRunTests: XCTestCase {
         try FileManager.default.createDirectory(at: home.appendingPathComponent("my project"), withIntermediateDirectories: true)
         try Data("print 'welcome banner'\nalias k='tsh kubectl'\nalias hi='print hello'\ncd /\n".utf8).write(to: home.appendingPathComponent(".zshrc"))
         let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
-        try FileManager.default.createDirectory(at: home.appendingPathComponent("App Support"), withIntermediateDirectories: true)
-        hook = home.appendingPathComponent("App Support/lcc.zsh").path
-        try FileManager.default.copyItem(atPath: shell.appendingPathComponent("lcc.zsh").path, toPath: hook)
-        try ClusterGuard.install(from: shell.appendingPathComponent("lcc-guard.zsh"), besideHook: hook)
+        hook = shell.appendingPathComponent("lcc.zsh").path
+        standIns = home.appendingPathComponent("guard").path
+        try ClusterGuard.install(script: shell.appendingPathComponent("lcc-guard.zsh"), hook: shell.appendingPathComponent("lcc.zsh"), into: standIns)
     }
 
     override func tearDownWithError() throws { try FileManager.default.removeItem(at: home) }
 
-    private var hook = ""
+    private var hook = "", standIns = ""
 
     private final class Box: @unchecked Sendable {
         var text = TerminalText()
@@ -143,7 +142,7 @@ final class QuickCommandRunTests: XCTestCase {
 
     private func start(_ command: String, hook: String? = nil, folder: String = "my project", box: Box, done: XCTestExpectation) throws -> CommandRun {
         let output = QuickCommand.Output()
-        var environment = QuickCommand.environment(command: command, folder: home.appendingPathComponent(folder).path, hook: hook ?? self.hook, key: output.key, inherited: [:])
+        var environment = QuickCommand.environment(command: command, folder: home.appendingPathComponent(folder).path, hook: hook ?? self.hook, guardFolder: standIns, key: output.key, inherited: [:])
         environment["HOME"] = home.path
         return try CommandRun(executable: "/bin/zsh", arguments: ["-lic", QuickCommand.script], environment: environment, folder: "/", onOutput: {
             if output.take($0) { box.text = output.text }
@@ -262,7 +261,49 @@ final class QuickCommandRunTests: XCTestCase {
         XCTAssertEqual(try run("helm list; helm list").text, "helm ran: list\nhelm ran: list")
         XCTAssertEqual(try run("K=$(which kubectl)\n$K get pods | tr a-z A-Z").text.components(separatedBy: "\n").last, "KUBECTL RAN: GET PODS")
         XCTAssertEqual(try run("tsh login --proxy x; kubectl").text, "tsh ran: login --proxy x\nkubectl ran: ")
-        XCTAssertEqual(try run("oc get pods").end, .exited(127), "a tool that is not installed still isn't")
+        XCTAssertEqual(try run("microk8s status").end, .exited(127), "a tool that is not installed still isn't")
+        XCTAssertEqual(try run("bash -c 'command -v microk8s || echo none'; which microk8s >/dev/null || print none").text, "none\nnone", "and does not look it")
+        XCTAssertEqual(try run("bash -c 'K=$(which kubectl); $K get x'").text, "kubectl ran: get x", "its path has no space to trip over")
+
+        // A second copy, called by its path, is the one that runs.
+        let second = home.appendingPathComponent("second/kubectl")
+        try FileManager.default.createDirectory(at: second.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\necho \"second ran: $*\"; echo \"$*\" >> '\(calls)'\n".utf8).write(to: second)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: second.path)
+        try Data((rc + "path+=('\(second.deletingLastPathComponent().path)')\n").utf8).write(to: home.appendingPathComponent(".zshrc"))
+        XCTAssertEqual(try run("'\(second.path)' version; kubectl version").text, "second ran: version\nkubectl ran: version")
+
+        // mise and direnv change the PATH in every folder, also to a tool only found there.
+        try Data("""
+        path=(/usr/bin /bin)
+        chpwd() { path=('\(second.deletingLastPathComponent().path)' $path) }
+        mine() { kubectl "$@" }
+
+        """.utf8).write(to: home.appendingPathComponent(".zshrc"))
+        try? FileManager.default.removeItem(atPath: calls)
+        for command in ["cd /\nmine delete pod x", "cd /tmp && mine delete pod x", "cd '\(home.path)' && sh 'my project/deploy.sh'"] {
+            XCTAssertNotEqual(try run(command).end, .exited(0), command)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: calls), command)
+        }
+        XCTAssertEqual(try run("cd / && mine get pods").text, "second ran: get pods")
+    }
+
+    /// Stop reaches the real tool: the stand-in has become it.
+    func testStopEndsAGuardedTool() throws {
+        let tool = home.appendingPathComponent("bin/kubectl")
+        try FileManager.default.createDirectory(at: tool.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("#!/bin/sh\necho pid $$\nexec sleep 30\n".utf8).write(to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        try Data("path=('\(tool.deletingLastPathComponent().path)' $path)\n".utf8).write(to: home.appendingPathComponent(".zshrc"))
+        let (box, done) = (Box(), expectation(description: "stopped"))
+        let run = try start("kubectl port-forward svc/api 8080:80", box: box, done: done)
+        let deadline = Date().addingTimeInterval(10)
+        while !box.text.text.contains("pid"), Date() < deadline { usleep(20_000) }
+        let child = try XCTUnwrap(box.text.text.split(whereSeparator: { " \n".contains($0) }).last.flatMap { Int32($0) })
+        run.stop()
+        wait(for: [done], timeout: 10)
+        usleep(200_000)
+        XCTAssertEqual(Darwin.kill(child, 0), -1)
     }
 
     func testTheShellSaysWhereItEnded() throws {
@@ -294,7 +335,7 @@ final class QuickCommandRunTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker), "no part of the line ran")
         // Without the check, nothing runs.
         XCTAssertEqual(try run("print x", hook: "/nowhere").end, .refused(.unchecked))
-        try FileManager.default.removeItem(atPath: ClusterGuard.folder(besideHook: hook) + "/helm")
+        try FileManager.default.removeItem(atPath: standIns + "/helm/helm")
         XCTAssertEqual(try run("print x").end, .refused(.unchecked), "a stand-in is missing")
         XCTAssertEqual(try run("print x", folder: "gone").end, .notRun("The folder is gone or can't be opened."))
     }

@@ -244,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.commands.record(event)
             if !self.state.isExpanded { self.commandFinished(event) }
         }
+        quickRun.prepare = { HookInstaller.installGuard() }
         quickRun.isVisible = { [weak self] in self?.state.isExpanded ?? false }
         quickRun.showPanel = { [weak self] in
             self?.state.expand()

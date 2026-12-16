@@ -11,27 +11,25 @@ public enum ClusterGuard {
     /// Tools that can change a cluster, or that bring a kubectl of their own.
     static let tools = ["kubectl", "kubecolor", "oc", "helm", "helm3", "tsh", "microk8s", "k3s", "minikube"]
 
-    /// The stand-ins' folder, beside the installed hook, which they read.
-    public static func folder(besideHook hook: String) -> String {
-        ((hook as NSString).deletingLastPathComponent as NSString).appendingPathComponent("guard")
-    }
-
-    /// Writes the stand-ins beside the hook: the same script under each tool's name.
-    public static func install(from script: URL, besideHook hook: String) throws {
-        let folder = folder(besideHook: hook)
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let data = try Data(contentsOf: script)
-        for tool in tools {
-            let path = (folder as NSString).appendingPathComponent(tool)
-            // Unchanged ones stay: a shell may be reading one right now.
+    /// Writes the stand-ins into `folder`, with the hook they read: the same script under
+    /// each tool's name, each in a folder of its own, so that only the ones of installed
+    /// tools go on a PATH.
+    public static func install(script: URL, hook: URL, into folder: String) throws {
+        func write(_ source: URL, to path: String, mode: Int) throws {
+            let data = try Data(contentsOf: source)
+            try FileManager.default.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            // An unchanged one stays: a shell may be reading it right now.
             if FileManager.default.contents(atPath: path) != data { try data.write(to: URL(fileURLWithPath: path), options: .atomic) }
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+            try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: path)
         }
+        try write(hook, to: folder + "/lcc.zsh", mode: 0o644)
+        for tool in tools { try write(script, to: "\(folder)/\(tool)/\(tool)", mode: 0o755) }
     }
 
     /// Defines `_lcc_changes <text>`, true when the text, or a line of it, changes a
-    /// cluster, and `_lcc_guard <folder>`, which puts the stand-ins in front and fails when
-    /// one is missing.
+    /// cluster; `_lcc_guard <folder>`, which puts the stand-ins in front and fails when one
+    /// is missing; and `_lcc_front`, which does it again for the PATH as it is now: tools
+    /// such as mise and direnv change it in every folder.
     public static let script = """
     _lcc_changes() {
         _lcc_prod_changes "$1" && return 0
@@ -39,17 +37,33 @@ public enum ClusterGuard {
         for line in "${(@f)1}"; do _lcc_prod_changes "$line" && return 0; done
         return 1
     }
-    _lcc_guard() {
+    _lcc_front() {
         emulate -L zsh
         local tool real
+        local -a fronts
+        path=("${(@)path:#$_lcc_stand_ins/*}")
         for tool in \(tools.joined(separator: " ")); do
-            [[ -x $1/$tool ]] || return 1
+            # Only what is installed, so nothing looks installed that is not.
+            whence -p -- $tool >/dev/null || continue
             # Called by its full path, too: zsh runs a function of that name first.
             for real in "${(@f)$(whence -pa -- $tool)}"; do
-                [[ -z $real ]] || functions[$real]="${(q)1}/$tool \\"\\$@\\""
+                functions[$real]="LCC_GUARD_REAL=${(q)real} ${(q)_lcc_stand_ins}/$tool/$tool \\"\\$@\\""
             done
+            fronts+=("$_lcc_stand_ins/$tool")
         done
-        export PATH="$1:$PATH"
+        path=("${(@)fronts}" "${(@)path}")
+    }
+    _lcc_guard() {
+        emulate -L zsh
+        local tool
+        for tool in \(tools.joined(separator: " ")); do
+            [[ -x $1/$tool/$tool ]] || return 1
+        done
+        typeset -g _lcc_stand_ins=$1
+        typeset -ga chpwd_functions
+        chpwd_functions+=(_lcc_front)
+        export PATH
+        _lcc_front
     }
     """
 }

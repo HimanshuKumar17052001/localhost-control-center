@@ -10,13 +10,14 @@ final class TerminalLauncherTests: XCTestCase {
     private var result: URL { root.appendingPathComponent("result") }
 
     private var hook: String { root.appendingPathComponent("App Support/lcc.zsh").path }
+    private var guardFolder: String { root.appendingPathComponent("guard").path }
     private let shell = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("shell")
 
     override func setUpWithError() throws {
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("App Support"), withIntermediateDirectories: true)
         try FileManager.default.copyItem(atPath: shell.appendingPathComponent("lcc.zsh").path, toPath: hook)
-        try ClusterGuard.install(from: shell.appendingPathComponent("lcc-guard.zsh"), besideHook: hook)
+        try ClusterGuard.install(script: shell.appendingPathComponent("lcc-guard.zsh"), hook: URL(fileURLWithPath: hook), into: guardFolder)
     }
 
     override func tearDownWithError() throws {
@@ -107,6 +108,10 @@ final class TerminalLauncherTests: XCTestCase {
         // Reads run, and so does what the user's own script does: the window is a terminal.
         _ = try execute(try prepareLauncher("k get pods; sh deploy.sh"))
         XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "get pods\napply -f x\n")
+        // After exec the window is the user's own shell.
+        try FileManager.default.removeItem(at: result)
+        _ = try execute(try prepareLauncher("exec zsh -fc 'x=kubectl; $x delete pod y'"))
+        XCTAssertEqual(try String(contentsOf: result, encoding: .utf8), "delete pod y\n")
 
         try FileManager.default.removeItem(at: result)
         try FileManager.default.removeItem(atPath: hook)
@@ -124,7 +129,7 @@ final class TerminalLauncherTests: XCTestCase {
 
     private func prepareLauncher(_ command: String = #"print -r -- "$PWD" > "$LCC_TEST_RESULT""#) throws -> URL {
         var launcher: URL?
-        try TerminalLauncher.run(command, in: project.path, runDirectory: run.path, hook: hook) {
+        try TerminalLauncher.run(command, in: project.path, runDirectory: run.path, hook: hook, guardFolder: guardFolder) {
             launcher = $0
             return true
         }

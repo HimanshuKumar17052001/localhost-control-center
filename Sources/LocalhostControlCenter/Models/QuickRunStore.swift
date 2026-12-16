@@ -71,6 +71,8 @@ final class QuickRunStore: ObservableObject {
     var showBookmarks: () -> Void = {}
     /// Listed in Commands like any other, with a toast when the panel is closed.
     var onFinished: (CommandEvent) -> Void = { _ in }
+    /// Puts the scripts that the shell needs in place, should they be gone.
+    var prepare: () -> Void = {}
     /// Opens the panel with the keyboard in it.
     var showPanel: () -> Void = {}
     /// Output that nobody sees waits until the panel opens (`catchUp`).
@@ -82,6 +84,7 @@ final class QuickRunStore: ObservableObject {
 
     private let home: String
     private let hook: String
+    private let guardFolder: String
     private let terminal: (String, String) throws -> Void
 
     /// What goes with a command while it runs.
@@ -98,11 +101,12 @@ final class QuickRunStore: ObservableObject {
     private var listTask: Task<Void, Never>?
 
     init(
-        home: String = NSHomeDirectory(), hook: String = AppPaths.installedHookPath,
+        home: String = NSHomeDirectory(), hook: String = AppPaths.installedHookPath, guardFolder: String = AppPaths.guardDirectory,
         terminal: @escaping (String, String) throws -> Void = { try TerminalLauncher.run($0, in: $1) }
     ) {
         self.home = home
         self.hook = hook
+        self.guardFolder = guardFolder
         self.terminal = terminal
         folder = home
     }
@@ -285,8 +289,9 @@ final class QuickRunStore: ObservableObject {
             return false
         }
         let id = UUID()
+        prepare()
         do {
-            let process = try QuickCommand.start(command, in: folder, hook: hook, onText: { [weak self] text in
+            let process = try QuickCommand.start(command, in: folder, hook: hook, guardFolder: guardFolder, onText: { [weak self] text in
                 Task { @MainActor in self?.received(text, id) }
             }, onEnd: { [weak self] end, folder in
                 Task { @MainActor in self?.ended(end, folder, id) }

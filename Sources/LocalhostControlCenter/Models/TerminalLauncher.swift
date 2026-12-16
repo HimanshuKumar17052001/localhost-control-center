@@ -29,7 +29,7 @@ enum TerminalLauncher {
 
     static func run(
         _ command: String, in directory: String?, runDirectory: String = AppPaths.runDirectory, hook: String = AppPaths.installedHookPath,
-        open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+        guardFolder: String = AppPaths.guardDirectory, open: (URL) -> Bool = { NSWorkspace.shared.open($0) }
     ) throws {
         if let directory {
             guard directory.hasPrefix("/"), !directory.utf8.contains(0) else {
@@ -40,9 +40,10 @@ enum TerminalLauncher {
                 throw LaunchError.unavailableDirectory(directory)
             }
         }
+        if guardFolder == AppPaths.guardDirectory { HookInstaller.installGuard() }
         try FileManager.default.createDirectory(atPath: runDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         let url = URL(fileURLWithPath: runDirectory).appendingPathComponent("lcc-\(UUID().uuidString).command")
-        try Data(script(command: command, directory: directory, hook: hook).utf8).write(to: url, options: .withoutOverwriting)
+        try Data(script(command: command, directory: directory, hook: hook, guardFolder: guardFolder).utf8).write(to: url, options: .withoutOverwriting)
         do {
             try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
             guard open(url) else { throw LaunchError.couldNotOpen }
@@ -84,7 +85,7 @@ enum TerminalLauncher {
         if (try? file.read(upToCount: header.count)) == header { _ = unlink(url.path) }
     }
 
-    static func script(command: String, directory: String?, hook: String = AppPaths.installedHookPath) -> String {
+    static func script(command: String, directory: String?, hook: String, guardFolder: String) -> String {
         // Enter the folder before shell startup, then check again after .zshrc:
         // the directory may have moved, or the shell may have changed directories.
         let destination = directory.map(quote) ?? "\"$HOME\""
@@ -101,7 +102,7 @@ enum TerminalLauncher {
         shift
         (( ${+functions[_lcc_prod_changes]} )) || source \(quote(hook)) 2>/dev/null
         \(ClusterGuard.script)
-        if (( ! ${+functions[_lcc_prod_changes]} )) || ! _lcc_guard \(quote(ClusterGuard.folder(besideHook: hook))); then
+        if (( ! ${+functions[_lcc_prod_changes]} )) || ! _lcc_guard \(quote(guardFolder)); then
             builtin print -ru2 -- 'Not run: it could not be checked whether this changes a cluster. Open Localhost Control Center again, or run it yourself below.'
             exit 1
         fi
