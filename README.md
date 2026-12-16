@@ -102,7 +102,7 @@ Nothing is downloaded without your click. **Check for Updates Automatically** in
 1. In the menu: **Remove zsh Hook from ~/.zshrc…**, and **Disconnect** each agent under **Connect Agents**.
 2. `brew uninstall --zap --cask localhost-control-center` removes the app, its settings and its files.
 
-   Without Homebrew, drag the app to the Trash and delete `~/Library/Application Support/LocalhostControlCenter`.
+   Without Homebrew, drag the app to the Trash and delete `~/Library/Application Support/LocalhostControlCenter` and `~/Library/Caches/dev.localhostcontrolcenter.app`.
 
 ## Learn more
 
