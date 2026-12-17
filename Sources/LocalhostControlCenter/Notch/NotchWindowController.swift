@@ -424,12 +424,14 @@ final class NotchWindowController {
     private func landed() {
         isMoving = false
         settle()
-        // A drawn notch is the pill it came as, at the top of the screen.
-        if layout == nil, geometry.hasNotch {
+        if layout == nil {
             var closed = SilhouetteTargets.collapsed(state.geometry)
-            closed.neckWidth = state.geometry.notchWidth
-            closed.bodyWidth = closed.neckWidth
-            motion.jump(to: closed, content: 0, toast: 0, wings: 0)
+            // A drawn notch is as wide as the pill it came as: it has its numbers at once.
+            if geometry.hasNotch {
+                closed.neckWidth = state.geometry.notchWidth
+                closed.bodyWidth = closed.neckWidth
+            }
+            motion.jump(to: closed, content: 0, toast: 0, wings: geometry.hasNotch ? 0 : 1)
         }
         // A toast that came meanwhile shows now.
         apply(animated: true)

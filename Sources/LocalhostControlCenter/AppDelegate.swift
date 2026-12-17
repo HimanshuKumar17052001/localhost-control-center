@@ -658,10 +658,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    /// "New Worktree" with the repositories agents, servers and commands ran in: the way
-    /// to a first worktree, since the section shows only once there is one.
-    /// "Position": the notch, the top center of a screen without one, or the middle of an edge. Dragging the widget does the same and
-    /// more; this is for the keyboard, and to get back to the notch.
+    /// "Position": the notch, the top center of a screen without one, or the middle of an
+    /// edge. Dragging the widget does the same and more; this is for the keyboard, and to get
+    /// back to the notch.
     private func makePositionItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Position", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
@@ -684,6 +683,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         notchController?.move(to: place)
     }
 
+    /// "New Worktree" with the repositories agents, servers and commands ran in: the way
+    /// to a first worktree, since the section shows only once there is one.
     private func makeWorktreeItem() -> NSMenuItem {
         let item = NSMenuItem(title: "New Worktree", action: nil, keyEquivalent: "")
         let submenu = NSMenu()

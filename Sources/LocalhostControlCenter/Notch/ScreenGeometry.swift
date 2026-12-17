@@ -27,9 +27,10 @@ enum ScreenGeometry {
         // then it is as high as it was last seen on this display. The status bar thickness
         // covers a bar that was never seen, so the panel never slides under it.
         let key = "\(id(of: screen)) \(screen.frame.size)"
-        let height = max(screen.frame.maxY - screen.visibleFrame.maxY, NSStatusBar.system.thickness, seenBars[key] ?? 0)
-        seenBars[key] = height
-        return height
+        let bar = screen.frame.maxY - screen.visibleFrame.maxY
+        // While displays change, the two can be of different moments: no menu bar is that high.
+        if bar < 60 { seenBars[key] = max(bar, seenBars[key] ?? 0) }
+        return max(bar, NSStatusBar.system.thickness, seenBars[key] ?? 0)
     }
 
     @MainActor private static var seenBars: [String: CGFloat] = [:]
