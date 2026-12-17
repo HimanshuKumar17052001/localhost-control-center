@@ -183,13 +183,16 @@ public enum SilhouetteTargets {
         /// Wing beside the notch on each side when collapsed, flare included.
         public var wing: CGFloat
         public var flare: CGFloat
+        /// The app draws this notch, on a screen that has none.
+        public var isDrawn: Bool
 
-        public init(notchWidth: CGFloat, notchHeight: CGFloat, menuBarHeight: CGFloat, wing: CGFloat, flare: CGFloat) {
+        public init(notchWidth: CGFloat, notchHeight: CGFloat, menuBarHeight: CGFloat, wing: CGFloat, flare: CGFloat, isDrawn: Bool = false) {
             self.notchWidth = notchWidth
             self.notchHeight = notchHeight
             self.menuBarHeight = menuBarHeight
             self.wing = wing
             self.flare = flare
+            self.isDrawn = isDrawn
         }
 
         /// The body starts this far below the screen edge: `bodyGap` under the menu
@@ -229,10 +232,11 @@ public enum SilhouetteTargets {
     }
 
     /// A toast: the wings retract into the notch (the neck is just wider than the
-    /// notch), and a body sized to its content hangs below the menu bar.
+    /// notch), and a body sized to its content hangs below the menu bar. A drawn notch
+    /// stays as it is, with its numbers: there is nothing for the wings to go into.
     public static func toast(_ g: Geometry, contentSize: CGSize) -> SilhouetteParams {
         var params = collapsed(g)
-        params.neckWidth = g.notchWidth + 4
+        if !g.isDrawn { params.neckWidth = g.notchWidth + 4 }
         let minimumBody = params.neckWidth + 2 * (fillet + shoulder)
         params.bodyWidth = max(contentSize.width, minimumBody)
         params.height = g.bodyTop + max(contentSize.height, 0)

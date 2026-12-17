@@ -3,14 +3,16 @@ import Foundation
 
 /// Where the notch is on a screen, in AppKit screen coordinates (origin at the
 /// bottom-left of the primary display, y grows upward). Screens without a notch
-/// get a "fake notch" pill at the top center.
+/// get a drawn one, a small tab at the top center.
 public struct NotchGeometry: Equatable, Sendable {
-    public static let fakeNotchWidth: CGFloat = 190
+    /// Between the wings of a drawn notch. There is no camera to go around, so the tab is
+    /// only as wide as its numbers need, and leaves the menu bar to the menus.
+    public static let fakeNotchWidth: CGFloat = 48
     public static let minimumFakeNotchHeight: CGFloat = 24
 
     public var screenFrame: CGRect
     public var hasNotch: Bool
-    /// The hardware notch, or the fake notch pill.
+    /// The hardware notch, or the middle of the drawn one.
     public var notchRect: CGRect
     /// Height of the menu bar band at the top of the screen (at least the notch height).
     public var menuBarHeight: CGFloat
@@ -82,18 +84,16 @@ public struct NotchGeometry: Equatable, Sendable {
         return clampedToScreen(frame)
     }
 
-    /// A panel of `size` hanging from the top edge, centered under the notch
-    /// and kept inside the screen.
+    /// The window everything is drawn in, hanging from the top edge, centered under the
+    /// notch. It keeps its size on a screen that is shorter, since what it shows is laid out
+    /// for that size from its top: the rest of it, which is empty, is past the bottom edge.
     public func expandedFrame(size: CGSize) -> CGRect {
-        let width = min(size.width, screenFrame.width)
-        let height = min(size.height, screenFrame.height)
-        let frame = CGRect(
-            x: notchRect.midX - width / 2,
-            y: screenFrame.maxY - height,
-            width: width,
-            height: height
-        )
-        return clampedToScreen(frame)
+        CGRect(x: notchRect.midX - size.width / 2, y: screenFrame.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// The lowest the panel may reach, from the top of the screen.
+    public func lowestPanelEdge(tallest: CGFloat) -> CGFloat {
+        min(tallest, screenFrame.height - DockLayout.gap)
     }
 
     private func clampedToScreen(_ frame: CGRect) -> CGRect {

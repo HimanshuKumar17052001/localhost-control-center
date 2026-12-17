@@ -30,8 +30,9 @@ The counts are the last known ones, kept across launches, so the strip never sho
 
 - **While you drag**, an outline shows where it will land. Let go, and it slides to the nearest edge, as far along it as you like. Esc puts it back.
 - **At an edge** it's a small pill with the same numbers. It grows into the panel and the toasts, always clear of the menu bar and the Dock.
+- **On a screen without a notch**, such as an external monitor, drop it near the top center: it becomes a small tab at the very top, in the menu bar, with the same numbers.
 - **With the panel open**, drag the strip above it, or the grabber at its top.
-- **Back to the notch:** drop it near the notch, or choose **Position › Notch** in the menu. **Position** also has the edges, so it works without dragging.
+- **Back to the notch:** drop it near the notch, or choose **Position › Notch** in the menu. **Position** also has the edges, and **Top Center** on a screen without a notch, so it works without dragging.
 
 The app remembers the place. When the display it was on is unplugged, it waits in the notch until that display is back.
 
@@ -41,7 +42,7 @@ The app remembers the place. When the display it was on is unplugged, it waits i
 - **Collapsing sections:** click a section's header to collapse it to one line, and click it again to expand it. Option-click collapses or expands every section. The app remembers which sections you collapsed, after a restart too; every section starts expanded. A link at the top, or a toast that opens the panel at a section, expands that section. A collapsed Agents header shows its count in amber while a prompt waits.
 - A row shows its buttons only while the pointer is over it, so nothing destructive sits on every row at rest.
 - A status dot says how something is doing: green running or done, amber waiting, red failed.
-- On displays without a notch, the app draws one at the top center of the screen.
+- On a Mac whose display has no notch, the app draws one, a small tab at the top center of the screen.
 
 **Toasts** hang below the notch for things that just happened: a long or failed command, a container that stopped, an agent that needs you, a taken port.
 

@@ -58,7 +58,7 @@ enum Diagnose {
             item("auxiliaryTopLeftArea.width", screen.auxiliaryTopLeftArea.map { number($0.width) } ?? "nil", indent: 6)
             item("auxiliaryTopRightArea.width", screen.auxiliaryTopRightArea.map { number($0.width) } ?? "nil", indent: 6)
             item("menu bar height", number(ScreenGeometry.menuBarHeight(of: screen)), indent: 6)
-            item("hasNotch", geometry.hasNotch ? "yes" : "no (fake notch pill)", indent: 6)
+            item("hasNotch", geometry.hasNotch ? "yes" : "no (the app draws one)", indent: 6)
             item("notchRect", describe(geometry.notchRect), indent: 6)
             let g = SilhouetteTargets.Geometry(
                 notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight,

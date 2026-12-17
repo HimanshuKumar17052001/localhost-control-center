@@ -128,16 +128,6 @@ final class WidgetMover {
     }
 }
 
-private extension WidgetPlace {
-    func isSameEdge(as other: WidgetPlace) -> Bool {
-        switch (self, other) {
-        case (.notch, .notch): return true
-        case (.edge(let a, _, let one), .edge(let b, _, let two)): return a == b && one == two
-        default: return false
-        }
-    }
-}
-
 /// The empty shape where the widget will land.
 @MainActor
 private final class LandingOutline {
@@ -184,8 +174,8 @@ private final class LandingOutline {
 
     private func rect(of place: WidgetPlace, on screens: [DockScreen]) -> CGRect? {
         switch place {
-        case .notch:
-            return screens.compactMap(\.notch).first
+        case .notch, .topCenter:
+            return screens.first { $0.center == place }?.notch
         case .edge(let edge, let along, let id):
             guard let screen = screens.first(where: { $0.id == id }) else { return nil }
             let layout = DockLayout(edge: edge, along: along, visible: screen.visible, windowSize: NotchLayout.windowSize, panelWidth: NotchLayout.panelWidth)

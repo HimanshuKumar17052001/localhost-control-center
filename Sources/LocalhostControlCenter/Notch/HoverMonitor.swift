@@ -125,6 +125,9 @@ final class HoverMonitor {
         if expanded { openMenus = 0 }
         visitedSinceExpand = expanded && isInside()
         wasInside = !expanded && isInside()
+        // The pointer can have left while the panel was open, which nobody was told: a toast
+        // that waited for it goes on.
+        if !expanded && !wasInside { onInsideChange(false) }
     }
 
     // MARK: - Private

@@ -156,7 +156,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updates.start()
 
         let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
-            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk)
+            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk) { [unowned self] in
+                // A drawn notch keeps its numbers over a toast: a click on them is for both.
+                if !self.state.isExpanded, let alert = self.alertCenter.current { self.showPanel(for: alert) } else { self.state.toggle() }
+            }
         } toast: {
             ToastHost(alerts: self.alertCenter) { [unowned self] alert in
                 // An agent's toast takes the user to the agent: its terminal tab or editor.
@@ -166,8 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 // The AirPlay card opens the panel with the System group open.
                 if alert.action?.kind == .openAirPlaySettings { self.ports.revealSystemGroup += 1 }
-                self.state.expand(tab: alert.targetTab)
-                self.alertCenter.dismissCurrent(acknowledge: true)
+                self.showPanel(for: alert)
             } onAction: { [unowned self] alert, action in
                 self.perform(action, from: alert)
             }
@@ -341,6 +343,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.alertCenter.post(alert)
             }
         }
+    }
+
+    /// Opens the panel at what a toast is about; the toast has been seen then.
+    private func showPanel(for alert: FlashAlert) {
+        state.expand(tab: alert.targetTab)
+        alertCenter.dismissCurrent(acknowledge: true)
     }
 
     /// Brings the agent's terminal or editor forward and lets its toast go. When that
@@ -658,23 +666,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    /// "New Worktree" with the repositories agents, servers and commands ran in: the way
-    /// to a first worktree, since the section shows only once there is one.
-    /// "Position": the notch or the middle of an edge. Dragging the widget does the same and
-    /// more; this is for the keyboard, and to get back to the notch.
+    /// "Position": the notch, the top center of a screen without one, or the middle of an
+    /// edge. Dragging the widget does the same and more; this is for the keyboard, and to get
+    /// back to the notch.
     private func makePositionItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Position", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        var current: WidgetPlace.Edge?
-        if case .edge(let edge, _, _)? = notchController?.place { current = edge }
-        let notch = makeItem(state.hasNotch ? "Notch" : "Top Center", action: #selector(moveWidget(_:)))
-        notch.state = current == nil ? .on : .off
-        submenu.addItem(notch)
-        for (edge, title) in [(WidgetPlace.Edge.top, "Top Edge"), (.left, "Left Edge"), (.right, "Right Edge"), (.bottom, "Bottom Edge")] {
+        let current = notchController?.shownPlace
+        for (title, place) in notchController?.choices ?? [] {
             let entry = makeItem(title, action: #selector(moveWidget(_:)))
-            entry.representedObject = edge.rawValue
-            entry.state = current == edge ? .on : .off
+            entry.representedObject = place.text
+            entry.state = current?.isSameEdge(as: place) == true ? .on : .off
             submenu.addItem(entry)
         }
         submenu.addItem(.separator())
@@ -684,9 +687,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func moveWidget(_ sender: NSMenuItem) {
-        notchController?.move(to: (sender.representedObject as? String).flatMap(WidgetPlace.Edge.init(rawValue:)))
+        guard let place = (sender.representedObject as? String).flatMap(WidgetPlace.init(text:)) else { return }
+        notchController?.move(to: place)
     }
 
+    /// "New Worktree" with the repositories agents, servers and commands ran in: the way
+    /// to a first worktree, since the section shows only once there is one.
     private func makeWorktreeItem() -> NSMenuItem {
         let item = NSMenuItem(title: "New Worktree", action: nil, keyEquivalent: "")
         let submenu = NSMenu()

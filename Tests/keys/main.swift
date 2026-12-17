@@ -607,6 +607,7 @@ func drag(from: CGPoint, to: CGPoint, escape: Bool = false) {
     pause(2)
 }
 
+let menuBar = NSScreen.screens[0].frame.maxY - NSScreen.screens[0].visibleFrame.maxY
 let home = window()
 let isAtHome = { abs(window().midX - home.midX) < 3 && abs(window().minY - home.minY) < 3 }
 drag(from: strip, to: CGPoint(x: screen.maxX - 300, y: 500), escape: true)
@@ -626,9 +627,36 @@ check("it goes to the left edge", until(5) { window().minX < 0 }, "\(window())")
 drag(from: CGPoint(x: 22, y: 600), to: CGPoint(x: screen.midX, y: 12))
 check("and home again", until(5, isAtHome), "\(home) -> \(window())")
 shot("home-again")
+// This screen has no notch: the top center is a tab at the very top, never a pill below the
+// menu bar, wherever near it the widget is let go.
+check("it hangs from the top of the screen", window().minY == screen.minY && abs(window().midX - screen.midX) < 1, "\(window())")
+drag(from: strip, to: CGPoint(x: screen.midX + 12, y: 190))
+check("let go below the top center, it is at the top", until(5, isAtHome), "\(home) -> \(window())")
+drag(from: strip, to: CGPoint(x: screen.midX + 330, y: 14))
+check("further along the top it is below the menu bar", until(5) { abs(window().midX - screen.midX - 330) < 3 }, "\(window())")
+shot("top-edge")
+drag(from: CGPoint(x: screen.midX + 330, y: menuBar + 20), to: CGPoint(x: screen.midX - 60, y: 100))
+check("and from there home again", until(5, isAtHome), "\(home) -> \(window())")
 key(kVK_RightArrow)
 type("z")
 check("the keyboard stayed with the app behind", behindText(), is: "pastedz")
+
+// A toast hangs from the tab, whose numbers stay.
+key(kVK_ANSI_L, [.maskControl, .maskAlternate, .maskCommand])
+press("Run a command")
+until(3) { text != nil }
+type("sleep 5; false")
+key(kVK_Return)
+key(kVK_Escape)
+key(kVK_Escape)
+check("closed, only the tab shows", until(4) { !shows(CGPoint(x: screen.midX, y: menuBar + 24)) })
+shot("tab")
+check("a toast hangs below it", until(10) { shows(CGPoint(x: screen.midX, y: menuBar + 24)) })
+shot("toast")
+click(strip)
+check("a click on the tab opens the panel", until(5) { shows(CGPoint(x: screen.midX - 165, y: 300)) })
+point(nowhere)
+check("and the toast doesn't come back", until(8) { !shows(CGPoint(x: screen.midX - 165, y: 300)) } && !until(3) { shows(CGPoint(x: screen.midX, y: menuBar + 24)) })
 
 }
 
