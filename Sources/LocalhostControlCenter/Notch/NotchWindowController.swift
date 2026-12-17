@@ -74,7 +74,7 @@ final class NotchWindowController {
         self.alertCenter = alertCenter
         self.defaults = defaults
         place = defaults.string(forKey: NotchWindowController.placeKey).flatMap(WidgetPlace.init(text:)) ?? .notch
-        geometry = ScreenGeometry.current()
+        geometry = ScreenGeometry.geometry(for: place)
         let g = NotchWindowController.targetGeometry(geometry)
         state.geometry = g
         state.hasNotch = geometry.hasNotch
@@ -135,7 +135,7 @@ final class NotchWindowController {
     private static func targetGeometry(_ geometry: NotchGeometry) -> SilhouetteTargets.Geometry {
         SilhouetteTargets.Geometry(
             notchWidth: geometry.notchWidth, notchHeight: geometry.notchHeight,
-            menuBarHeight: geometry.menuBarHeight, wing: NotchLayout.wing, flare: NotchLayout.flare
+            menuBarHeight: geometry.menuBarHeight, wing: NotchLayout.wing, flare: NotchLayout.flare, isDrawn: !geometry.hasNotch
         )
     }
 
@@ -199,8 +199,9 @@ final class NotchWindowController {
         targetParams = nextParams
         let content: Double = next == .expanded ? 1 : 0
         let toast: Double = next.isToast ? 1 : 0
-        // The notch keeps its counters above the panel; the pill turns into it.
-        let showsWings = layout == nil ? !next.isToast : next == .collapsed
+        // The notch keeps its counters above the panel, a drawn one above a toast too; the
+        // pill turns into either.
+        let showsWings = layout == nil ? !next.isToast || state.geometry.isDrawn : next == .collapsed
         let wings: Double = showsWings ? 1 : 0
         surface.wings.acceptsHits = showsWings
         surface.toast.acceptsHits = next.isToast
@@ -256,6 +257,16 @@ final class NotchWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.screenParametersChanged() }
             .store(in: &cancellables)
+        // Started over a full-screen app, the menu bar's height shows only once it is left.
+        NSWorkspace.shared.notificationCenter
+            .publisher(for: NSWorkspace.activeSpaceDidChangeNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in
+                guard let self, self.layout == nil, !self.isMoving, self.target == .collapsed, ScreenGeometry.geometry(for: self.shownPlace) != self.geometry else { return }
+                self.settle()
+                self.apply(animated: false)
+            }
+            .store(in: &cancellables)
         // Reduce Transparency and Reduce Motion apply as soon as they change.
         NSWorkspace.shared.notificationCenter
             .publisher(for: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification)
@@ -275,9 +286,13 @@ final class NotchWindowController {
         window.orderFrontRegardless()
     }
 
+    /// The place on the displays there are now.
+    var shownPlace: WidgetPlace { place.shown(on: ScreenGeometry.dockScreens()) }
+
     /// Sets the window, the drawing and the views up for the widget's place.
     private func settle() {
-        geometry = ScreenGeometry.current()
+        let place = shownPlace
+        geometry = ScreenGeometry.geometry(for: place)
         let g = NotchWindowController.targetGeometry(geometry)
         state.geometry = g
         state.hasNotch = geometry.hasNotch
@@ -307,16 +322,20 @@ final class NotchWindowController {
 
     // MARK: - Moving
 
-    /// Moves it to an edge of the screen it is on, or to the notch (the menu's Position).
-    func move(to edge: WidgetPlace.Edge?) {
+    /// The menu's Position: the places on the screen it is on, and the notch.
+    var choices: [(title: String, place: WidgetPlace)] {
+        let screens = ScreenGeometry.dockScreens(), center = isHeld ? carriedCenter : restingCenter
+        guard let screen = screens.first(where: { $0.frame.contains(center) }) ?? screens.first else { return [] }
+        return WidgetPlace.choices(on: screen, screens: screens)
+    }
+
+    /// Moves it to one of them.
+    func move(to place: WidgetPlace) {
         // On its way somewhere; in the hand, it leaves the hand.
         guard !isMoving || isHeld else { return }
         let center = isHeld ? carriedCenter : restingCenter
         mover.abandon()
-        guard let edge else { return land(at: .notch, from: center) }
-        let screens = ScreenGeometry.dockScreens()
-        guard let screen = screens.first(where: { $0.frame.contains(center) }) ?? screens.first else { return }
-        land(at: .edge(edge, along: 0.5, screen: screen.id), from: center)
+        land(at: place, from: center)
     }
 
     /// The middle of what shows at rest, on screen.
@@ -383,7 +402,8 @@ final class NotchWindowController {
         isHeld = false
         state.isExpanded = false
         let animated = !AccessibilityDisplay.reduceMotion
-        let layout = layout(for: next)
+        let shown = shownPlace
+        let layout = layout(for: shown)
         // To the notch it flies as a pill and opens its wings there.
         let flying = layout ?? NotchWindowController.carried
         self.layout = flying
@@ -396,7 +416,7 @@ final class NotchWindowController {
         motion.jump(to: flying.carriedShape, content: 0, toast: 0, wings: 1)
         target = .collapsed
         apply(animated: animated)
-        let notch = geometry.notchRect
+        let notch = ScreenGeometry.geometry(for: shown).notchRect
         let goal = layout?.windowFrame.origin ?? CGPoint(x: notch.midX - pill.midX, y: notch.midY + pill.midY - window.frame.height)
         flight.fly(window, to: goal, animated: animated) { [weak self] in self?.landed() }
     }
@@ -404,7 +424,8 @@ final class NotchWindowController {
     private func landed() {
         isMoving = false
         settle()
-        if layout == nil {
+        // A drawn notch is the pill it came as, at the top of the screen.
+        if layout == nil, geometry.hasNotch {
             var closed = SilhouetteTargets.collapsed(state.geometry)
             closed.neckWidth = state.geometry.notchWidth
             closed.bodyWidth = closed.neckWidth

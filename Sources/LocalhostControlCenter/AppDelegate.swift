@@ -660,21 +660,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// "New Worktree" with the repositories agents, servers and commands ran in: the way
     /// to a first worktree, since the section shows only once there is one.
-    /// "Position": the notch or the middle of an edge. Dragging the widget does the same and
+    /// "Position": the notch, the top center of a screen without one, or the middle of an edge. Dragging the widget does the same and
     /// more; this is for the keyboard, and to get back to the notch.
     private func makePositionItem() -> NSMenuItem {
         let item = NSMenuItem(title: "Position", action: nil, keyEquivalent: "")
         let submenu = NSMenu()
         submenu.autoenablesItems = false
-        var current: WidgetPlace.Edge?
-        if case .edge(let edge, _, _)? = notchController?.place { current = edge }
-        let notch = makeItem(state.hasNotch ? "Notch" : "Top Center", action: #selector(moveWidget(_:)))
-        notch.state = current == nil ? .on : .off
-        submenu.addItem(notch)
-        for (edge, title) in [(WidgetPlace.Edge.top, "Top Edge"), (.left, "Left Edge"), (.right, "Right Edge"), (.bottom, "Bottom Edge")] {
+        let current = notchController?.shownPlace
+        for (title, place) in notchController?.choices ?? [] {
             let entry = makeItem(title, action: #selector(moveWidget(_:)))
-            entry.representedObject = edge.rawValue
-            entry.state = current == edge ? .on : .off
+            entry.representedObject = place.text
+            entry.state = current?.isSameEdge(as: place) == true ? .on : .off
             submenu.addItem(entry)
         }
         submenu.addItem(.separator())
@@ -684,7 +680,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func moveWidget(_ sender: NSMenuItem) {
-        notchController?.move(to: (sender.representedObject as? String).flatMap(WidgetPlace.Edge.init(rawValue:)))
+        guard let place = (sender.representedObject as? String).flatMap(WidgetPlace.init(text:)) else { return }
+        notchController?.move(to: place)
     }
 
     private func makeWorktreeItem() -> NSMenuItem {

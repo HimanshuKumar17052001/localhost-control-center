@@ -94,7 +94,7 @@ final class NotchGeometryTests: XCTestCase {
             menuBarHeight: 32
         )
         XCTAssertFalse(geometry.hasNotch)
-        XCTAssertEqual(geometry.notchWidth, 190)
+        XCTAssertEqual(geometry.notchWidth, NotchGeometry.fakeNotchWidth)
         XCTAssertEqual(geometry.notchHeight, 32)
     }
 

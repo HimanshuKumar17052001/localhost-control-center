@@ -70,8 +70,8 @@ struct CollapsedView: View {
         let content = WingContent(ports: ports, containers: containers, kube: kube, aws: aws, disk: disk)
         Group {
             switch state.edge {
-            case nil: wings(content)
-            case .top, .bottom: flat(content)
+            case nil where state.hasNotch: wings(content)
+            case nil, .top, .bottom: flat(content)
             case .left, .right: upright(content)
             }
         }
@@ -105,7 +105,8 @@ struct CollapsedView: View {
         .padding(.horizontal, NotchLayout.flare)
     }
 
-    /// The pill along the top or the bottom of a screen.
+    /// The pill along the top or the bottom of a screen, and the tab the app draws at the top
+    /// of one without a notch.
     private func flat(_ content: WingContent) -> some View {
         HStack(spacing: 12) {
             HStack(spacing: 4) {
@@ -119,7 +120,7 @@ struct CollapsedView: View {
             }
             .modifier(RightCounter(content: content))
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

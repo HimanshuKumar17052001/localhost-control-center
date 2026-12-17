@@ -3,14 +3,16 @@ import Foundation
 
 /// Where the notch is on a screen, in AppKit screen coordinates (origin at the
 /// bottom-left of the primary display, y grows upward). Screens without a notch
-/// get a "fake notch" pill at the top center.
+/// get a drawn one, a small tab at the top center.
 public struct NotchGeometry: Equatable, Sendable {
-    public static let fakeNotchWidth: CGFloat = 190
+    /// Between the wings of a drawn notch. There is no camera to go around, so the tab is
+    /// only as wide as its numbers need, and leaves the menu bar to the menus.
+    public static let fakeNotchWidth: CGFloat = 48
     public static let minimumFakeNotchHeight: CGFloat = 24
 
     public var screenFrame: CGRect
     public var hasNotch: Bool
-    /// The hardware notch, or the fake notch pill.
+    /// The hardware notch, or the middle of the drawn one.
     public var notchRect: CGRect
     /// Height of the menu bar band at the top of the screen (at least the notch height).
     public var menuBarHeight: CGFloat

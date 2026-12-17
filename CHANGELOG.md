@@ -4,6 +4,20 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-17
+
+The widget sits properly at the top of screens without a notch.
+
+### Fixed
+
+- **On an external monitor**, the widget at the top center floated below the menu bar with a gap above it. It is now a small tab at the very top, in the menu bar, like the notch. If yours was there, it moves by itself.
+- **All numbers have the same size.** In the pill, the container count could be smaller than the number beside it.
+
+### Changed
+
+- **The notch that the app draws is half as wide** on Macs and monitors that have none, so it leaves the menu bar to the menus. It keeps its numbers while a toast shows.
+- **Position** in the menu has **Top Center** for a screen without a notch.
+
 ## [0.7.0] - 2026-12-17
 
 The app now updates itself: no click, no terminal.
@@ -272,7 +286,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.7.1
 [0.7.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.7.0
 [0.6.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.6.1
 [0.6.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.6.0

@@ -37,6 +37,7 @@ final class NotchState: ObservableObject {
     /// What the user asked for (hover, click, menu, Esc).
     @Published var isExpanded = false
     @Published var scrollRequest: ScrollRequest?
+    /// A real one; else the app draws it.
     @Published var hasNotch = false
     /// Width of the current toast's body; its content is laid out at exactly this width.
     @Published var toastWidth: CGFloat = 240

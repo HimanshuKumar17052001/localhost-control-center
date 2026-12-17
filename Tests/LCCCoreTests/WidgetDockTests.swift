@@ -6,18 +6,24 @@ final class WidgetDockTests: XCTestCase {
     /// A 1470x956 display with a 33pt menu bar and a 64pt Dock.
     private let visible = CGRect(x: 0, y: 64, width: 1470, height: 859)
     private let notch = CGRect(x: 594, y: 924, width: 283, height: 32)
-    private var main: DockScreen { DockScreen(id: "main", frame: CGRect(x: 0, y: 0, width: 1470, height: 956), visible: visible, notch: notch) }
-    private var other: DockScreen { DockScreen(id: "other", frame: CGRect(x: 1470, y: 0, width: 1920, height: 1080), visible: CGRect(x: 1470, y: 0, width: 1920, height: 1055)) }
+    private var main: DockScreen { DockScreen(id: "main", frame: CGRect(x: 0, y: 0, width: 1470, height: 956), visible: visible, notch: notch, hasNotch: true, isHome: true) }
+    /// A monitor without a notch beside it, with a 30pt menu bar.
+    private var other: DockScreen { monitor(isHome: false) }
+    private func monitor(isHome: Bool) -> DockScreen {
+        let frame = CGRect(x: 1470, y: 0, width: 1920, height: 1080)
+        let geometry = NotchGeometry(screenFrame: frame, safeAreaTop: 0, auxiliaryTopLeftWidth: nil, auxiliaryTopRightWidth: nil, menuBarHeight: 30)
+        return DockScreen(id: "other", frame: frame, visible: CGRect(x: 1470, y: 0, width: 1920, height: 1050), notch: geometry.collapsedFrame(sideWidth: 52), hasNotch: false, isHome: isHome)
+    }
 
     private func layout(_ edge: WidgetPlace.Edge, _ along: CGFloat, visible: CGRect? = nil) -> DockLayout {
         DockLayout(edge: edge, along: along, visible: visible ?? self.visible, windowSize: CGSize(width: 408, height: 660), panelWidth: 352)
     }
 
     func testAPlaceIsKeptAsText() {
-        for place in [WidgetPlace.notch, .edge(.right, along: 0.42, screen: "37D8832A-2D66"), .edge(.top, along: 0, screen: "x")] {
+        for place in [WidgetPlace.notch, .topCenter(screen: "37D8832A-2D66"), .edge(.right, along: 0.42, screen: "37D8832A-2D66"), .edge(.top, along: 0, screen: "x")] {
             XCTAssertEqual(WidgetPlace(text: place.text), place)
         }
-        for text in ["", "right", "right x y", "middle 0.5 x", "right nan x", "right 0.5 a b"] { XCTAssertNil(WidgetPlace(text: text), text) }
+        for text in ["", "center", "center a b", "right", "right x y", "middle 0.5 x", "right nan x", "right 0.5 a b"] { XCTAssertNil(WidgetPlace(text: text), text) }
         XCTAssertEqual(WidgetPlace(text: "left 7 x"), .edge(.left, along: 1, screen: "x"))
     }
 
@@ -74,9 +80,59 @@ final class WidgetDockTests: XCTestCase {
         XCTAssertEqual(edge(landing(735, 955)), "notch")
         XCTAssertEqual(edge(landing(560, 850)), "notch", "near it is enough")
         XCTAssertEqual(edge(landing(3300, 500)), "right other")
-        XCTAssertEqual(edge(landing(2400, 1079)), "top other", "only one display has the notch")
+        XCTAssertEqual(edge(landing(1900, 1079)), "top other")
         XCTAssertEqual(edge(landing(700, 5)), "bottom main", "over the Dock")
         XCTAssertEqual(WidgetPlace.landing(at: .zero, screens: []), .notch)
+    }
+
+    /// A pill there would float below the menu bar with a gap above it. It is the notch the
+    /// app draws, at the very top, like on a Mac whose only display has none.
+    func testTheTopCenterOfAScreenWithoutANotchIsADrawnOne() {
+        let point = { (x: CGFloat, y: CGFloat) in WidgetPlace.landing(at: CGPoint(x: x, y: y), screens: [self.main, self.other]) }
+        for (x, y) in [(2430, 1079), (2430, 1000), (2330, 1040), (2560, 960)] as [(CGFloat, CGFloat)] { XCTAssertEqual(point(x, y), .topCenter(screen: "other"), "\(x) \(y)") }
+        XCTAssertEqual(point(2430, 800), .topCenter(screen: "other"), "also let go further down, when the top is the nearest edge")
+        for x in [2200, 2660] as [CGFloat] {
+            guard case .edge(.top, _, "other") = point(x, 1040) else { return XCTFail("beside it is the edge") }
+        }
+        XCTAssertEqual(other.notch.maxY, 1080, "at the top of the screen, not below the menu bar")
+        XCTAssertEqual(other.notch.midX, 2430)
+        XCTAssertEqual(WidgetPlace.landing(at: CGPoint(x: 2430, y: 1060), screens: [monitor(isHome: true)]), .notch, "on the only display it is the default place")
+    }
+
+    /// Where it was left by an earlier version, and what is plugged in now.
+    func testWhereAPlaceShows() {
+        let screens = [main, other]
+        XCTAssertEqual(WidgetPlace(text: "top 0.4995 other")?.shown(on: screens), .topCenter(screen: "other"), "0.7.0 floated there")
+        for text in ["top 0.2000 other", "top 0.8000 other", "bottom 0.5000 other", "right 0.5000 other", "top 0.5000 main", "notch", "center other"] {
+            XCTAssertEqual(WidgetPlace(text: text)?.shown(on: screens).text, text)
+        }
+        for text in ["center other", "top 0.5000 other", "right 0.3000 other"] { XCTAssertEqual(WidgetPlace(text: text)?.shown(on: [main]), .notch, "unplugged") }
+        XCTAssertEqual(WidgetPlace.topCenter(screen: "other").shown(on: [monitor(isHome: true)]), .notch, "the lid is closed")
+    }
+
+    func testWhatTheMenuOffers() {
+        func titles(_ screen: DockScreen, _ screens: [DockScreen]) -> [String] { WidgetPlace.choices(on: screen, screens: screens).map(\.title) }
+        XCTAssertEqual(titles(main, [main, other]), ["Notch", "Top Edge", "Left Edge", "Right Edge", "Bottom Edge"])
+        XCTAssertEqual(titles(other, [main, other]), ["Notch", "Top Center", "Left Edge", "Right Edge", "Bottom Edge"])
+        XCTAssertEqual(titles(monitor(isHome: true), [monitor(isHome: true)]), ["Top Center", "Left Edge", "Right Edge", "Bottom Edge"])
+        var second = other
+        second.id = "second"
+        XCTAssertEqual(titles(second, [monitor(isHome: true), second]).prefix(2), ["Top Center of Main Display", "Top Center"])
+        // Each is where it says, and one of them is ticked wherever it is.
+        for (screen, screens) in [(main, [main, other]), (other, [main, other])] {
+            for (title, place) in WidgetPlace.choices(on: screen, screens: screens) {
+                XCTAssertEqual(WidgetPlace(text: place.text), place)
+                XCTAssertEqual(place.shown(on: screens), place, title)
+                XCTAssertEqual(WidgetPlace.choices(on: screen, screens: screens).filter { $0.place.isSameEdge(as: place) }.count, 1, title)
+            }
+        }
+    }
+
+    /// It flies to a drawn notch as a pill and is the notch when it arrives.
+    func testTheDrawnNotchIsAsWideAsThePill() {
+        let g = SilhouetteTargets.Geometry(notchWidth: NotchGeometry.fakeNotchWidth, notchHeight: 30, menuBarHeight: 30, wing: 52, flare: 6, isDrawn: true)
+        XCTAssertEqual(SilhouetteTargets.collapsed(g).neckWidth, DockLayout.flatPill.width)
+        XCTAssertEqual(SilhouetteTargets.toast(g, contentSize: CGSize(width: 240, height: 42)).neckWidth, DockLayout.flatPill.width, "it keeps its numbers over a toast")
     }
 
     func testThePillLandsUnderThePointer() {
