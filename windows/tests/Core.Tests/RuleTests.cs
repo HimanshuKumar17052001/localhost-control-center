@@ -91,6 +91,46 @@ public class TextTests
     }
 
     [TestMethod]
+    public void TheNewestWindowsVersionIsFound()
+    {
+        string Item(string tag, string name, string more = "") => $$"""{"tag_name":"{{tag}}","draft":{{(more == "draft" ? "true" : "false")}},"prerelease":true,"assets":[{"name":"{{name}}","digest":"sha256:{{new string('A', 64)}}"}]}""";
+        string Zip(string version, string arch = "x64") => $"LocalhostControlCenter-{version}-windows-{arch}.zip";
+        var list = $"[{Item("v9.0.0", "LocalhostControlCenter-9.0.0.zip")},{Item("windows-v0.3.0", Zip("0.3.0"), "draft")},{Item("windows-v0.1.2", Zip("0.1.2"))},{Item("windows-v0.1.10", Zip("0.1.10"))},{Item("windows-v0.2.0", Zip("0.2.0", "arm64"))},{Item("windows-v1", Zip("1"))}]";
+        var found = Updater.Newest(list, new Version(0, 1, 0), "x64");
+        Assert.AreEqual(new Version(0, 1, 10), found?.Version);
+        Assert.AreEqual("https://github.com/HimanshuKumar17052001/localhost-control-center/releases/download/windows-v0.1.10/LocalhostControlCenter-0.1.10-windows-x64.zip", found?.Download.ToString());
+        Assert.AreEqual(new string('a', 64), found?.Sha256);
+        Assert.AreEqual(new Version(0, 2, 0), Updater.Newest(list, new Version(0, 1, 0), "arm64")?.Version);
+        Assert.IsNull(Updater.Newest(list, new Version(0, 1, 10), "x64"));
+    }
+
+    [TestMethod]
+    public async Task AnUpdateChangesPlacesAndBack()
+    {
+        var folder = Directory.CreateTempSubdirectory("lcc-update").FullName;
+        try
+        {
+            string program = Path.Combine(folder, "LocalhostControlCenter.exe");
+            File.WriteAllText(program, "old");
+            using var updater = new Updater(program, new Version(0, 1, 0), folder);
+            Assert.IsTrue(updater.CanReplace);
+            File.WriteAllText(Path.Combine(folder, "LocalhostControlCenter-0.2.0-windows-x64.zip"), "not what was published");
+            var release = new Release(new Version(0, 2, 0), new Uri("https://github.com/x/LocalhostControlCenter-0.2.0-windows-x64.zip"), new string('a', 64));
+            await Assert.ThrowsExactlyAsync<InvalidDataException>(() => updater.Prepare(release));
+            Assert.AreEqual(2, Directory.GetFiles(folder).Length, "nothing is left of it");
+
+            File.WriteAllText(program + ".new", "new");
+            updater.Swap();
+            Assert.AreEqual("new", File.ReadAllText(program));
+            updater.SwapBack();
+            Assert.AreEqual("old", File.ReadAllText(program));
+            updater.CleanUp();
+            Assert.AreEqual(2, Directory.GetFiles(folder).Length);
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [TestMethod]
     public void ContainersAreReadFromDockersAnswer()
     {
         var list = Docker.Parse("""

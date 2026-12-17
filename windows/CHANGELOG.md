@@ -11,3 +11,4 @@ The first preview: the Mac app's bar, for Windows 10 and 11.
 - **Containers:** start, stop and restart, with Docker Desktop, Docker Engine or Podman.
 - **Run box:** PowerShell commands right there, several at once or several lines in order, in any folder, with their output. Commands that may change a Kubernetes cluster are refused, as on the Mac.
 - **Bookmarks:** save a command with its folder in one click.
+- **Updates install themselves** when you aren't using the app. If a new version doesn't start, the one you have goes on.

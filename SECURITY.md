@@ -62,9 +62,10 @@ The [preview for Windows](windows/README.md) has fewer parts and the same rules.
 - read Windows' list of listening ports and the command lines of your programs, and end a program of yours after you confirm it;
 - talk to Docker or Podman through their named pipes, and start, stop or restart a container you choose;
 - run the commands you typed or picked in the run box, in PowerShell with your profile. Their output stays in memory. Bookmarks, its place and folded sections are in `%LOCALAPPDATA%\LocalhostControlCenter`, next to the stand-ins for `kubectl` and the like and, after a crash, `errors.txt`;
-- start with Windows, with one value in your user's `Run` registry key, only after you choose it.
+- start with Windows, with one value in your user's `Run` registry key, only after you choose it;
+- ask GitHub's API for the releases a minute after the start and every six hours (one HTTPS GET, with the app's version in the User-Agent) and, unless **Update Automatically** is off, update itself: it downloads a newer version from github.com and takes it only with the SHA-256 that GitHub gives for it, as this program in that version. Whoever controls this repository's releases controls these updates.
 
-It makes no connection to the internet and has no update check; **Releases on GitHub** in its menu opens your browser. Releases are not signed, so compare a download with `SHA256SUMS` or check it with `gh attestation verify`.
+It makes no other connection to the internet; **Releases on GitHub** in its menu opens your browser. Releases are not signed, so compare your first download with `SHA256SUMS` or check it with `gh attestation verify`.
 
 ## Known limitation
 

@@ -15,6 +15,9 @@ public sealed class Settings
         public Place Place { get; set; } = Place.Home;
         public List<Bookmark> Bookmarks { get; set; } = [];
         public List<string> Folded { get; set; } = [];
+        public bool UpdatesItself { get; set; } = true;
+        /// A version that did not work here: it waits to be asked for.
+        public string? SkippedVersion { get; set; }
     }
 
     readonly string path;

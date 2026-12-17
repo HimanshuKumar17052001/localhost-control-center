@@ -79,6 +79,8 @@ sealed class RunView : Border
     /// Text waits in the field: the panel stays open meanwhile.
     public bool IsTyping => IsOpen && ((input.IsKeyboardFocused && input.Text.Length > 0) || filter.IsKeyboardFocused);
 
+    public bool HasText => input.Text.Length > 0;
+
     public void Toggle() { if (IsOpen) Close(); else Open(); }
 
     public void Open(string? command = null, string? at = null)

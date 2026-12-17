@@ -65,6 +65,8 @@ jobs:
         run: ./windows/build.ps1 -Arch arm64
       - name: Drive the app
         run: ./windows/tests/ui/drive.ps1 -Exe "$PWD\windows\dist\${{ matrix.arch }}\LocalhostControlCenter.exe" -Out "$PWD\shots"
+      - name: The app updates itself
+        run: ./windows/tests/ui/update.ps1 -Arch ${{ matrix.arch }} -Out "$PWD\shots"
       - uses: actions/upload-artifact@v6
         if: always()
         with:

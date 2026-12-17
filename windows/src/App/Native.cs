@@ -5,6 +5,21 @@ namespace Lcc.App;
 /// The parts of Windows that WPF has no words for.
 static partial class Native
 {
+    [ComImport, Guid("DCB00008-570F-4A9B-8D69-199FDBA5723B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface INetworkCostManager { void GetCost(out uint cost, nint address); }
+
+    /// The connection is paid by its use, or limited: Windows calls it metered.
+    public static bool IsMetered()
+    {
+        try
+        {
+            var manager = (INetworkCostManager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("DCB00C01-570F-4A9B-8D69-199FDBA5723B"))!)!;
+            manager.GetCost(out var cost, 0);
+            return cost != 0 && (cost & 1) == 0;
+        }
+        catch { return false; }
+    }
+
     public struct Point { public int X, Y; }
     public struct Rect { public int Left, Top, Right, Bottom; }
 
