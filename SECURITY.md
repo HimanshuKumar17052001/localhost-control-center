@@ -28,16 +28,16 @@ The app is not sandboxed. It runs with your user's rights so that it can:
 - run the commands you typed, pasted or picked in the run box, in zsh, and show their output, which is kept in memory only. List the folders inside a folder while you choose where to run them;
 - add the hook's line to `~/.zshrc`, or take it out, only when you choose Set Up zsh Hook or Remove zsh Hook and confirm. A copy of the file is saved first (mode 0600);
 - ask GitHub's API for the latest release (one HTTPS GET to `api.github.com`, with the app's version in the User-Agent) a minute after launch and every 6 hours, unless Check for Updates Automatically is off. When there is a newer one, it also reads the Homebrew tap's cask from `raw.githubusercontent.com` for the version and checksum listed there;
-- replace itself when you click Update (see below).
+- download a newer version and replace itself with it, unless Install Updates Automatically is off; then only when you click Update (see below). Across that restart, the command list, the agent sessions and the run box's folder go through a file that only you can read and that is deleted seconds later.
 
 ### How an update is checked
 
-1. Only your click on **Update** starts it. The disk image comes from the release on github.com.
+1. The disk image comes from the release on github.com.
 2. Its SHA-256 must match the one in the [Homebrew tap](https://github.com/HimanshuKumar17052001/homebrew-tap), the same one `brew` checks. The tap's workflow lists a checksum only after it has verified the release's build attestation.
 3. The app inside must have this app's identifier, the expected version and a valid signature.
 4. The new app and the old one change places in one step, without admin rights. The old one is deleted only once the new one runs; otherwise it goes back.
 
-The download has no quarantine flag, as with any app that updates itself, so macOS does not ask about the new version. The checksum is what stands for it: whoever controls both the app's releases and the tap controls the updates.
+The download has no quarantine flag, as with any app that updates itself, so macOS does not ask about the new version. The checksum is what stands for it: whoever controls both the app's releases and the tap controls the updates. If you would rather look at each version first, turn off **Install Updates Automatically**.
 
 Problems worth reporting include:
 
@@ -53,7 +53,7 @@ Problems worth reporting include:
 - Connect or Disconnect changing anything in an agent's config other than the app's own entries;
 - Show typing, running or closing anything in a terminal, or a hook event's text reaching the AppleScript;
 - the app reading files in folders macOS guards with a permission prompt, or sending anything over the network besides the update check and the download;
-- an update downloaded or installed without your click on Update, one installed that does not match the tap's checksum, or the update reaching anything but GitHub.
+- an update downloaded or installed although it is turned off in the menu, one installed that does not match the tap's checksum, or the update reaching anything but GitHub.
 
 ## The Windows app
 

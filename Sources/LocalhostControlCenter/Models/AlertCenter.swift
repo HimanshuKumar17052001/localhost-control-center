@@ -53,6 +53,8 @@ final class AlertCenter: ObservableObject {
 
     private let defaults: UserDefaults
     private var queue: [FlashAlert] = []
+    /// No toast shows or waits to.
+    var isIdle: Bool { current == nil && queue.isEmpty }
     private var timer: Task<Void, Never>?
     /// Time left on the current toast while it is paused.
     private var remaining: TimeInterval = 0
@@ -184,7 +186,7 @@ final class AlertCenter: ObservableObject {
         actionPhase = .idle
         current = alert
         isPaused = false
-        if playSounds {
+        if playSounds, !alert.isSilent {
             NSSound(named: NSSound.Name(alert.soundName))?.play()
         }
         // VoiceOver reads the toast as it appears ("Failed. Port 3000 is in use. ..."),

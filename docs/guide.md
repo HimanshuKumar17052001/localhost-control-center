@@ -348,20 +348,24 @@ When the startup disk falls under 10% free, one toast says so, and the right win
 
 ## Updates
 
-The app checks for a newer release a minute after it starts and every 6 hours. When one is out, a toast says so once, **Update to 0.x.y…** appears at the top of the menu, and a line appears at the top of the panel.
+The app keeps itself up to date. It checks for a newer release a minute after it starts and every 6 hours, and does the rest without a click, a terminal or a password:
 
-**Update** does the rest, without a terminal or a password. Its line in the panel shows how far it is:
-
-1. It downloads the new version from GitHub.
+1. It downloads the new version from GitHub, unless the network is in Low Data Mode.
 2. It compares the download with the checksum in the Homebrew tap, the one `brew` checks, and looks at the app inside: the right app, the right version, a valid signature.
-3. It puts the new version in place and restarts. If commands still run in the run box, it waits for you to click **Restart**.
-4. If the new version doesn't start, the one you had comes back, and a toast says so.
+3. It waits for a quiet moment: the panel has been closed for a minute, nothing is running or typed in the run box, no agent waits for your answer, and no menu or dialog is open. Output in the run box gets half an hour.
+4. It puts the new version in place and restarts, which takes a few seconds. The app you're working in stays in front. The commands and agents in the panel, the run box's folder and **Launch at Login** carry over, and a toast says "Updated", without a sound.
+
+**If a new version doesn't start,** the one you had comes back, a toast says so, and that version isn't tried again by itself.
+
+**Not waiting:** open the panel and click **Restart** on the update's line, or choose **Restart to Update** at the top of the menu.
+
+**Deciding yourself:** turn off **Install Updates Automatically** in the menu. A toast then says once that a version is out, and **Update** in the toast, the panel or the menu installs it. If a command still runs in the run box, it waits for the command or for **Restart**. With **Check for Updates Automatically** off, only **Check for Updates…** looks for one.
 
 It works the same however you installed the app. Homebrew notices the new version by itself, and `brew upgrade --cask localhost-control-center` still works.
 
-- **When it can't:** the app has to be in a folder your account can change, such as Applications on your own Mac. Otherwise the line says why and offers the release page.
-- **Right after a release** it can take up to half an hour until the update is offered: the Homebrew tap first verifies the release's build attestation and checksum.
-- **Turning it off:** **Check for Updates…** checks now, and **Check for Updates Automatically** turns the check off.
+- **When it can't:** the app has to be in a folder your account can change, such as Applications on your own Mac. Otherwise a toast offers the update, and its line in the panel says what's wrong and links to the release page.
+- **Right after a release** it can take up to half an hour until the update is there: the Homebrew tap first verifies the release's build attestation and checksum.
+- **From 0.6.1 or older,** the update to 0.7.0 still needs a click on **Update**. Versions before 0.6.0 open a terminal for it, one last time.
 
 The check is one HTTPS request, `GET https://api.github.com/repos/HimanshuKumar17052001/localhost-control-center/releases/latest`, with `LocalhostControlCenter/<version>` as its User-Agent. When there is a newer version, a second one reads its checksum from the tap on `raw.githubusercontent.com`. GitHub sees your IP address, as with any request. Nothing else is sent.
 
@@ -383,6 +387,7 @@ Most settings are in the menu. A few more are set with `defaults write dev.local
 | --- | --- | --- |
 | `dockerSocketPath` | a path | Use this Docker socket first. |
 | `checkForUpdates` | `-bool NO` | Turn the update check off. |
+| `installUpdates` | `-bool NO` | Only offer updates instead of installing them. |
 | `panelHotKey` | `-bool NO` | Turn Control-Option-Command-L off. |
 | `reduceMotion`, `reduceTransparency` | `-bool YES` | Turn these on for this app only. |
 | `openPanelOnLaunch` | `-bool YES` | Open the panel once at the next launch. |

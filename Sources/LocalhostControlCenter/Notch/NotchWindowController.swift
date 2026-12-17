@@ -46,7 +46,7 @@ final class NotchWindowController {
     /// Set at an edge; nil in the notch, and while that edge's display is missing.
     private var layout: DockLayout?
     /// In the user's hand or on its way to its place: only the pill shows.
-    private var isMoving = false
+    private(set) var isMoving = false
     /// In the hand only: the window has the keyboard then, for Esc.
     private var isHeld = false
     private let defaults: UserDefaults

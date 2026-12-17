@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where an agent session stands.
-public enum AgentState: Equatable, Sendable {
+public enum AgentState: Equatable, Sendable, Codable {
     /// Started; no prompt yet.
     case started
     case working
@@ -47,7 +47,7 @@ public enum AgentState: Equatable, Sendable {
     }
 }
 
-public struct AgentSession: Equatable, Sendable, Identifiable {
+public struct AgentSession: Equatable, Sendable, Identifiable, Codable {
     public var id: String
     public var agent: AgentKind
     public var sessionID: String?
@@ -85,7 +85,10 @@ public struct AgentSessions: Sendable {
     /// Sessions with no event for this long are dropped (the process list keeps live ones).
     public static let staleAfter: TimeInterval = 12 * 60 * 60
 
-    public init() {}
+    /// `sessions`: what an earlier run of the app knew.
+    public init(_ sessions: [AgentSession] = []) {
+        self.sessions = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { $1 })
+    }
 
     public static func key(agent: AgentKind, sessionID: String?, pid: Int32?) -> String {
         if let sessionID { return "\(agent.rawValue):\(sessionID)" }
