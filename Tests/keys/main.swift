@@ -653,6 +653,10 @@ check("closed, only the tab shows", until(4) { !shows(CGPoint(x: screen.midX, y:
 shot("tab")
 check("a toast hangs below it", until(10) { shows(CGPoint(x: screen.midX, y: menuBar + 24)) })
 shot("toast")
+click(strip)
+check("a click on the tab opens the panel", until(5) { shows(CGPoint(x: screen.midX - 165, y: 300)) })
+point(nowhere)
+check("and the toast doesn't come back", until(8) { !shows(CGPoint(x: screen.midX - 165, y: 300)) } && !until(3) { shows(CGPoint(x: screen.midX, y: menuBar + 24)) })
 
 }
 

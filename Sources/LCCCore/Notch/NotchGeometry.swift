@@ -84,18 +84,16 @@ public struct NotchGeometry: Equatable, Sendable {
         return clampedToScreen(frame)
     }
 
-    /// A panel of `size` hanging from the top edge, centered under the notch
-    /// and kept inside the screen.
+    /// The window everything is drawn in, hanging from the top edge, centered under the
+    /// notch. It keeps its size on a screen that is shorter, since what it shows is laid out
+    /// for that size from its top: the rest of it, which is empty, is past the bottom edge.
     public func expandedFrame(size: CGSize) -> CGRect {
-        let width = min(size.width, screenFrame.width)
-        let height = min(size.height, screenFrame.height)
-        let frame = CGRect(
-            x: notchRect.midX - width / 2,
-            y: screenFrame.maxY - height,
-            width: width,
-            height: height
-        )
-        return clampedToScreen(frame)
+        CGRect(x: notchRect.midX - size.width / 2, y: screenFrame.maxY - size.height, width: size.width, height: size.height)
+    }
+
+    /// The lowest the panel may reach, from the top of the screen.
+    public func lowestPanelEdge(tallest: CGFloat) -> CGFloat {
+        min(tallest, screenFrame.height - DockLayout.gap)
     }
 
     private func clampedToScreen(_ frame: CGRect) -> CGRect {

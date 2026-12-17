@@ -11,7 +11,9 @@ The widget sits properly at the top of screens without a notch.
 ### Fixed
 
 - **On an external monitor**, the widget at the top center floated below the menu bar with a gap above it. It is now a small tab at the very top, in the menu bar, like the notch. If yours was there, it moves by itself.
-- **All numbers have the same size.** In the pill, the container count could be smaller than the number beside it.
+- **The pill along the top or bottom edge** is a little wider, so its numbers have one size. The container count could be smaller than the number beside it.
+- **A toast under the pointer** goes away again when you open the panel with the keyboard shortcut. It could stay until you pointed at it once more.
+- **On a screen shorter than 660 points**, the notch is no longer cut off at the top, and the panel ends above the bottom edge.
 
 ### Changed
 

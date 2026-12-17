@@ -65,6 +65,7 @@ struct CollapsedView: View {
     @ObservedObject var kube: KubeStore
     @ObservedObject var aws: AWSStore
     @ObservedObject var disk: DiskStore
+    let onTap: () -> Void
 
     var body: some View {
         let content = WingContent(ports: ports, containers: containers, kube: kube, aws: aws, disk: disk)
@@ -78,7 +79,7 @@ struct CollapsedView: View {
         .lineLimit(1)
         .minimumScaleFactor(0.6)
         .contentShape(Rectangle())
-        .onTapGesture { state.toggle() }
+        .onTapGesture(perform: onTap)
         .help(helpText)
     }
 

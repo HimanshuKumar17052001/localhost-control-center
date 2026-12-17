@@ -45,7 +45,7 @@ There are no third-party dependencies, and new ones need a strong reason.
 ## Check your change
 
 - `swift test` passes. CI also runs `zsh -n shell/lcc.zsh` and builds the app bundle on every pull request.
-- For anything on screen, try it in the built app and add a screenshot or a short recording to the pull request. If you can, check a Mac without a notch too: the app then draws its own pill at the top of the screen.
+- For anything on screen, try it in the built app and add a screenshot or a short recording to the pull request. If you can, check a Mac without a notch too: the app then draws its own small tab at the top of the screen.
 - For motion changes, the `motionLog` setting ([Developer settings](docs/architecture.md#developer-settings)) records each frame.
 - Update the [user guide](docs/guide.md) when behavior changes (the README only when the overview or install steps do), and add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md).
 

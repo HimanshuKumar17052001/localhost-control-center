@@ -49,6 +49,27 @@ final class HoverMonitorMenuTests: XCTestCase {
         XCTAssertEqual(collapses, 1)
     }
 
+    /// A toast waits while the pointer is on it. Opened and closed again with the pointer
+    /// elsewhere, the panel left it waiting for good.
+    func testAClosedPanelSaysThatThePointerIsGone() {
+        let monitor = HoverMonitor()
+        var (inside, expanded, changes) = (true, false, [Bool]())
+        monitor.hitRects = { inside ? [CGRect(x: -100_000, y: -100_000, width: 200_000, height: 200_000)] : [] }
+        monitor.isExpanded = { expanded }
+        monitor.isButtonDown = { true }
+        monitor.onInsideChange = { changes.append($0) }
+        monitor.mouseMoved()
+        XCTAssertEqual(changes, [true])
+        expanded = true
+        monitor.stateDidChange(expanded: true)
+        inside = false
+        monitor.mouseMoved()
+        XCTAssertEqual(changes, [true], "open, the panel is what matters")
+        expanded = false
+        monitor.stateDidChange(expanded: false)
+        XCTAssertEqual(changes, [true, false])
+    }
+
     func testThePanelStaysWhileTheUserTypesInIt() {
         let monitor = HoverMonitor()
         var (inside, typing, collapses) = (true, true, 0)

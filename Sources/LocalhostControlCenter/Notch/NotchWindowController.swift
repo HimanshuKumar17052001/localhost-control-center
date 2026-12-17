@@ -161,7 +161,7 @@ final class NotchWindowController {
         case .toast:
             return SilhouetteTargets.toast(g, contentSize: toastSize)
         case .expanded:
-            let maxContent = NotchLayout.maxOutlineHeight - g.bodyTop
+            let maxContent = geometry.lowestPanelEdge(tallest: NotchLayout.maxOutlineHeight) - g.bodyTop
             return SilhouetteTargets.expanded(g, width: NotchLayout.panelWidth, contentHeight: min(contentHeight, maxContent))
         }
     }
@@ -310,7 +310,9 @@ final class NotchWindowController {
     private func describe(_ layout: DockLayout?) {
         if state.edge != layout?.edge { state.edge = layout?.edge }
         if state.growsUp != (layout?.growsUp ?? false) { state.growsUp = layout?.growsUp ?? false }
-        let limit = layout?.panelHeightLimit ?? .infinity
+        // In the notch only a short screen limits it: it fits on any other.
+        let lowest = geometry.lowestPanelEdge(tallest: NotchLayout.maxOutlineHeight)
+        let limit = layout?.panelHeightLimit ?? (lowest < NotchLayout.maxOutlineHeight ? lowest - state.geometry.bodyTop : .infinity)
         if state.panelHeightLimit != limit { state.panelHeightLimit = limit }
         hover.expandDelay = layout == nil ? HoverMonitor.expandDelay : HoverMonitor.edgeExpandDelay
     }

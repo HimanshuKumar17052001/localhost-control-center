@@ -46,10 +46,16 @@ final class NotchGeometryTests: XCTestCase {
         XCTAssertEqual(geometry.flashFrame(sideWidth: 70, extraHeight: -10), geometry.collapsedFrame(sideWidth: 70))
     }
 
-    func testExpandedFrameIsClampedInsideScreen() {
-        let geometry = macBookPro14()
-        let huge = geometry.expandedFrame(size: CGSize(width: 4000, height: 4000))
-        XCTAssertEqual(huge, geometry.screenFrame)
+    /// What it shows is laid out from its top for its full size: a window cut to the screen
+    /// lost its top, and with it the notch.
+    func testTheWindowKeepsItsSizeOnAShortScreen() {
+        let geometry = NotchGeometry(screenFrame: CGRect(x: 1512, y: 100, width: 960, height: 540), safeAreaTop: 0, auxiliaryTopLeftWidth: nil, auxiliaryTopRightWidth: nil, menuBarHeight: 24)
+        let window = geometry.expandedFrame(size: CGSize(width: 408, height: 660))
+        XCTAssertEqual(window.size, CGSize(width: 408, height: 660))
+        XCTAssertEqual(window.maxY, 640)
+        XCTAssertEqual(window.midX, 1992)
+        XCTAssertLessThan(geometry.lowestPanelEdge(tallest: 600), 540, "the panel ends on the screen")
+        XCTAssertEqual(macBookPro14().lowestPanelEdge(tallest: 600), 600)
     }
 
     func testExternalDisplayWithoutNotchGetsCenteredFakeNotch() {

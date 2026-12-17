@@ -156,7 +156,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updates.start()
 
         let controller = NotchWindowController(state: state, alertCenter: alertCenter) {
-            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk)
+            CollapsedView(state: self.state, ports: self.ports, containers: self.containers, kube: self.kube, aws: self.aws, disk: self.disk) { [unowned self] in
+                // A drawn notch keeps its numbers over a toast: a click on them is for both.
+                if !self.state.isExpanded, let alert = self.alertCenter.current { self.showPanel(for: alert) } else { self.state.toggle() }
+            }
         } toast: {
             ToastHost(alerts: self.alertCenter) { [unowned self] alert in
                 // An agent's toast takes the user to the agent: its terminal tab or editor.
@@ -166,8 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
                 // The AirPlay card opens the panel with the System group open.
                 if alert.action?.kind == .openAirPlaySettings { self.ports.revealSystemGroup += 1 }
-                self.state.expand(tab: alert.targetTab)
-                self.alertCenter.dismissCurrent(acknowledge: true)
+                self.showPanel(for: alert)
             } onAction: { [unowned self] alert, action in
                 self.perform(action, from: alert)
             }
@@ -341,6 +343,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 self.alertCenter.post(alert)
             }
         }
+    }
+
+    /// Opens the panel at what a toast is about; the toast has been seen then.
+    private func showPanel(for alert: FlashAlert) {
+        state.expand(tab: alert.targetTab)
+        alertCenter.dismissCurrent(acknowledge: true)
     }
 
     /// Brings the agent's terminal or editor forward and lets its toast go. When that
