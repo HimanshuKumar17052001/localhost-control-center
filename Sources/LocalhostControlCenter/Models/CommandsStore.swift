@@ -124,6 +124,12 @@ final class CommandsStore: ObservableObject {
         }
     }
 
+    /// Goes on with what the version before an update knew, without toasts.
+    func restore(_ known: [CommandEvent], env: ShellEnvEvent?) {
+        for event in known.reversed() { record(event) }
+        if let env { receive(env) }
+    }
+
     func receive(_ event: CommandEvent) {
         noteHookReported()
         var event = event

@@ -56,6 +56,11 @@ jobs:
       - name: Build the app bundle
         run: ./scripts/build-app.sh --adhoc
 
+      # In /Applications, where macOS watches over apps more closely.
+      - name: The app updates itself
+        timeout-minutes: 10
+        run: ./Tests/update/run.zsh /Applications
+
   keys:
     name: Press keys in the app
     runs-on: macos-26-intel

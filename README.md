@@ -12,7 +12,7 @@
 Your Mac's notch, turned into a control center for local development. See what's running and what's wrong (ports, containers, coding agents, worktrees, commands, your cluster and cloud session) and fix it in one click.
 
 <p align="center">
-  <img src="docs/images/panel-top.png" width="380" alt="The open panel. Agents: Claude Code wants to run npm run db:migrate in shop, with Deny and Allow; Codex is working in api. Context: the kubectl cluster prod-eks, marked Prod, in namespace payments, and the AWS SSO profile shop-prod with 47 minutes left. Ports: a port-forward to svc/api on 8080, bun on 5173, OrbStack's two ports and shop web on 3000.">
+  <img src="docs/images/panel-top.png" width="380" alt="The open panel. Agents: Claude Code wants to run npm run db:migrate in shop, with Deny and Allow; Codex is working in api. Context: the kubectl cluster prod-eks, marked Prod, in namespace payments, and the AWS SSO profile shop-prod with 48 minutes left. Ports: a port-forward to svc/api on 8080, bun on 5173, OrbStack's two ports and shop web on 3000.">
   <img src="docs/images/panel-end.png" width="380" alt="The same panel scrolled down. Containers: shop-redis-1 at 20% CPU, and worker, which ran out of memory 12 minutes ago. Commands: pytest failed with exit 1; npm run build, docker compose up and kubectl rollout status succeeded. Bookmarks: three saved commands and a plus to add one.">
 </p>
 
@@ -68,7 +68,7 @@ Releases are not yet notarized by Apple, so macOS asks once before the app opens
 Every release is built on GitHub from its tag, with a build attestation you can check:
 
 ```sh
-gh attestation verify LocalhostControlCenter-0.6.1.dmg --repo HimanshuKumar17052001/localhost-control-center
+gh attestation verify LocalhostControlCenter-0.7.0.dmg --repo HimanshuKumar17052001/localhost-control-center
 ```
 
 Or [build it yourself](#build-from-source).
@@ -87,14 +87,16 @@ Docker, kubectl and AWS are found on their own. **Control-Option-Command-L** ope
 
 ## Updates
 
-The app checks GitHub every 6 hours and tells you when a new version is out. Click **Update**, and it downloads the new version, checks it and restarts, with its progress in the panel. No terminal and no password. If the new version doesn't start, the old one comes back.
+The app updates itself. When a new version is out, it downloads it, compares it with its published checksum, and restarts in a moment when you're not using it. No click, no terminal, no password. Your lists stay as they were, and if a new version doesn't start, the old one comes back.
 
-Nothing is downloaded without your click. **Check for Updates Automatically** in the menu turns the check off. `brew upgrade` works too.
+Rather decide yourself? Turn off **Install Updates Automatically** in the menu, and a toast with an **Update** button tells you instead. **Check for Updates Automatically** turns off the check as well.
+
+Coming from 0.6.1 or older? Those versions still need your click one last time.
 
 ## Privacy and safety
 
-- **Stays on your Mac.** The app only contacts GitHub: to ask for the newest version, and to download it when you click **Update**. Nothing about you or your Mac is sent.
-- **Nothing happens without a click.** Before stopping a process, the app checks that it's still the same one. A worktree is never removed while work in it could be lost, and its folder goes to the Trash.
+- **Stays on your Mac.** The app only contacts GitHub: to ask for the newest version, and to download it. Nothing about you or your Mac is sent.
+- **Nothing is stopped or removed without a click.** Before stopping a process, the app checks that it's still the same one. A worktree is never removed while work in it could be lost, and its folder goes to the Trash.
 - **Agents ask you first.** A prompt is never allowed without your click on **Allow**. If you don't answer within 60 seconds, the agent asks in its terminal as usual.
 - **Secrets stay hidden.** Tokens and passwords in commands are shown as `•••`.
 - **No special permissions.** No Accessibility, Screen Recording or admin rights. Only when you jump to an agent in Terminal or iTerm2 does macOS ask once whether the app may select its tab.

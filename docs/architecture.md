@@ -76,9 +76,11 @@ The polls (`lsof`, Docker, kubeconfig, AWS) run off the main thread and publish 
 
 `AppUpdater` downloads, checks and unpacks; `UpdatesStore` runs the steps and shows them.
 
+- **When:** an update nobody asked for is prepared at once and then waits in `UpdatesStore.waitForQuiet` until `AppDelegate.isQuiet`. A version that failed or did not start is remembered (`skippedUpdate`) and waits for a click.
+- **What carries over:** `Handover`, a file beside the old version, with the lists that are otherwise only in memory.
 - **Swapping** is one `renamex_np(RENAME_SWAP)`, so there is never a moment without an app or with half of one.
 - **Restarting:** an app can't start its own replacement after it has quit. So the old version's program runs once more, without any UI, as `--finish-update` (`UpdateRelaunch`): it waits for the app to quit and opens the new version, which leaves a file beside the old one once it has run for five seconds (or is quit before). If it ends without doing so, the two change places again.
-- **In a debug build**, `-updateFeedURL file:///…/latest.json` takes the release, the cask (`cask.rb`) and the disk image from that folder, to try an update on a copy.
+- **In a debug build**, `-updateFeedURL file:///…/latest.json` takes the release, the cask (`cask.rb`) and the disk image from that folder, to try an update on a copy. `Tests/update/run.zsh` does that with nobody at the Mac, also in CI.
 
 ## Look
 

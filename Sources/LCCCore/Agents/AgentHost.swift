@@ -3,7 +3,7 @@ import Foundation
 /// The app a coding agent runs in: the terminal or editor whose window holds its
 /// session. A click on the agent's toast, or Show in the panel, brings it forward,
 /// at the agent's own tab in Terminal and iTerm2.
-public struct AgentHost: Equatable, Sendable {
+public struct AgentHost: Equatable, Sendable, Codable {
     /// Short name for buttons: "iTerm", "Terminal", "VS Code".
     public var name: String
     public var bundleIdentifier: String

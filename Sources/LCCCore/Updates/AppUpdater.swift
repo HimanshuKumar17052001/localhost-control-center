@@ -117,10 +117,10 @@ public enum AppUpdater {
 
     /// Downloads, checks and unpacks the package into `folder` and returns the new app in
     /// it. Deletes the folder when anything is not as expected.
-    public static func prepare(_ package: Package, in folder: URL, for target: URL, progress: @escaping @Sendable (Double) -> Void, checking: @escaping @Sendable () -> Void) async throws -> URL {
+    public static func prepare(_ package: Package, in folder: URL, for target: URL, inLowDataMode: Bool = true, progress: @escaping @Sendable (Double) -> Void, checking: @escaping @Sendable () -> Void) async throws -> URL {
         do {
             let image = folder.appendingPathComponent(imageName(package.version))
-            try await download(package.url, to: image, progress: progress)
+            try await download(package.url, to: image, inLowDataMode: inLowDataMode, progress: progress)
             checking()
             return try await Task.detached(priority: .userInitiated) {
                 guard try checksum(of: image) == package.sha256 else { throw Problem.checksum }
@@ -147,9 +147,10 @@ public enum AppUpdater {
     /// From the file itself: Bundle remembers what it read before.
     private static func info(of app: URL) -> NSDictionary? { NSDictionary(contentsOf: app.appendingPathComponent("Contents/Info.plist")) }
 
-    static func download(_ url: URL, to destination: URL, progress: @escaping @Sendable (Double) -> Void) async throws {
+    static func download(_ url: URL, to destination: URL, inLowDataMode: Bool = true, progress: @escaping @Sendable (Double) -> Void) async throws {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 60)
         request.httpShouldHandleCookies = false
+        request.allowsConstrainedNetworkAccess = inLowDataMode
         var observation: NSKeyValueObservation?
         defer { observation?.invalidate() }
         try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
