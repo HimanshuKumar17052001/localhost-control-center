@@ -660,6 +660,26 @@ check("and the toast doesn't come back", until(8) { !shows(CGPoint(x: screen.mid
 
 }
 
+// MARK: - After a force quit
+
+if beside == nil {
+    key(kVK_ANSI_L, [.maskControl, .maskAlternate, .maskCommand])
+    press("Run a command")
+    until(3) { text != nil }
+    type("sleep 300")
+    key(kVK_Return)
+    let sleeper = { run("/usr/bin/pgrep", "-x", "-f", "sleep 300").trimmingCharacters(in: .whitespacesAndNewlines) }
+    check("a command runs", until(10) { !sleeper().isEmpty })
+    kill(pid, SIGKILL)
+    check("the app is gone, the command not", until(8) { !isRunning() } && !sleeper().isEmpty)
+    try launch()
+    check("the next start finds it", until(30) { find("still running from before the app quit") != nil }, all(app).flatMap(words).joined(separator: " / "))
+    pause(1)
+    shot("left-over")
+    press("Stop it and everything it started")
+    check("Stop ends it", until(10) { sleeper().isEmpty && find("still running from before the app quit") == nil })
+}
+
 if beside != nil { putBack() }
 kill(pid, SIGTERM)
 check("it quits", until(8) { !isRunning() })
