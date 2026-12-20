@@ -102,11 +102,22 @@ public struct AgentSessions: Sendable {
     @discardableResult
     public mutating func apply(_ event: AgentEvent, pid: Int32?, approvalID: UUID? = nil, host: AgentHost? = nil, now: Date = Date()) -> AgentTransition? {
         let key = AgentSessions.key(agent: event.agent, sessionID: event.sessionID, pid: pid)
-        var session = sessions[key] ?? AgentSession(
+        // Found in the process list before its hooks said anything: this is that row.
+        let found = AgentSessions.key(agent: event.agent, sessionID: nil, pid: pid)
+        var known = sessions[key]
+        if key != found, known == nil, var listed = sessions[found], !listed.state.isOver {
+            sessions.removeValue(forKey: found)
+            listed.id = key
+            listed.sessionID = event.sessionID
+            // What it said while nothing was known ("Connect …") is past.
+            listed.detail = nil
+            known = listed
+        }
+        var session = known ?? AgentSession(
             id: key, agent: event.agent, sessionID: event.sessionID, cwd: event.cwd, pid: pid,
             state: .started, since: now, detail: nil, lastEvent: now, pendingApprovals: []
         )
-        let previous = sessions[key]?.state
+        let previous = known?.state
         if let cwd = event.cwd { session.cwd = cwd }
         if let pid { session.pid = pid }
         if let host { session.host = host }
@@ -193,11 +204,12 @@ public struct AgentSessions: Sendable {
     /// An agent process the hooks never mentioned: shown as started, so a session
     /// started without hooks (or before they were connected) still appears.
     @discardableResult
-    public mutating func processStarted(agent: AgentKind, pid: Int32, cwd: String?, now: Date = Date()) -> AgentTransition? {
+    public mutating func processStarted(agent: AgentKind, pid: Int32, cwd: String?, detail: String? = nil, host: AgentHost? = nil, now: Date = Date()) -> AgentTransition? {
         guard !sessions.values.contains(where: { $0.pid == pid }) else { return nil }
         let key = AgentSessions.key(agent: agent, sessionID: nil, pid: pid)
         var session = AgentSession(id: key, agent: agent, sessionID: nil, cwd: cwd, pid: pid, state: .started,
-                                   since: now, detail: nil, lastEvent: now, pendingApprovals: [])
+                                   since: now, detail: detail, lastEvent: now, pendingApprovals: [])
+        session.host = host
         return set(&session, to: .started, key: key, previous: nil, now: now)
     }
 
@@ -208,7 +220,8 @@ public struct AgentSessions: Sendable {
     @discardableResult
     public mutating func endOthers(agent: AgentKind, pid: Int32, except key: String, now: Date = Date()) -> [AgentTransition] {
         var changes: [AgentTransition] = []
-        for (other, value) in sessions where other != key && value.agent == agent && value.pid == pid && !value.state.isOver {
+        // One found in the process list is not a conversation: its hook takes the row over.
+        for (other, value) in sessions where other != key && value.agent == agent && value.pid == pid && !value.state.isOver && value.sessionID != nil {
             var session = value
             session.pendingApprovals = []
             if let change = set(&session, to: .ended, key: other, previous: value.state, now: now) { changes.append(change) }
