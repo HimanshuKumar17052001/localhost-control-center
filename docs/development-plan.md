@@ -6,7 +6,7 @@ Every change keeps the same rules: nothing destructive runs without a deliberate
 
 ## Where it stands
 
-**Mac, 0.7.1.** Ports, containers, coding agents (with approvals from the notch), git worktrees, commands and their toasts, bookmarks, a run box, kubectl and AWS context, and a disk warning. The widget sits in the notch or at any edge of any screen; on a screen without a notch the app draws one. The app updates itself when nobody is using it.
+**Mac, 0.8.0.** Ports, containers, coding agents (with approvals from the notch), git worktrees, commands and their toasts, bookmarks, a run box, kubectl and AWS context, and a disk warning. The widget sits in the notch or at any edge of any screen; on a screen without a notch the app draws one. The app updates itself when nobody is using it. A new install opens with a short welcome.
 
 **Windows, preview 0.1.0.** The bar, ports, containers and the run box, at any edge of any screen. It updates itself too.
 
@@ -14,10 +14,16 @@ Every change keeps the same rules: nothing destructive runs without a deliberate
 
 ### Mac
 
-- [ ] **A welcome on first launch.** The panel opens once with the setup steps: Set Up zsh Hook, Launch at Login and, for each coding agent found, Connect. Each step shows its change before it makes it, and nothing changes without a click. Skipping is always possible; the menu has the same steps.
-- [ ] **Commands that outlived the app.** When the app was force-quit or crashed, commands started from its run box keep running with no row to stop them. They show up in **Left running**, with Stop and Keep.
-- [ ] **Agents started before the app.** A coding agent that was already running when the app started, or whose hooks never reported, shows up by watching processes.
-- [ ] **To the exact pane.** A click on an agent's toast goes to its tmux pane or WezTerm pane, not only to the terminal app.
+Done in 0.8.0:
+
+- [x] **A welcome on first launch** with the setup steps, each with its own button.
+- [x] **Commands that outlived the app** (a force quit, a crash) come back at the top of the panel with Stop and Keep.
+- [x] **Agents started before the app**, or without hooks, are found by watching processes.
+- [x] **To the exact pane:** an agent's toast goes to its tmux or WezTerm pane.
+
+Next:
+
+- [ ] **Ghostty and kitty:** go to the agent's own tab or window, as in Terminal and iTerm2.
 
 ### Windows
 
