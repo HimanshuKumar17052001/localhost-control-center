@@ -10,9 +10,9 @@ A welcome for new installs, and three things that went unseen before.
 
 ### Added
 
-- **A welcome on first launch.** The panel opens once with the setup steps: report commands from your terminal, open at login, and connect each coding agent found on the Mac. Each step shows what it changes before it does anything. **Done** or **Skip** closes it for good. If you used the app before, you won't see it.
+- **A welcome on first launch.** The panel opens once with the setup steps: report commands from your terminal, open at login, and connect each coding agent found on the Mac. Steps that change a file show the change first. **Done** or **Skip** closes it for good. If you used the app before, you won't see it.
 - **Commands left running after a force quit or a crash** come back to the run box at the next start, with **Stop** and **Keep**. A toast says so. Before, they ran on with nothing in the app to stop them.
-- **Coding agents without a hook show up.** An agent started before the app, or one that isn't connected, is found in the process list and shows as *Started*, with **Show** for its terminal.
+- **Coding agents without a hook show up.** An agent started before the app, or one that isn't connected, is found in the process list and shows as *Started*, with **Show** for its terminal. When it quits, it ends quietly.
 - **To the agent's pane.** A click on an agent's toast goes to its tmux pane or WezTerm pane, and under tmux Terminal and iTerm2 come forward at the right tab.
 
 ## [0.7.1] - 2026-12-17

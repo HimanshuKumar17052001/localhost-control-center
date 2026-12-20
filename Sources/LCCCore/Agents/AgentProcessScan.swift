@@ -23,47 +23,58 @@ public enum AgentProcessScan {
         "claude": .claude, "codex": .codex, "kiro-cli": .kiro, "kiro-cli-chat": .kiro, "gemini": .gemini, "cursor-agent": .cursor,
     ]
 
-    /// An agent installed with npm runs as node: its package is in the command line.
+    /// An agent installed with npm or Homebrew runs as node: its package is in the path of
+    /// the script node runs, once its links are followed (`/opt/homebrew/bin/gemini`).
     static let packages: [(String, AgentKind)] = [
         ("/@anthropic-ai/claude-code/", .claude), ("/@google/gemini-cli/", .gemini), ("/@openai/codex/", .codex),
+        ("/cursor-agent/versions/", .cursor),
     ]
 
     /// The agents among `pids`: the user's processes with a terminal, named like an agent,
     /// or node running an agent's package. Where an agent started another copy of itself
-    /// (npm's codex starts the real one), only the innermost counts: that is the one its
-    /// hooks name.
+    /// on its terminal (npm's codex starts the real one), only the inner one counts: that is
+    /// the one its hooks name. `resolve` follows a path's links.
     public static func agents(
         pids: [Int32],
         info: (Int32) -> ProcessBSDInfo?,
         arguments: (Int32) -> [String]?,
         cwd: (Int32) -> String?,
+        resolve: (String) -> String = AgentProcessScan.resolve(_:),
         ownUID: uid_t = getuid()
     ) -> [Found] {
         var found: [Int32: AgentKind] = [:]
-        var parents: [Int32: Int32] = [:]
+        var processes: [Int32: ProcessBSDInfo] = [:]
         for pid in pids where pid > 1 {
             guard let process = info(pid), process.uid == ownUID, process.hasTerminal else { continue }
-            parents[pid] = process.ppid
+            processes[pid] = process
             let name = process.name.lowercased()
             if let agent = names[name] {
                 found[pid] = agent
             } else if name.hasPrefix("node"), let script = arguments(pid)?.dropFirst().first(where: { !$0.hasPrefix("-") }) {
                 // The script node runs, after its own options: an agent's package, or not.
-                if let agent = packages.first(where: { script.contains($0.0) })?.1 { found[pid] = agent }
+                let path = resolve(script)
+                if let agent = packages.first(where: { path.contains($0.0) || script.contains($0.0) })?.1 { found[pid] = agent }
             }
         }
-        // An agent above another of the same kind is its launcher.
+        // An agent that started another of its kind on the same terminal is its launcher.
+        // One on another terminal (a background session) is a session of its own.
         var launchers: Set<Int32> = []
         for (pid, agent) in found {
-            var parent = parents[pid] ?? info(pid)?.ppid ?? 1
-            for _ in 0..<8 where parent > 1 {
-                if found[parent] == agent { launchers.insert(parent) }
-                parent = parents[parent] ?? info(parent)?.ppid ?? 1
-            }
+            guard let process = processes[pid], let parent = processes[process.ppid], found[process.ppid] == agent,
+                  parent.terminal == process.terminal else { continue }
+            launchers.insert(process.ppid)
         }
         return found.filter { !launchers.contains($0.key) }
             .map { Found(agent: $0.value, pid: $0.key, cwd: cwd($0.key)) }
             .sorted { $0.pid < $1.pid }
+    }
+
+    /// A path with its links followed; the path itself when that fails, or when looking
+    /// there could make macOS ask for permission (Desktop, Documents, other apps' data).
+    public static func resolve(_ path: String) -> String {
+        guard path.hasPrefix("/"), !ProtectedFolders.mayPrompt(path), let real = realpath(path, nil) else { return path }
+        defer { free(real) }
+        return String(cString: real)
     }
 
     /// Every process of the system, to look through.

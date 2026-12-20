@@ -31,6 +31,7 @@ final class WelcomeStoreTests: XCTestCase {
         let store = makeStore(hook: { hooked }, ran: { kind in ran.append(kind); if kind == .zshHook { hooked = true } })
         store.begin(isNewInstall: true)
         XCTAssertTrue(store.isShowing)
+        XCTAssertTrue(store.opensPanel)
         XCTAssertEqual(store.steps.map(\.title), ["Terminal commands", "Open at login", "Claude Code", "Codex"])
         XCTAssertEqual(store.steps.map(\.isDone), [false, false, false, true])
 
@@ -44,6 +45,7 @@ final class WelcomeStoreTests: XCTestCase {
         let again = makeStore()
         again.begin(isNewInstall: false)
         XCTAssertTrue(again.isShowing)
+        XCTAssertFalse(again.opensPanel, "the panel opens by itself once, at the first launch")
         again.finish()
         XCTAssertFalse(again.isShowing)
         let later = makeStore()

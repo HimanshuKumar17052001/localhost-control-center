@@ -5,23 +5,28 @@ import LCCCore
 /// Both only select: nothing is typed, run or closed. Without the tool, or when the pane
 /// is gone, nothing happens and the terminal still comes forward.
 enum AgentPanes {
-    /// Selects the pane. For tmux, returns the device of a terminal attached to the pane's
-    /// session: the tab to bring forward.
-    nonisolated static func select(_ pane: AgentPane) -> String? {
+    /// Selects the pane, if the agent runs in it: a program started from a tmux pane (an
+    /// editor opened with `code .`) passes that pane on to everything it starts. For tmux,
+    /// returns the device of a terminal attached to the pane's session: the tab to bring
+    /// forward.
+    nonisolated static func select(_ pane: AgentPane, for host: AgentHost) -> String? {
         switch pane {
         case .tmux(let socket, let id):
-            guard let tmux = tool(tmuxPaths), isOwnSocket(socket) else { return nil }
+            guard let tty = host.tty, let tmux = tool(tmuxPaths), isOwnSocket(socket) else { return nil }
             let target = ["-S", socket]
-            // The session it is in; also whether the pane still exists.
-            guard let session = run(tmux, target + ["display-message", "-p", "-t", id, "#{session_id}"])?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  session.hasPrefix("$") else { return nil }
+            // The pane's session and terminal; also whether the pane still exists.
+            guard let line = run(tmux, target + ["display-message", "-p", "-t", id, "#{session_id} #{pane_tty}"])?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  case let parts = line.split(separator: " ").map(String.init), parts.count == 2,
+                  parts[0].hasPrefix("$"), parts[1] == tty else { return nil }
+            let session = parts[0]
             _ = run(tmux, target + ["select-window", "-t", id])
             _ = run(tmux, target + ["select-pane", "-t", id])
             let clients = run(tmux, target + ["list-clients", "-t", session, "-F", "#{client_tty}"]) ?? ""
             return clients.split(separator: "\n").lazy.compactMap { AgentHost.validTTY(String($0)) }.first
         case .wezterm(let id):
-            guard let wezterm = tool(weztermPaths) else { return nil }
-            _ = run(wezterm, ["cli", "activate-pane", "--pane-id", id])
+            // Only in WezTerm itself, and never starting it.
+            guard host.bundleIdentifier == "com.github.wez.wezterm", let wezterm = tool(weztermPaths) else { return nil }
+            _ = run(wezterm, ["cli", "--no-auto-start", "activate-pane", "--pane-id", id])
             return nil
         }
     }

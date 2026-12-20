@@ -31,6 +31,8 @@ final class WelcomeStore: ObservableObject {
     static let doneKey = "welcomeDone"
 
     @Published private(set) var isShowing = false
+    /// At the first launch only: then the panel opens by itself, once.
+    private(set) var opensPanel = false
     @Published private(set) var steps: [Step] = []
 
     /// Whether the zsh hook's line is in ~/.zshrc.
@@ -53,6 +55,7 @@ final class WelcomeStore: ObservableObject {
         // when its files are there.
         if defaults.object(forKey: WelcomeStore.doneKey) == nil { defaults.set(!isNewInstall, forKey: WelcomeStore.doneKey) }
         isShowing = !defaults.bool(forKey: WelcomeStore.doneKey)
+        opensPanel = isShowing && isNewInstall
         refresh()
     }
 

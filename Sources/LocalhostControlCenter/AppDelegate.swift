@@ -457,7 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             shown = true
             controller?.show()
             // A new install opens once, with its welcome. The keyboard stays where it is.
-            if self?.welcome.isShowing == true { self?.state.expand() }
+            if self?.welcome.opensPanel == true { self?.state.expand() }
         }
         if ports.hasLoaded || ports.lastKnownCount != nil {
             show()

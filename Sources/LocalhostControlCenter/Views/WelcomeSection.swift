@@ -16,7 +16,7 @@ struct WelcomeSection: View {
             }
             .padding(.horizontal, 6)
             .padding(.top, 4)
-            Text(allDone ? "All set. The menu has these steps too." : "Each step shows what it changes before it does anything.")
+            Text(allDone ? "All set. The menu has these steps too." : "Steps that change a file show the change first.")
                 .font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText)
                 .padding(.horizontal, 6)
                 .padding(.bottom, 2)

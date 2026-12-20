@@ -79,7 +79,7 @@ Or [build it yourself](#build-from-source).
 
 The app lives in the notch and has no Dock icon. Point at the notch to open the panel. Its settings are under the network icon in the menu bar.
 
-The first time it opens, the panel shows these steps with a button each. Each step shows what it changes before it does anything, and the menu has them too:
+The first time it opens, the panel shows these steps with a button each. Steps that change a file show the change first, and the menu has them too:
 
 1. **Start with your Mac**: choose **Launch at Login**.
 2. **Command toasts**: choose **Set Up zsh Hook…**. The app shows the one line it adds to `~/.zshrc`, and saves a copy of the file first.

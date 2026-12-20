@@ -134,13 +134,16 @@ public struct ProcessBSDInfo: Hashable, Sendable {
     public var hasTerminal: Bool
     /// The kernel's name for the process (up to 32 characters), e.g. "node", "npm".
     public var name: String
+    /// Its terminal's device number, 0 without one.
+    public var terminal: UInt32
 
-    public init(ppid: Int32, uid: uid_t, startedAt: Date, hasTerminal: Bool, name: String = "") {
+    public init(ppid: Int32, uid: uid_t, startedAt: Date, hasTerminal: Bool, name: String = "", terminal: UInt32 = 0) {
         self.ppid = ppid
         self.uid = uid
         self.startedAt = startedAt
         self.hasTerminal = hasTerminal
         self.name = name
+        self.terminal = hasTerminal ? terminal : 0
     }
 }
 
@@ -161,7 +164,7 @@ public enum ProcessInfoReader {
         let comm = withUnsafeBytes(of: info.pbi_comm) { bytes in
             String(decoding: bytes.prefix { $0 != 0 }, as: UTF8.self)
         }
-        return ProcessBSDInfo(ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: started, hasTerminal: hasTerminal, name: name.isEmpty ? comm : name)
+        return ProcessBSDInfo(ppid: Int32(info.pbi_ppid), uid: info.pbi_uid, startedAt: started, hasTerminal: hasTerminal, name: name.isEmpty ? comm : name, terminal: info.e_tdev)
     }
 
     /// The process's controlling terminal ("/dev/ttys009"), nil when it has none or is gone.

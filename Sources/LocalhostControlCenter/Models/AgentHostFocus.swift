@@ -47,7 +47,7 @@ enum AgentHostFocus {
         // background queue.
         DispatchQueue.global(qos: .userInitiated).async {
             // In tmux the tab to select is the one of the terminal that shows the session.
-            let client = host.pane.flatMap(AgentPanes.select)
+            let client = host.pane.flatMap { AgentPanes.select($0, for: host) }
             guard let script = AgentHost.tabScript(for: target), let tty = client ?? host.tty else {
                 DispatchQueue.main.async { AgentHostFocus.activate(url) }
                 return

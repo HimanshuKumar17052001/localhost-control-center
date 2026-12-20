@@ -21,7 +21,7 @@ final class EditMenuTests: XCTestCase {
     /// In the run box, as a paste arrives: a whole log must neither freeze the panel nor be
     /// one Return away from running.
     func testTheRunBoxTakesNoWholeLog() throws {
-        let store = QuickRunStore(home: "/tmp")
+        let store = QuickRunStore(home: "/tmp", records: NSTemporaryDirectory() + "lcc-runs-\(UUID().uuidString).json")
         store.open()
         let window = NSPanel(contentRect: NSRect(x: -3000, y: -3000, width: 340, height: 600), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: RunBox(store: store).frame(width: 340, height: 600))

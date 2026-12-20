@@ -64,6 +64,8 @@ public struct AgentSession: Equatable, Sendable, Identifiable, Codable {
     public var pendingApprovals: [UUID]
     /// The terminal or editor it runs in, when the app found it.
     public var host: AgentHost? = nil
+    /// Found in the process list, with no hook to say how it ended: its end is not a crash.
+    public var foundRunning: Bool? = nil
 
     public var projectName: String? {
         guard let cwd, !cwd.isEmpty else { return nil }
@@ -111,6 +113,7 @@ public struct AgentSessions: Sendable {
             listed.sessionID = event.sessionID
             // What it said while nothing was known ("Connect …") is past.
             listed.detail = nil
+            listed.foundRunning = nil
             known = listed
         }
         var session = known ?? AgentSession(
@@ -180,7 +183,8 @@ public struct AgentSessions: Sendable {
         for (key, value) in sessions where value.pid == pid && !value.state.isOver {
             var session = value
             session.pendingApprovals = []
-            if let change = set(&session, to: .endedAbruptly, key: key, previous: value.state, now: now) { changes.append(change) }
+            let end: AgentState = value.foundRunning == true ? .ended : .endedAbruptly
+            if let change = set(&session, to: end, key: key, previous: value.state, now: now) { changes.append(change) }
         }
         return changes
     }
@@ -210,6 +214,7 @@ public struct AgentSessions: Sendable {
         var session = AgentSession(id: key, agent: agent, sessionID: nil, cwd: cwd, pid: pid, state: .started,
                                    since: now, detail: detail, lastEvent: now, pendingApprovals: [])
         session.host = host
+        session.foundRunning = true
         return set(&session, to: .started, key: key, previous: nil, now: now)
     }
 

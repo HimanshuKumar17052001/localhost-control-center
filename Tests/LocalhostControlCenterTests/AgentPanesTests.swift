@@ -16,11 +16,19 @@ final class AgentPanesTests: XCTestCase {
         XCTAssertNotEqual(active(), agent)
 
         XCTAssertTrue(AgentPanes.isOwnSocket(socket))
-        XCTAssertNil(AgentPanes.select(.tmux(socket: socket, pane: agent)), "no terminal shows the session")
-        XCTAssertEqual(active(), agent)
+        let tty = try XCTUnwrap(AgentPanes.run(tmux, ["-S", socket, "display-message", "-p", "-t", agent, "#{pane_tty}"])?.trimmingCharacters(in: .whitespacesAndNewlines))
+        func host(_ tty: String?) -> AgentHost { AgentHost(name: "Terminal", bundleIdentifier: "com.apple.Terminal", pid: 1, tty: tty) }
 
-        XCTAssertNil(AgentPanes.select(.tmux(socket: socket, pane: "%999")), "a pane that is gone")
+        // An editor started from a tmux pane passes the pane on: an agent in it is elsewhere.
+        XCTAssertNil(AgentPanes.select(.tmux(socket: socket, pane: agent), for: host("/dev/ttys999")))
+        XCTAssertNil(AgentPanes.select(.tmux(socket: socket, pane: agent), for: host(nil)))
+        XCTAssertNotEqual(active(), agent, "not its pane: nothing is selected")
+
+        XCTAssertNil(AgentPanes.select(.tmux(socket: socket, pane: agent), for: host(tty)), "no terminal shows the session")
         XCTAssertEqual(active(), agent)
+        XCTAssertNil(AgentPanes.select(.tmux(socket: socket, pane: "%999"), for: host(tty)), "a pane that is gone")
+        XCTAssertEqual(active(), agent)
+        XCTAssertNil(AgentPanes.select(.wezterm(pane: "1"), for: host(tty)), "WezTerm only for an agent in WezTerm")
         XCTAssertFalse(AgentPanes.isOwnSocket("/etc/hosts"), "only a socket")
         XCTAssertFalse(AgentPanes.isOwnSocket(socket + "-missing"))
     }

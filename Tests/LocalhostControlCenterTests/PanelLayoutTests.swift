@@ -22,7 +22,7 @@ final class PanelLayoutTests: XCTestCase {
         let view = PanelView(
             state: state, alerts: alerts, ports: PortsStore(containers: containers, bookPath: "/nowhere", scanAll: { [] }), containers: containers,
             commands: commands, bookmarks: bookmarks, kube: KubeStore(), aws: AWSStore(), disk: DiskStore(), agents: AgentsStore(),
-            worktrees: worktrees, quickRun: QuickRunStore(), updates: UpdatesStore(), welcome: WelcomeStore(),
+            worktrees: worktrees, quickRun: QuickRunStore(records: NSTemporaryDirectory() + "lcc-runs-\(UUID().uuidString).json"), updates: UpdatesStore(), welcome: WelcomeStore(),
             onHeightChange: { [unowned self] in reported.append($0) }, onShowMenu: {}
         )
         window = NSWindow(contentRect: NSRect(x: -5_000, y: -5_000, width: 352, height: 700), styleMask: .borderless, backing: .buffered, defer: false)

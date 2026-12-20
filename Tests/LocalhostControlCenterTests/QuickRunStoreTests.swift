@@ -210,7 +210,7 @@ final class QuickRunStoreTests: XCTestCase {
 
     func testStartsAtHomeAndFollowsCd() async throws {
         try makeFolders("api/src", "My Docs")
-        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in }, records: records)
         XCTAssertEqual(store.folder, folder)
         for (command, expected) in [("cd api", "/api"), ("cd src/", "/api/src"), ("cd ../..", ""), ("cd My\\ Docs", "/My Docs"), ("cd", "")] {
             store.command = command
@@ -243,7 +243,7 @@ final class QuickRunStoreTests: XCTestCase {
 
     func testLookingThroughFolders() async throws {
         try makeFolders("api/src", "web", ".git")
-        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in }, records: records)
         let home = folder
         store.places = { [.init(title: "Home", path: home, kind: .home), .init(title: "~/web", path: home + "/web", kind: .recent), .init(title: "feat · shop", path: "/trees/feat", kind: .worktree)] }
         store.browse()
@@ -275,7 +275,7 @@ final class QuickRunStoreTests: XCTestCase {
 
     func testTypingCdCompletesFolders() async throws {
         try makeFolders("My Docs/in", "web")
-        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in })
+        let store = QuickRunStore(home: folder, hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { _, _ in }, records: records)
         store.command = "cd m"
         try await waitUntil { store.listing != nil }
         XCTAssertEqual(store.completions.map(\.command), ["cd My\\ Docs/"])

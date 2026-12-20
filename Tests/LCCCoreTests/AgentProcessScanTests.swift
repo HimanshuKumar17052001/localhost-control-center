@@ -11,14 +11,16 @@ final class AgentProcessScanTests: XCTestCase {
         var uid: uid_t = getuid()
         var terminal = true
         var arguments: [String] = []
+        var tty: UInt32 = 7
     }
 
     private func scan(_ processes: [Int32: Process]) -> [AgentProcessScan.Found] {
         AgentProcessScan.agents(
             pids: Array(processes.keys),
-            info: { pid in processes[pid].map { ProcessBSDInfo(ppid: $0.ppid, uid: $0.uid, startedAt: Date(), hasTerminal: $0.terminal, name: $0.name) } },
+            info: { pid in processes[pid].map { ProcessBSDInfo(ppid: $0.ppid, uid: $0.uid, startedAt: Date(), hasTerminal: $0.terminal, name: $0.name, terminal: $0.tty) } },
             arguments: { processes[$0]?.arguments },
-            cwd: { "/Users/me/p\($0)" }
+            cwd: { "/Users/me/p\($0)" },
+            resolve: { $0 }
         )
     }
 
@@ -46,8 +48,9 @@ final class AgentProcessScanTests: XCTestCase {
         XCTAssertEqual(found.map(\.pid), [24], "without a terminal, another user's, another program, and the package named past its place: never; the Claude app's name is lowercased like the rest")
     }
 
-    /// npm's codex is node starting the real one: the inner one is the agent its hooks name.
-    func testOnlyTheInnermostOfALauncherAndItsAgent() {
+    /// npm's codex is node starting the real one on the same terminal: the inner one is the
+    /// agent its hooks name. One started on another terminal is a session of its own.
+    func testOnlyTheInnerOfALauncherAndItsAgent() {
         let found = scan([
             30: Process(name: "node", ppid: 29, arguments: ["node", "/opt/homebrew/lib/node_modules/@openai/codex/bin/codex.js"]),
             31: Process(name: "codex", ppid: 30),
@@ -55,8 +58,40 @@ final class AgentProcessScanTests: XCTestCase {
             40: Process(name: "claude", ppid: 39),
             41: Process(name: "zsh", ppid: 40),
             42: Process(name: "codex", ppid: 41),
+            60: Process(name: "claude", ppid: 1, tty: 16),
+            61: Process(name: "claude", ppid: 60, tty: 20),
         ])
-        XCTAssertEqual(found.map(\.pid), [31, 40, 42], "an agent started from another kind's shell counts on its own")
+        XCTAssertEqual(found.map(\.pid), [31, 40, 42, 60, 61], "another kind's, and one on another terminal, count on their own")
+    }
+
+    /// npm and Homebrew start an agent through a link (`/opt/homebrew/bin/gemini`): its
+    /// package shows once the link is followed. Cursor's agent is node in its own folder.
+    func testAgentsBehindLinks() {
+        let processes: [Int32: Process] = [
+            50: Process(name: "node", arguments: ["node", "/opt/homebrew/bin/gemini"]),
+            51: Process(name: "node", arguments: ["node", "--no-warnings", "/Users/me/.local/share/cursor-agent/versions/2026.1/index.js"]),
+            52: Process(name: "node", arguments: ["node", "/opt/homebrew/bin/eslint"]),
+        ]
+        let found = AgentProcessScan.agents(
+            pids: Array(processes.keys),
+            info: { pid in processes[pid].map { ProcessBSDInfo(ppid: $0.ppid, uid: $0.uid, startedAt: Date(), hasTerminal: $0.terminal, name: $0.name, terminal: 7) } },
+            arguments: { processes[$0]?.arguments },
+            cwd: { _ in nil },
+            resolve: { $0 == "/opt/homebrew/bin/gemini" ? "/opt/homebrew/lib/node_modules/@google/gemini-cli/bundle/gemini.js" : $0 }
+        )
+        XCTAssertEqual(found.map(\.agent), [.gemini, .cursor])
+        XCTAssertEqual(AgentProcessScan.resolve("relative/x"), "relative/x")
+        XCTAssertEqual(AgentProcessScan.resolve(NSHomeDirectory() + "/Documents/x"), NSHomeDirectory() + "/Documents/x", "never looked at where macOS would ask")
+    }
+
+    /// Nothing tells how an agent found running ended: when it's gone, it ended, with no alarm.
+    func testAnAgentFoundRunningEndsQuietly() {
+        var sessions = AgentSessions()
+        sessions.processStarted(agent: .codex, pid: 88, cwd: nil)
+        XCTAssertEqual(sessions.processEnded(pid: 88).first?.session.state, .ended)
+        let hooked = AgentEvent(agent: .claude, hookEvent: "UserPromptSubmit", sessionID: "s", cwd: nil, kind: .working)
+        sessions.apply(hooked, pid: 89)
+        XCTAssertEqual(sessions.processEnded(pid: 89).first?.session.state, .endedAbruptly, "one its hooks told about")
     }
 
     func testTheCommandLineIsReadFromTheKernelsList() throws {
