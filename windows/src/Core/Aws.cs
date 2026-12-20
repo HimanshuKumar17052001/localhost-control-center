@@ -188,7 +188,7 @@ public static class Aws
         var key = id.Trim();
         if (key.Length != 20 || !(key.StartsWith("AKIA", StringComparison.Ordinal) || key.StartsWith("ASIA", StringComparison.Ordinal)) || key[4..].Any(c => Base32.IndexOf(c) < 0)) return null;
         ulong bits = 0;
-        foreach (char c in key.AsSpan(4, 10)) bits = (bits << 5) | (ulong)Base32.IndexOf(c);
+        foreach (char c in key.AsSpan(4, 10)) bits = (bits << 5) | (uint)Base32.IndexOf(c);
         ulong first = bits >> 2;
         // Older keys don't have it.
         if ((first & (1UL << 47)) == 0) return null;
