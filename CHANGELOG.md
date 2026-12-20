@@ -4,6 +4,17 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-20
+
+A welcome for new installs, and three things that went unseen before.
+
+### Added
+
+- **A welcome on first launch.** The panel opens once with the setup steps: report commands from your terminal, open at login, and connect each coding agent found on the Mac. Each step shows what it changes before it does anything. **Done** or **Skip** closes it for good. If you used the app before, you won't see it.
+- **Commands left running after a force quit or a crash** come back to the run box at the next start, with **Stop** and **Keep**. A toast says so. Before, they ran on with nothing in the app to stop them.
+- **Coding agents without a hook show up.** An agent started before the app, or one that isn't connected, is found in the process list and shows as *Started*, with **Show** for its terminal.
+- **To the agent's pane.** A click on an agent's toast goes to its tmux pane or WezTerm pane, and under tmux Terminal and iTerm2 come forward at the right tab.
+
 ## [0.7.1] - 2026-12-17
 
 The widget sits properly at the top of screens without a notch.
@@ -288,7 +299,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.8.0
 [0.7.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.7.1
 [0.7.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.7.0
 [0.6.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.6.1

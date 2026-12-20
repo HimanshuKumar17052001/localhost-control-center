@@ -32,6 +32,7 @@ struct PanelView: View {
     /// Commands left running when the app quit unexpectedly, shown in the box.
     @State private var hasLeftOver = false
     @ObservedObject var updates: UpdatesStore
+    @ObservedObject var welcome: WelcomeStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
     /// Opens the menu bar item's menu from the panel, for when macOS hides the item
@@ -91,6 +92,9 @@ struct PanelView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
+                        if welcome.isShowing {
+                            WelcomeSection(welcome: welcome)
+                        }
                         if showsRunBox {
                             RunBox(store: quickRun).id(PanelView.runID)
                         }

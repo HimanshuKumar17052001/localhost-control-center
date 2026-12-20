@@ -142,11 +142,14 @@ Sessions of the agents you connect, at the top of the panel, each with its proje
 - **Refresh** (↻) checks every agent's process now, instead of within 3 seconds: a session whose process is gone ends.
 - **Clear** (⊗) takes every session off the list, except those with a prompt waiting. An agent that is still running comes back with its next update. Use it for sessions you no longer care about.
 
+**Agents without a hook.** Claude Code, Codex, Kiro, Gemini CLI and Cursor's agent running in a terminal show up even when no hook told the app about them: started before the app, or not connected yet. The app looks through your processes every 15 seconds, by the program's name, or for an npm install by the package node runs. Such a session shows as *Started*, with its folder and **Show** for its terminal; with its hooks not connected, it says where to connect them. Once its hooks report, they take that row over.
+
 A session also ends on its own when a new conversation starts in the same agent process (`/clear`, `/resume`, a new chat), so an old conversation doesn't linger as *Finished* or *Waiting for you*. Ended sessions leave the list after 10 minutes.
 
 **Going to the agent.** Click an agent's toast, or its **Show in iTerm** button (named after the app), and the terminal or editor the agent runs in comes to the front. The panel's agent rows offer the same on hover, and **In Terminal** on a prompt's card takes you there too.
 
 - **Which app:** the first app above the agent's process (iTerm2, Terminal, VS Code, Cursor, Ghostty, Warp and others). Under tmux or screen, it's the terminal named by the agent's environment.
+- **The agent's own pane:** under tmux, the app selects the agent's window and pane with tmux itself, and Terminal or iTerm2 comes forward at the tab that shows that tmux session. In WezTerm it selects the agent's pane with `wezterm cli`. Only your own tmux server is asked, and only to select.
 - **The agent's own tab:** in Terminal and iTerm2, the app also selects the tab the agent runs in. The first time, macOS asks whether Localhost Control Center may control that terminal. If you don't allow it, the terminal still comes to the front, at whatever tab it last showed. You can change this later in **System Settings > Privacy & Security > Automation**. Because releases aren't notarized, macOS may ask again after an update.
 - **Only selects:** the app selects the tab and never types or runs anything there.
 - **When it can't:** if the app has quit, or the agent ended abruptly, a click on its toast opens the panel at Agents as before.
@@ -228,6 +231,7 @@ The terminal button at the top left of the panel (or **Run Command…** in the m
 - **Each row** has **Stop** (the command and everything it started) while it runs, and **Run again** and **Remove** after. **Copy Output** and **Run in Terminal** are below the output.
 - **The bookmark** on a row saves the command with its folder in [Bookmarks](#bookmarks), in one click. Click it again to see it there.
 - **Closing the panel** doesn't stop anything: a toast tells you when a command is done, and a green dot on the terminal button says that something runs. Quitting the app does stop them.
+- **After a force quit or a crash**, commands that were running keep running, and the app finds them when it starts again. A toast says so, an amber dot is on the terminal button, and the run box lists them with **Stop** (the command and everything it started) and **Keep** (leave it running, off the list). Their output is gone. The app finds them by their shell's process number and start time, so it never stops anything else; a command that had put itself in the background with `&` and whose shell has ended isn't found.
 
 **The folder** is shown below the field. It starts at your home folder and stays where you leave it until the app restarts.
 

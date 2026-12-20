@@ -68,7 +68,7 @@ Releases are not yet notarized by Apple, so macOS asks once before the app opens
 Every release is built on GitHub from its tag, with a build attestation you can check:
 
 ```sh
-gh attestation verify LocalhostControlCenter-0.7.1.dmg --repo HimanshuKumar17052001/localhost-control-center
+gh attestation verify LocalhostControlCenter-0.8.0.dmg --repo HimanshuKumar17052001/localhost-control-center
 ```
 
 Or [build it yourself](#build-from-source).
@@ -78,6 +78,8 @@ Or [build it yourself](#build-from-source).
 ## Get started
 
 The app lives in the notch and has no Dock icon. Point at the notch to open the panel. Its settings are under the network icon in the menu bar.
+
+The first time it opens, the panel shows these steps with a button each. Each step shows what it changes before it does anything, and the menu has them too:
 
 1. **Start with your Mac**: choose **Launch at Login**.
 2. **Command toasts**: choose **Set Up zsh Hook…**. The app shows the one line it adds to `~/.zshrc`, and saves a copy of the file first.
