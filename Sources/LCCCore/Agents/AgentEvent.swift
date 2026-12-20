@@ -135,7 +135,8 @@ public struct AgentEnvelope: Equatable, Sendable {
         let wait = max(0, min(object["wait"]?.intValue ?? 0, 3600))
         let parents = [object["ppid"]?.intValue, object["gppid"]?.intValue]
             .compactMap { $0 }.filter { $0 > 1 && $0 <= Int(Int32.max) }.map { Int32($0) }
-        let hint = AgentHostHint(bundleIdentifier: object["app"]?.stringValue, termProgram: object["term"]?.stringValue)
+        let pane = AgentPane(tmuxPane: object["tmuxPane"]?.stringValue, tmuxSocket: object["tmuxSocket"]?.stringValue, weztermPane: object["weztermPane"]?.stringValue)
+        let hint = AgentHostHint(bundleIdentifier: object["app"]?.stringValue, termProgram: object["term"]?.stringValue, pane: pane)
         guard case .object(let payload)? = object["payload"] else {
             return AgentEnvelope(agent: agent, hookEvent: event, wait: wait, payload: [:], parentPIDs: parents, hostHint: hint)
         }
