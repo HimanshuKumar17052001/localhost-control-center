@@ -46,5 +46,6 @@ final class LeftOverRunsTests: XCTestCase {
         XCTAssertEqual(one.title, "npm run dev still runs")
         XCTAssertEqual(one.toastText(.hide).title, "A command from the run box still runs", "the command is hidden with details hidden")
         XCTAssertEqual(FlashAlertFactory.alert(forLeftOver: ["a", "b"]).title, "2 commands still run")
+        XCTAssertEqual(one.symbolName, "exclamationmark.circle.fill", "a warning, not a checkmark")
     }
 }

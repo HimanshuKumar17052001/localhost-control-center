@@ -675,6 +675,9 @@ if beside == nil {
     try launch()
     check("the next start finds it, at the top of the panel", until(30) { find("still running from before the app quit") != nil }, all(app).flatMap(words).joined(separator: " / "))
     pause(1)
+    // The toast says so; a click on it opens the panel, where the rows are.
+    click(CGPoint(x: screen.midX, y: NSScreen.screens[0].frame.maxY - NSScreen.screens[0].visibleFrame.maxY + 30))
+    pause(1.5)
     shot("left-over")
     press("Stop it and everything it started")
     check("Stop ends it", until(10) { sleeper().isEmpty && find("still running from before the app quit") == nil })

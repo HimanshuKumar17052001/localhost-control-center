@@ -269,6 +269,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         switch (kind, severity) {
         // A failure differs by shape (octagon vs circle), not only by color.
         case (.command, .error): return "xmark.octagon.fill"
+        // Commands left running from before the app quit.
+        case (.command, .warning): return "exclamationmark.circle.fill"
         case (.command, _): return "checkmark.circle.fill"
         case (.container, .error): return "exclamationmark.triangle.fill"
         case (.container, _): return "shippingbox.fill"
