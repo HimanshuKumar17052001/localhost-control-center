@@ -360,8 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the panel at what a toast is about; the toast has been seen then.
     private func showPanel(for alert: FlashAlert) {
-        // Commands left over show in the run box, at the top.
-        if alert.id == leftOverAlert { quickRun.open() } else { state.expand(tab: alert.targetTab) }
+        // Commands left over show at the top of the panel.
+        if alert.id == leftOverAlert { state.expand() } else { state.expand(tab: alert.targetTab) }
         alertCenter.dismissCurrent(acknowledge: true)
     }
 

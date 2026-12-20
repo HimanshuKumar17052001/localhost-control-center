@@ -31,7 +31,7 @@ final class WelcomeStoreTests: XCTestCase {
         let store = makeStore(hook: { hooked }, ran: { kind in ran.append(kind); if kind == .zshHook { hooked = true } })
         store.begin(isNewInstall: true)
         XCTAssertTrue(store.isShowing)
-        XCTAssertEqual(store.steps.map(\.title), ["Report commands from your terminal", "Open at login", "Connect Claude Code", "Connect Codex"])
+        XCTAssertEqual(store.steps.map(\.title), ["Terminal commands", "Open at login", "Claude Code", "Codex"])
         XCTAssertEqual(store.steps.map(\.isDone), [false, false, false, true])
 
         store.run(store.steps[0])

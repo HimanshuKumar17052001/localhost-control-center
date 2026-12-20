@@ -673,7 +673,7 @@ if beside == nil {
     kill(pid, SIGKILL)
     check("the app is gone, the command not", until(8) { !isRunning() } && !sleeper().isEmpty)
     try launch()
-    check("the next start finds it", until(30) { find("still running from before the app quit") != nil }, all(app).flatMap(words).joined(separator: " / "))
+    check("the next start finds it, at the top of the panel", until(30) { find("still running from before the app quit") != nil }, all(app).flatMap(words).joined(separator: " / "))
     pause(1)
     shot("left-over")
     press("Stop it and everything it started")

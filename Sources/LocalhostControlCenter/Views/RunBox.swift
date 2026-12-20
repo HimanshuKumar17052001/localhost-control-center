@@ -39,7 +39,6 @@ struct RunBox: View {
                 list(suggestions.count) { index in suggestion(suggestions[index], isSelected: index == selected) }
             }
             if let refused = store.refused { RefusedNote(refused: refused, store: store) }
-            ForEach(store.leftOver) { LeftOverRow(item: $0, store: store) }
             ForEach(store.runs) { run in
                 RunRow(run: run, isExpanded: store.expanded == run.id, isSaved: store.isBookmarked(run.command, run.folder), store: store)
             }
@@ -446,6 +445,20 @@ private struct RunRow: View {
         .frame(height: 20)
         .padding(.leading, 2)
         .padding(.trailing, 8)
+    }
+}
+
+/// Commands that still ran when the app was force-quit or crashed, at the top of the panel:
+/// they need a decision, so they don't wait behind the run box's button.
+struct LeftOverList: View {
+    @ObservedObject var store: QuickRunStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(store.leftOver) { LeftOverRow(item: $0, store: store) }
+        }
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous).fill(NotchStyle.hoverFill))
     }
 }
 

@@ -58,14 +58,13 @@ final class WelcomeStore: ObservableObject {
 
     func refresh() {
         guard isShowing else { return }
-        var next = [Step(kind: .zshHook, title: "Report commands from your terminal",
-                         detail: "Adds one line to ~/.zshrc, after showing it", button: "Set Up…", isDone: hasZshHook())]
+        // Short enough for a row next to its button.
+        var next = [Step(kind: .zshHook, title: "Terminal commands", detail: "One line in ~/.zshrc", button: "Set Up…", isDone: hasZshHook())]
         if let login = opensAtLogin() {
-            next.append(Step(kind: .openAtLogin, title: "Open at login", detail: "So the notch is there after a restart", button: "Turn On", isDone: login))
+            next.append(Step(kind: .openAtLogin, title: "Open at login", detail: "Back after a restart", button: "Turn On", isDone: login))
         }
         for (agent, connected) in agents() {
-            next.append(Step(kind: .agent(agent), title: "Connect \(agent.displayName)",
-                             detail: "Its prompts and progress in the notch, after showing the change", button: "Connect…", isDone: connected))
+            next.append(Step(kind: .agent(agent), title: agent.displayName, detail: "Prompts and progress here", button: "Connect…", isDone: connected))
         }
         if next != steps { steps = next }
     }
