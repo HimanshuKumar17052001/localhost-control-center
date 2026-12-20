@@ -68,10 +68,14 @@ sealed class Model : IDisposable
         readsContext = true;
         try
         {
-            (Cluster, Cloud) = await Task.Run(() => (Lcc.Kube.Current(Lcc.Kube.Paths(UserVariables.Get("KUBECONFIG"), Folders.Home)), Lcc.Aws.Read(Folders.Home, UserVariables.Get)));
+            var (cluster, cloud) = await Task.Run(() => (Lcc.Kube.Current(Lcc.Kube.Paths(UserVariables.Get("KUBECONFIG"), Folders.Home)), Lcc.Aws.Read(Folders.Home, UserVariables.Get)));
+            // Drawn again only when something is new: a list being drawn again can't be read
+            // by a screen reader at that moment.
+            if (cluster == Cluster && cloud == Cloud) return;
+            (Cluster, Cloud) = (cluster, cloud);
         }
         // Only something more to show: the rest of the panel must not fail for it.
-        catch (Exception) { }
+        catch (Exception) { return; }
         finally { readsContext = false; }
         Changed?.Invoke();
     }
@@ -80,8 +84,13 @@ sealed class Model : IDisposable
     {
         if (readsAgents) return;
         readsAgents = true;
-        try { AgentList = await Task.Run(Lcc.Agents.Scan); }
-        catch (Exception) { }
+        try
+        {
+            var list = await Task.Run(Lcc.Agents.Scan);
+            if (list.SequenceEqual(AgentList)) return;
+            AgentList = list;
+        }
+        catch (Exception) { return; }
         finally { readsAgents = false; }
         Changed?.Invoke();
     }
@@ -92,9 +101,15 @@ sealed class Model : IDisposable
         if (readsRepos || (!now && DateTime.UtcNow - reposRead < TimeSpan.FromSeconds(isOpen ? 15 : 60))) return;
         readsRepos = true;
         var known = Settings.Value.Repos.ToList();
-        try { Repos = await Task.Run(() => known.Select(Worktrees.Read).OfType<Repo>().Where(repo => repo.HasLinked).ToList()); }
+        try
+        {
+            var repos = await Task.Run(() => known.Select(Worktrees.Read).OfType<Repo>().Where(repo => repo.HasLinked).ToList());
+            static string Key(List<Repo> list) => string.Join('\n', list.SelectMany(repo => repo.Worktrees.Select(item => $"{repo.CommonFolder}|{item}")));
+            if (Key(repos) == Key(Repos)) return;
+            Repos = repos;
+        }
         // Only something more to show: the rest of the panel must not fail for it.
-        catch (Exception) { }
+        catch (Exception) { return; }
         finally { (readsRepos, reposRead) = (false, DateTime.UtcNow); }
         Changed?.Invoke();
     }

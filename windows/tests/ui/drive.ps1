@@ -174,17 +174,17 @@ Type_ 'Command' ''; Click_ '^Command$'; Keys 'cd zz{TAB}x'; Check 'Tab stays in 
 
 # A toast, worktrees and an agent
 Type_ 'Command' ''
-$agent = Start-Process "$work\bin\claude.exe" -ArgumentList '-n', '600', '127.0.0.1' -WorkingDirectory $repo -PassThru -WindowStyle Hidden
+$agent = Start-Process "$work\bin\claude.exe" -ArgumentList '-n', '600', '127.0.0.1' -WorkingDirectory "$work\repo-login" -PassThru -WindowStyle Hidden
 Run_ "cd '$repo'"; Check 'cd into a repository' (Until 10 { One 'lcc work.repo$' })
 Run_ 'Start-Sleep 6; exit 4'; Press '^Close the run box$'; Close_; $typing = Front
-Check 'a failure after the panel closed shows a toast' (Until 15 { One '^Failed: Start-Sleep failed, exit 4' }); Shot 'toast'
+Check 'a failure after the panel closed shows a toast' (Until 15 { One '^Failed: Start-Sleep failed, exit 4' }); Start-Sleep -m 600; Shot 'toast'
 $s = Shape_; Check 'below the bar' ($s.T -le 1 -and $s.W -ge 200 -and $s.H -lt 100) "$($s.L),$($s.T) $($s.W)x$($s.H)"
 Check 'and leaves the keyboard alone' (Has $typing) "'$typing' -> '$(Front)'"
 Click_ '^Failed: Start-Sleep failed'; Check 'a click on it opens the panel at the command' (Until 5 { One '^Output of Start-Sleep' })
 Check 'without the keyboard' (Has $typing) "'$typing' -> '$(Front)'"
 Press '^Close the run box$'
 Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes' ([bool](One '^1 changed$'))
-Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Shot 'worktrees-agents'
+Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Check 'with its folder' ([bool](One '^repo-login$')); Shot 'worktrees-agents'
 Stop-Process -Id $agent.Id -ErrorAction Ignore
 Click_ '^Run a command$'; Run_ "cd '$work'"; Check 'and back' (Until 10 { One 'lcc work$' })
 

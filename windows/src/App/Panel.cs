@@ -218,12 +218,17 @@ sealed class Panel : Grid
         {
             foreach (var item in list)
             {
-                var place = item.Folder is null ? null : Folders.Short(item.Folder);
+                // The folder's name: a long path would be cut where the name is.
+                var place = item.Folder is null ? null : Name(item.Folder);
                 var actions = item.Folder is { } folder ? new UIElement[] { Ui.IconButton("\uE756", $"Open a terminal in {place}", () => model.OpenTerminal(folder)) } : Array.Empty<UIElement>();
-                agents.Children.Add(Ui.Row(Ui.Icon("\uE99A", Ui.Green, 12), 26, Ui.Text(item.Name), place, Ui.Text(Since(item.Started, now), 11, Ui.Quiet), actions));
+                var row = Ui.Row(Ui.Icon("\uE99A", Ui.Green, 12), 26, Ui.Text(item.Name), place, Ui.Text(Since(item.Started, now), 11, Ui.Quiet), actions);
+                if (item.Folder is not null) row.ToolTip = Folders.Short(item.Folder);
+                agents.Children.Add(row);
             }
         }));
     }
+
+    static string Name(string folder) => System.IO.Path.GetFileName(folder.TrimEnd('\\')) is { Length: > 0 } name ? name : folder;
 
     static string Since(DateTime started, DateTime now)
     {
@@ -245,10 +250,10 @@ sealed class Panel : Grid
                 title.Children.Add(Ui.Text(item.Title));
                 if (item.MergedInto is { } into) title.Children.Add(Ui.Badge("Merged", Ui.Green, $"Its commits are in {into}"));
                 var changes = item.Changed is { } count ? Ui.Text(count == 0 ? "clean" : $"{count} changed", 11, count == 0 ? Ui.Quiet : Ui.Amber) : null;
-                var row = Ui.Row(Ui.Icon(item.IsMain ? "\uE80F" : "\uE8B7", Ui.Quiet, 12), 26, title, $"{repo.Name} · {Folders.Short(item.Path)}", changes,
+                var row = Ui.Row(Ui.Icon(item.IsMain ? "\uE80F" : "\uE8B7", Ui.Quiet, 12), 26, title, item.IsMain ? repo.Name : $"{repo.Name} · {Name(item.Path)}", changes,
                     Ui.IconButton("\uE768", $"Run commands in {item.Title}", () => run.Open(null, item.Path), Ui.Green),
                     Ui.IconButton("\uE756", $"Open a terminal in {item.Title}", () => model.OpenTerminal(item.Path)));
-                row.ToolTip = item.Path;
+                row.ToolTip = Folders.Short(item.Path);
                 worktrees.Children.Add(row);
             }
         }));
