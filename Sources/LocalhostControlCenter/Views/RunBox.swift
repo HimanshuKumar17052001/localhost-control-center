@@ -475,13 +475,13 @@ private struct LeftOverRow: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(FlashAlertFactory.displayCommand(item.command, maxLength: 80))
                         .font(PanelFont.detailCode).foregroundColor(NotchStyle.primaryText).lineLimit(1).truncationMode(.middle)
-                    Text(item.stopping ? "Stopping…" : "From before the app quit, in \(Formatting.shortenPath(item.folder)). Its output is gone.")
+                    Text(item.stopping ? "Stopping…" : "Still running from before the app quit")
                         .font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText).lineLimit(1).truncationMode(.middle)
                 }
                 Spacer(minLength: 4)
             }
             .accessibilityElement(children: .combine)
-            .help(item.command)
+            .help("\(item.command)\nIn \(Formatting.shortenPath(item.folder)). Its output went with the app.")
             IconButton(symbol: "stop.fill", help: "Stop it and everything it started", tint: NotchStyle.failure) { store.stopLeftOver(item.id) }
                 .disabled(item.stopping)
             IconButton(symbol: "xmark", help: "Leave it running and take it off this list") { store.keepLeftOver(item.id) }
