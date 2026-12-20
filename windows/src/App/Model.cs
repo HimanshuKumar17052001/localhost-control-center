@@ -10,13 +10,23 @@ sealed class Model : IDisposable
     readonly Dispatcher dispatcher;
     readonly DispatcherTimer timer;
     readonly Docker docker = new();
-    bool isOpen, readsPorts, readsContainers;
+    bool isOpen, readsPorts, readsContainers, readsContext, readsAgents, readsRepos;
+    DateTime reposRead;
+    string lastFolder = "";
 
     public Settings Settings { get; }
     public RunBox RunBox { get; }
     public List<Listener>? Ports { get; private set; }
     /// Null while no Docker engine answers.
     public List<Container>? Containers { get; private set; }
+    /// The current kubectl context, and the AWS profile with how long it lasts: read from
+    /// their files, never from a cluster or AWS.
+    public KubeContext? Cluster { get; private set; }
+    public AwsStatus? Cloud { get; private set; }
+    /// Coding agents that run now.
+    public List<AgentProcess> AgentList { get; private set; } = [];
+    /// Repositories commands ran in, with their worktrees: only those that have more than one.
+    public List<Repo> Repos { get; private set; } = [];
     /// What the last action could not do.
     public string? Notice { get; set; }
     public HashSet<string> Busy { get; } = [];
@@ -28,7 +38,13 @@ sealed class Model : IDisposable
         Settings = new Settings(folder);
         var guard = System.IO.Path.Combine(folder, "guard");
         RunBox = new RunBox(action => dispatcher.BeginInvoke(action), guard) { Prepare = () => GuardInstaller.Install(() => typeof(Model).Assembly.GetManifestResourceStream("guard.exe"), guard) };
-        RunBox.Changed += () => Changed?.Invoke();
+        RunBox.Changed += () =>
+        {
+            Changed?.Invoke();
+            if (RunBox.Folder != lastFolder) { lastFolder = RunBox.Folder; NoteRepo(lastFolder); }
+        };
+        // It may have made a worktree, or changed files.
+        RunBox.Finished += run => NoteRepo(run.Folder);
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await Read(), dispatcher);
         _ = Read();
     }
@@ -43,7 +59,73 @@ sealed class Model : IDisposable
     public async Task Read()
     {
         timer.Interval = TimeSpan.FromSeconds(isOpen ? 3 : 10);
-        await Task.WhenAll(ReadPorts(), ReadContainers());
+        await Task.WhenAll(ReadPorts(), ReadContainers(), ReadContext(), ReadAgents(), ReadRepos(false));
+    }
+
+    async Task ReadContext()
+    {
+        if (readsContext) return;
+        readsContext = true;
+        try
+        {
+            (Cluster, Cloud) = await Task.Run(() => (Lcc.Kube.Current(Lcc.Kube.Paths(UserVariables.Get("KUBECONFIG"), Folders.Home)), Lcc.Aws.Read(Folders.Home, UserVariables.Get)));
+        }
+        // Only something more to show: the rest of the panel must not fail for it.
+        catch (Exception) { }
+        finally { readsContext = false; }
+        Changed?.Invoke();
+    }
+
+    async Task ReadAgents()
+    {
+        if (readsAgents) return;
+        readsAgents = true;
+        try { AgentList = await Task.Run(Lcc.Agents.Scan); }
+        catch (Exception) { }
+        finally { readsAgents = false; }
+        Changed?.Invoke();
+    }
+
+    /// Git is asked now and then: each worktree's changes take it a moment.
+    async Task ReadRepos(bool now)
+    {
+        if (readsRepos || (!now && DateTime.UtcNow - reposRead < TimeSpan.FromSeconds(isOpen ? 15 : 60))) return;
+        readsRepos = true;
+        var known = Settings.Value.Repos.ToList();
+        try { Repos = await Task.Run(() => known.Select(Worktrees.Read).OfType<Repo>().Where(repo => repo.HasLinked).ToList()); }
+        // Only something more to show: the rest of the panel must not fail for it.
+        catch (Exception) { }
+        finally { (readsRepos, reposRead) = (false, DateTime.UtcNow); }
+        Changed?.Invoke();
+    }
+
+    /// Remembers the repository a command ran in, and reads its worktrees again.
+    async void NoteRepo(string folder)
+    {
+        try
+        {
+            if (await Task.Run(() => Worktrees.CommonFolder(folder)) is not { } common) return;
+            var list = Settings.Value.Repos;
+            if (!(list.Count > 0 && list[0].Equals(common, StringComparison.OrdinalIgnoreCase)))
+            {
+                list.RemoveAll(item => item.Equals(common, StringComparison.OrdinalIgnoreCase));
+                list.Insert(0, common);
+                if (list.Count > 12) list.RemoveRange(12, list.Count - 12);
+                Settings.Save();
+            }
+            if (DateTime.UtcNow - reposRead > TimeSpan.FromSeconds(3)) await ReadRepos(true);
+        }
+        // Only something more to show.
+        catch (Exception) { }
+    }
+
+    public bool IsProduction(string context) => Settings.Value.Production.Contains(context);
+
+    public void ToggleProduction(string context)
+    {
+        if (!Settings.Value.Production.Remove(context)) Settings.Value.Production.Add(context);
+        Settings.Save();
+        Changed?.Invoke();
     }
 
     async Task ReadPorts()

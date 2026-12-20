@@ -79,6 +79,20 @@ public sealed class DockLayout
         return new Box(SideRoom, GrowsUp ? rest - height : rest, PanelWidth, height);
     }
 
+    /// A toast: where the pill is, on its side of the panel's width. It covers the pill, from
+    /// the pill's edge.
+    public Box Toast(double width, double height)
+    {
+        width = Math.Min(width, PanelWidth);
+        double x = Edge switch
+        {
+            Edge.Left => SideRoom,
+            Edge.Right => SideRoom + PanelWidth - width,
+            _ => Math.Min(Math.Max(Pill.MidX - width / 2, SideRoom), SideRoom + PanelWidth - width),
+        };
+        return new Box(x, GrowsUp ? Pill.Bottom - height : Pill.Y, width, height);
+    }
+
     /// Where the widget goes when it is let go at a point: home when that is near, else the
     /// nearest edge of the display.
     public static Place Landing(double x, double y, Display display)

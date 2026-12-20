@@ -15,6 +15,10 @@ public sealed class Settings
         public Place Place { get; set; } = Place.Home;
         public List<Bookmark> Bookmarks { get; set; } = [];
         public List<string> Folded { get; set; } = [];
+        /// kubectl contexts the user marked as production.
+        public List<string> Production { get; set; } = [];
+        /// Git's folders of the repositories commands ran in, the latest first.
+        public List<string> Repos { get; set; } = [];
         public bool UpdatesItself { get; set; } = true;
         /// A version that did not work here: it waits to be asked for.
         public string? SkippedVersion { get; set; }

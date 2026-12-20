@@ -97,7 +97,7 @@ public static partial class PortTable
         finally { CloseHandle(handle); }
     }
 
-    static bool IsMine(nint process)
+    internal static bool IsMine(nint process)
     {
         if (!OpenProcessToken(process, 8, out var token)) return false;
         try
@@ -110,7 +110,7 @@ public static partial class PortTable
         finally { CloseHandle(token); }
     }
 
-    static string? CommandLine(nint process)
+    internal static string? CommandLine(nint process)
     {
         _ = NtQueryInformationProcess(process, 60, 0, 0, out int size);
         if (size is <= 0 or > 100_000) return null;

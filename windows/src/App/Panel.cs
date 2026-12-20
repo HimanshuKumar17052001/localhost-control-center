@@ -15,7 +15,7 @@ sealed class Panel : Grid
     readonly Model model;
     readonly StackPanel sections = new() { Margin = new Thickness(8, 0, 8, 8), VerticalAlignment = VerticalAlignment.Top };
     readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false };
-    readonly StackPanel ports = new(), containers = new(), bookmarks = new();
+    readonly StackPanel agents = new(), worktrees = new(), context = new(), ports = new(), containers = new(), bookmarks = new();
     readonly RunView run;
     readonly Border notice = new();
     readonly Dictionary<object, string> drawn = [];
@@ -51,7 +51,7 @@ sealed class Panel : Grid
         Header = bar;
         Children.Add(bar);
 
-        foreach (var section in (UIElement[])[run, notice, ports, containers, bookmarks]) sections.Children.Add(section);
+        foreach (var section in (UIElement[])[run, notice, agents, worktrees, context, ports, containers, bookmarks]) sections.Children.Add(section);
         scroller.Content = sections;
         sections.SizeChanged += (_, _) => Resized?.Invoke();
         SetRow(scroller, 1);
@@ -78,10 +78,15 @@ sealed class Panel : Grid
         {
             notice.Child = model.Notice is null ? null : Note(model.Notice, () => { model.Notice = null; Update(); });
         });
+        DrawAgents();
+        DrawWorktrees();
+        DrawContext();
         DrawPorts();
         DrawContainers();
         DrawBookmarks();
     }
+
+    string Folds => string.Join(',', model.Settings.Value.Folded);
 
     /// Runs `build` only when the state, written down, is another one than last time.
     void Draw(object part, string state, Action build)
@@ -200,6 +205,86 @@ sealed class Panel : Grid
                     containers.Children.Add(Ui.Row(dot, 26, Ui.Text(item.Name), busy ? "Working…" : item.Status + portsText, null, actions));
                 }
             }));
+    }
+
+    /// Coding agents that run now, found by their processes.
+    void DrawAgents()
+    {
+        var list = model.AgentList;
+        agents.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (list.Count == 0) return;
+        var now = DateTime.UtcNow;
+        Draw(agents, $"{Folds}|{string.Join(';', list.Select(item => $"{item.Pid},{item.Folder},{Since(item.Started, now)}"))}", () => Section(agents, "Agents", list.Count.ToString(), () =>
+        {
+            foreach (var item in list)
+            {
+                var place = item.Folder is null ? null : Folders.Short(item.Folder);
+                var actions = item.Folder is { } folder ? new UIElement[] { Ui.IconButton("\uE756", $"Open a terminal in {place}", () => model.OpenTerminal(folder)) } : Array.Empty<UIElement>();
+                agents.Children.Add(Ui.Row(Ui.Icon("\uE99A", Ui.Green, 12), 26, Ui.Text(item.Name), place, Ui.Text(Since(item.Started, now), 11, Ui.Quiet), actions));
+            }
+        }));
+    }
+
+    static string Since(DateTime started, DateTime now)
+    {
+        var time = now - started;
+        return time.TotalMinutes < 1 ? "just now" : time.TotalHours < 1 ? $"{(int)time.TotalMinutes} min" : time.TotalDays < 1 ? $"{(int)time.TotalHours} h {time.Minutes} min" : $"{(int)time.TotalDays} d";
+    }
+
+    /// The worktrees of the repositories commands ran in. Nothing here changes them.
+    void DrawWorktrees()
+    {
+        var items = model.Repos.SelectMany(repo => repo.Worktrees.Where(item => !item.IsBare && !item.IsGone).Select(item => (Repo: repo, Item: item))).ToList();
+        worktrees.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (items.Count == 0) return;
+        Draw(worktrees, $"{Folds}|{string.Join(';', items.Select(entry => $"{entry.Item.Path},{entry.Item.Branch},{entry.Item.Changed},{entry.Item.MergedInto}"))}", () => Section(worktrees, "Worktrees", items.Count.ToString(), () =>
+        {
+            foreach (var (repo, item) in items)
+            {
+                var title = new StackPanel { Orientation = Orientation.Horizontal };
+                title.Children.Add(Ui.Text(item.Title));
+                if (item.MergedInto is { } into) title.Children.Add(Ui.Badge("Merged", Ui.Green, $"Its commits are in {into}"));
+                var changes = item.Changed is { } count ? Ui.Text(count == 0 ? "clean" : $"{count} changed", 11, count == 0 ? Ui.Quiet : Ui.Amber) : null;
+                var row = Ui.Row(Ui.Icon(item.IsMain ? "\uE80F" : "\uE8B7", Ui.Quiet, 12), 26, title, $"{repo.Name} · {Folders.Short(item.Path)}", changes,
+                    Ui.IconButton("\uE768", $"Run commands in {item.Title}", () => run.Open(null, item.Path), Ui.Green),
+                    Ui.IconButton("\uE756", $"Open a terminal in {item.Title}", () => model.OpenTerminal(item.Path)));
+                row.ToolTip = item.Path;
+                worktrees.Children.Add(row);
+            }
+        }));
+    }
+
+    /// The kubectl context and the AWS profile the next command will use.
+    void DrawContext()
+    {
+        var (kube, aws) = (model.Cluster, model.Cloud);
+        context.Visibility = kube is null && aws is null ? Visibility.Collapsed : Visibility.Visible;
+        if (kube is null && aws is null) return;
+        var now = DateTime.UtcNow;
+        bool production = kube is not null && model.IsProduction(kube.Name);
+        Draw(context, $"{Folds}|{kube}|{production}|{aws}|{aws?.Remaining(now)}", () => Section(context, "Context", null, () =>
+        {
+            if (kube is { } current)
+            {
+                var title = new StackPanel { Orientation = Orientation.Horizontal };
+                title.Children.Add(Ui.Text(current.ShortName, strong: production));
+                if (production) title.Children.Add(Ui.Badge("Prod", Ui.Red, "You marked this context as production"));
+                var mark = production
+                    ? Ui.Action("Not prod", $"Stop treating {current.ShortName} as production", () => model.ToggleProduction(current.Name), "\uE7C1")
+                    : Ui.Action("Mark prod", $"Mark {current.ShortName} as production", () => model.ToggleProduction(current.Name), "\uE7C1", Ui.Red);
+                var row = Ui.Row(Ui.Icon("\uE968", production ? Ui.Red : Ui.Quiet, 12), 26, title, $"namespace {current.EffectiveNamespace}", null, mark);
+                row.ToolTip = $"kubectl context {current.Name}";
+                context.Children.Add(row);
+            }
+            if (aws is not null)
+            {
+                var left = aws.Left(now);
+                var color = left is not { } time ? Ui.Quiet : time <= TimeSpan.FromMinutes(2) ? Ui.Red : time <= TimeSpan.FromMinutes(10) ? Ui.Amber : Ui.Quiet;
+                var actions = aws.LoginCommand is { } login ? new UIElement[] { Ui.Action("Copy login", $"Copy {login}", () => Copy(login), "\uE8C8") } : Array.Empty<UIElement>();
+                var remaining = aws.Remaining(now) is { } words ? Ui.Text(words, 11, color) : null;
+                context.Children.Add(Ui.Row(Ui.Icon("\uE753", Ui.Quiet, 12), 26, Ui.Text(aws.Profile), aws.Detail, remaining, actions));
+            }
+        }));
     }
 
     void DrawBookmarks()

@@ -1,0 +1,228 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace Lcc;
+
+public enum AwsKind { Sso, Role, SessionKeys, Keys, Process, Unknown }
+
+/// How a profile gets its credentials and when they run out. Only names, regions, account
+/// numbers and times: never a key or a token.
+public sealed record AwsStatus(string Profile, AwsKind Kind, DateTime? Expires = null, string? Account = null, string? Region = null, string? Role = null)
+{
+    /// SSO sessions, assumed roles and session keys run out; long-lived keys do not.
+    public bool IsTemporary => Kind is AwsKind.Sso or AwsKind.Role or AwsKind.SessionKeys;
+
+    public TimeSpan? Left(DateTime now) => Expires is { } at ? at - now : null;
+
+    /// "42m left", "1h 5m left", "expired".
+    public string? Remaining(DateTime now)
+    {
+        if (Left(now) is not { } left) return null;
+        if (left <= TimeSpan.Zero) return "expired";
+        int minutes = (int)Math.Ceiling(left.TotalMinutes);
+        return minutes < 60 ? $"{minutes}m left" : minutes % 60 == 0 ? $"{minutes / 60}h left" : $"{minutes / 60}h {minutes % 60}m left";
+    }
+
+    public string KindName => Kind switch { AwsKind.Sso => "SSO", AwsKind.Role => "role", AwsKind.SessionKeys => "session keys", AwsKind.Keys => "keys", AwsKind.Process => "credential process", _ => "profile" };
+
+    /// "role Ops · account 1234 5678 9012 · eu-west-1", the parts that are known.
+    public string Detail => string.Join(" · ", new[] { Role is null ? KindName : $"{KindName} {Role}", Account is null ? null : $"account {Aws.Grouped(Account)}", Region }.Where(part => part is not null));
+
+    /// What renews these credentials, to be copied: the app never runs it.
+    public string? LoginCommand => Kind == AwsKind.Sso ? Profile == "default" ? "aws sso login" : $"aws sso login --profile {Profile}" : null;
+}
+
+/// Reads the AWS CLI's own files, as the Mac app does (AWSSession.swift): the config, the
+/// credentials and the caches of SSO and assumed roles. Nothing goes over the network, and
+/// keys and tokens are read past, never kept.
+public static class Aws
+{
+    public sealed record Profile(string Name, string? SsoStartUrl = null, string? SsoSession = null, string? RoleArn = null, bool UsesProcess = false, string? SsoAccount = null, string? Region = null);
+    public sealed record Credentials(bool HasSessionToken, DateTime? Expires = null, string? Account = null, string? Region = null);
+    public sealed record SsoToken(string StartUrl, DateTime Expires);
+    public sealed record CachedRole(string? Arn, DateTime Expires);
+
+    /// The active profile's status. Null when that profile is set up nowhere.
+    public static AwsStatus? Read(string home, Func<string, string?> variable)
+    {
+        var profile = variable("AWS_PROFILE") ?? variable("AWS_DEFAULT_PROFILE") ?? "default";
+        var folder = Path.Combine(home, ".aws");
+        var config = ParseConfig(Small(variable("AWS_CONFIG_FILE") ?? Path.Combine(folder, "config")) ?? "");
+        var credentials = ParseCredentials(Small(variable("AWS_SHARED_CREDENTIALS_FILE") ?? Path.Combine(folder, "credentials")) ?? "");
+        var tokens = Json(Path.Combine(folder, "sso", "cache")).Select(ParseSsoToken).OfType<SsoToken>().ToList();
+        var roles = Json(Path.Combine(folder, "cli", "cache")).Select(ParseCachedRole).OfType<CachedRole>().ToList();
+        return Status(profile, config, credentials, tokens, roles);
+    }
+
+    public static AwsStatus? Status(string profile, Dictionary<string, Profile> config, Dictionary<string, Credentials> credentials, List<SsoToken> tokens, List<CachedRole> roles)
+    {
+        var entry = credentials.GetValueOrDefault(profile);
+        var settings = config.GetValueOrDefault(profile);
+        if (entry is null && settings is null) return null;
+        var region = settings?.Region ?? entry?.Region ?? config.GetValueOrDefault("default")?.Region;
+        if (settings?.SsoStartUrl is { } url)
+        {
+            // Never signed in: it counts as run out.
+            var token = tokens.Where(item => Same(item.StartUrl, url)).MaxBy(item => item.Expires);
+            return new AwsStatus(profile, AwsKind.Sso, token?.Expires ?? DateTime.MinValue, settings.SsoAccount, region);
+        }
+        if (settings?.RoleArn is { } arn)
+            return new AwsStatus(profile, AwsKind.Role, MatchingRole(arn, roles)?.Expires, AccountFromArn(arn), region, arn.Split('/')[^1]);
+        if (entry is not null) return new AwsStatus(profile, entry.HasSessionToken ? AwsKind.SessionKeys : AwsKind.Keys, entry.HasSessionToken ? entry.Expires : null, entry.Account, region);
+        return new AwsStatus(profile, settings!.UsesProcess ? AwsKind.Process : AwsKind.Unknown, null, null, region);
+    }
+
+    /// The newest cached credentials of arn:aws:iam::<account>:role/<path>/<name>.
+    static CachedRole? MatchingRole(string arn, List<CachedRole> cached)
+    {
+        var parts = arn.Split(':');
+        if (parts.Length < 6) return null;
+        var (account, role) = (parts[4], parts[5].Split('/')[^1]);
+        return cached.Where(item => item.Arn?.Contains($":{account}:assumed-role/{role}/", StringComparison.Ordinal) == true).MaxBy(item => item.Expires);
+    }
+
+    static bool Same(string one, string other) => one.Trim().TrimEnd('/', '#').Equals(other.Trim().TrimEnd('/', '#'), StringComparison.OrdinalIgnoreCase);
+
+    /// Profiles of the config; the start URL of an `[sso-session x]` goes into the profiles
+    /// that use it.
+    public static Dictionary<string, Profile> ParseConfig(string text)
+    {
+        var profiles = new Dictionary<string, Profile>();
+        var sessions = new Dictionary<string, string>();
+        foreach (var (section, values) in Sections(text))
+        {
+            if (section.StartsWith("sso-session ", StringComparison.Ordinal))
+            {
+                if (values.GetValueOrDefault("sso_start_url") is { } start) sessions[section["sso-session ".Length..].Trim()] = start;
+                continue;
+            }
+            var name = section == "default" ? "default" : section.StartsWith("profile ", StringComparison.Ordinal) ? section["profile ".Length..].Trim() : null;
+            if (name is null) continue;
+            profiles[name] = new Profile(name, values.GetValueOrDefault("sso_start_url"), values.GetValueOrDefault("sso_session"), values.GetValueOrDefault("role_arn"),
+                values.ContainsKey("credential_process"), values.GetValueOrDefault("sso_account_id"), values.GetValueOrDefault("region"));
+        }
+        foreach (var (name, profile) in profiles.ToList())
+            if (profile.SsoStartUrl is null && profile.SsoSession is { } session && sessions.TryGetValue(session, out var url)) profiles[name] = profile with { SsoStartUrl = url };
+        return profiles;
+    }
+
+    /// Profiles of the credentials file, reduced to whether they hold session credentials and
+    /// when those run out. The account comes from the key's ID, which is then dropped.
+    public static Dictionary<string, Credentials> ParseCredentials(string text)
+    {
+        var result = new Dictionary<string, Credentials>();
+        foreach (var (section, values) in Sections(text))
+        {
+            var expires = values.GetValueOrDefault("x_security_token_expires") ?? values.GetValueOrDefault("expiration") ?? values.GetValueOrDefault("aws_expiration");
+            result[section] = new Credentials(values.ContainsKey("aws_session_token") || values.ContainsKey("aws_security_token"), expires is null ? null : ParseDate(expires),
+                values.GetValueOrDefault("aws_access_key_id") is { } id ? AccountFromKeyId(id) : null, values.GetValueOrDefault("region"));
+        }
+        return result;
+    }
+
+    /// The portal and the end of an SSO cache file; its token is not read.
+    public static SsoToken? ParseSsoToken(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("startUrl", out var url) || url.ValueKind != JsonValueKind.String
+                || !root.TryGetProperty("expiresAt", out var at) || at.ValueKind != JsonValueKind.String || ParseDate(at.GetString()!) is not { } expires) return null;
+            return new SsoToken(url.GetString()!, expires);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// The end and the role of a CLI cache file; its keys are not read.
+    public static CachedRole? ParseCachedRole(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("Credentials", out var credentials) || credentials.ValueKind != JsonValueKind.Object
+                || !credentials.TryGetProperty("Expiration", out var at) || at.ValueKind != JsonValueKind.String || ParseDate(at.GetString()!) is not { } expires) return null;
+            string? arn = root.TryGetProperty("AssumedRoleUser", out var user) && user.ValueKind == JsonValueKind.Object && user.TryGetProperty("Arn", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+            return new CachedRole(arn, expires);
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// ISO 8601 with or without fractions, and with "Z", "+00:00" or the older " UTC". In UTC.
+    public static DateTime? ParseDate(string text)
+    {
+        text = text.Trim();
+        if (text.EndsWith("UTC", StringComparison.Ordinal)) text = text[..^3].Trim() + "Z";
+        return DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var date) ? date : null;
+    }
+
+    /// Sections of an INI file: the header, then its keys (in lower case) and values.
+    static List<(string Section, Dictionary<string, string> Values)> Sections(string text)
+    {
+        var result = new List<(string, Dictionary<string, string>)>();
+        Dictionary<string, string>? values = null;
+        foreach (var raw in text.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line[0] is '#' or ';') continue;
+            if (line[0] == '[' && line[^1] == ']')
+            {
+                values = [];
+                result.Add((line[1..^1].Trim(), values));
+                continue;
+            }
+            int equals = line.IndexOf('=');
+            if (values is null || equals < 0) continue;
+            values[line[..equals].Trim().ToLowerInvariant()] = line[(equals + 1)..].Trim();
+        }
+        return result;
+    }
+
+    const string Base32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+    /// The account of an access key ID, worked out offline: keys of the current format carry
+    /// it in bits 7 to 46 of their decoded body. The ID names the key; it is not the secret.
+    public static string? AccountFromKeyId(string id)
+    {
+        var key = id.Trim();
+        if (key.Length != 20 || !(key.StartsWith("AKIA", StringComparison.Ordinal) || key.StartsWith("ASIA", StringComparison.Ordinal)) || key[4..].Any(c => Base32.IndexOf(c) < 0)) return null;
+        ulong bits = 0;
+        foreach (char c in key.AsSpan(4, 10)) bits = (bits << 5) | (ulong)Base32.IndexOf(c);
+        ulong first = bits >> 2;
+        // Older keys don't have it.
+        if ((first & (1UL << 47)) == 0) return null;
+        ulong account = (first & 0x7FFF_FFFF_FF80UL) >> 7;
+        return account < 1_000_000_000_000UL ? account.ToString("D12", CultureInfo.InvariantCulture) : null;
+    }
+
+    /// "123456789012" of arn:aws:iam::123456789012:role/Name.
+    public static string? AccountFromArn(string arn)
+    {
+        var parts = arn.Split(':');
+        return parts.Length >= 5 && parts[0] == "arn" && parts[4].Length == 12 && parts[4].All(char.IsAsciiDigit) ? parts[4] : null;
+    }
+
+    /// "1234 5678 9012": easier to read and to compare.
+    public static string Grouped(string account) => account.Length == 12 ? $"{account[..4]} {account[4..8]} {account[8..]}" : account;
+
+    /// A small text file, or nothing.
+    static string? Small(string path)
+    {
+        try { var file = new FileInfo(path); return file.Exists && file.Length <= 1024 * 1024 ? File.ReadAllText(path) : null; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// The JSON files of a cache folder, the newest first, and not too many.
+    static List<string> Json(string folder)
+    {
+        try
+        {
+            var directory = new DirectoryInfo(folder);
+            if (!directory.Exists) return [];
+            return directory.EnumerateFiles("*.json").OrderByDescending(file => file.LastWriteTimeUtc).Take(50).Where(file => file.Length <= 256 * 1024)
+                .Select(file => Small(file.FullName)).OfType<string>().ToList();
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return []; }
+    }
+}

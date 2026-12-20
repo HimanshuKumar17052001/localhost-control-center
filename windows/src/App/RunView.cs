@@ -94,6 +94,15 @@ sealed class RunView : Border
         Focus(input);
     }
 
+    /// Shows a command's output, as a click on its toast asks. The keyboard stays where it is.
+    public void Reveal(Guid run)
+    {
+        Visibility = Visibility.Visible;
+        expanded = run;
+        clock.Start();
+        Update();
+    }
+
     void Close()
     {
         Visibility = Visibility.Collapsed;

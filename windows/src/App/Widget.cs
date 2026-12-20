@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -22,6 +23,13 @@ sealed class Widget : Window
     readonly Grid inside = new();
     readonly StackPanel pill = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    /// A toast in place of the pill, and those that wait for it.
+    readonly Border toastView = new() { Opacity = 0, IsHitTestVisible = false };
+    readonly List<Toast> waiting = [];
+    Toast? showing;
+    Size toastSize;
+    TimeSpan toastLeft;
+    DateTime toastTick;
     DockLayout layout = new(Place.Home, new Box(0, 0, 1920, 1040));
     Box shape;
     nint handle, before;
@@ -57,7 +65,9 @@ sealed class Widget : Window
         // asks for it.
         Panel.RunView.PreviewMouseLeftButtonDown += (_, _) => { if (!hasKeyboard) TakeKeyboard(true); };
         inside.Children.Add(pill);
+        inside.Children.Add(toastView);
         inside.Children.Add(Panel);
+        AutomationProperties.SetLiveSetting(toastView, AutomationLiveSetting.Assertive);
         body.Child = inside;
         var canvas = new Canvas();
         canvas.Children.Add(body);
@@ -88,8 +98,13 @@ sealed class Widget : Window
         watch.Tick += (_, _) => Watch();
         watch.Start();
         model.Changed += DrawPill;
-        // Its output is there to be read.
-        model.RunBox.Finished += _ => used = DateTime.UtcNow;
+        model.RunBox.Finished += run =>
+        {
+            // Its output is there to be read.
+            used = DateTime.UtcNow;
+            // With the panel open, the command's row says it.
+            if (!isOpen && !hidden && !carried && Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took) is { } toast) Post(toast);
+        };
         Panel.Resized += () => Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
         DrawPill();
     }
@@ -127,10 +142,11 @@ sealed class Widget : Window
 
     void Shape(bool animated)
     {
-        var target = isOpen ? layout.Panel(Panel.ContentHeight) : layout.Pill;
+        bool toast = !isOpen && showing is not null;
+        var target = isOpen ? layout.Panel(Panel.ContentHeight) : toast ? layout.Toast(toastSize.Width, toastSize.Height) : layout.Pill;
         Panel.Height = isOpen ? target.Height : Panel.Height;
         bool home = layout.Edge == Edge.Home;
-        double round = isOpen ? 16 : Math.Min(target.Width, target.Height) / 2;
+        double round = isOpen ? 16 : toast ? 12 : Math.Min(target.Width, target.Height) / 2;
         body.CornerRadius = home ? new CornerRadius(0, 0, Math.Min(round, 14), Math.Min(round, 14)) : new CornerRadius(round);
         body.BorderThickness = home ? new Thickness(1, 0, 1, 1) : new Thickness(1);
         if (target == shape && animated) return;
@@ -138,10 +154,65 @@ sealed class Widget : Window
         var time = TimeSpan.FromMilliseconds(animated && SystemParameters.ClientAreaAnimation ? 220 : 0);
         foreach (var (property, value) in new[] { (Canvas.LeftProperty, target.X), (Canvas.TopProperty, target.Y), (WidthProperty, target.Width), (HeightProperty, target.Height) })
             Glide(body, property, value, time);
-        Glide(pill, OpacityProperty, isOpen ? 0 : 1, time / 2);
+        Glide(pill, OpacityProperty, isOpen || toast ? 0 : 1, time / 2);
+        Glide(toastView, OpacityProperty, toast ? 1 : 0, time / 2);
         Glide(Panel, OpacityProperty, isOpen ? 1 : 0, time);
         Panel.IsHitTestVisible = isOpen;
-        pill.IsHitTestVisible = !isOpen;
+        pill.IsHitTestVisible = !isOpen && !toast;
+        toastView.IsHitTestVisible = toast;
+    }
+
+    // Toasts
+
+    void Post(Toast toast)
+    {
+        waiting.Add(toast);
+        if (waiting.Count > 6) waiting.RemoveAt(0);
+        if (showing is null) Next();
+    }
+
+    /// The next toast, or the pill again.
+    void Next()
+    {
+        showing = null;
+        if (waiting.Count > 0 && !isOpen && !hidden && !carried) { showing = waiting[0]; waiting.RemoveAt(0); }
+        if (showing is { } toast)
+        {
+            toastView.Child = Face(toast);
+            toastView.Measure(new Size(DockLayout.PanelWidth, double.PositiveInfinity));
+            toastSize = new Size(Math.Clamp(Math.Ceiling(toastView.DesiredSize.Width), 220, DockLayout.PanelWidth), Math.Ceiling(toastView.DesiredSize.Height));
+            (toastLeft, toastTick) = (toast.Duration, DateTime.UtcNow);
+            // A screen reader says it as it comes.
+            AutomationProperties.SetName(toastView, toast.Spoken);
+            try { (UIElementAutomationPeer.FromElement(toastView) ?? UIElementAutomationPeer.CreatePeerForElement(toastView))?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged); }
+            catch (InvalidOperationException) { }
+        }
+        // Gone once it has faded, also for a screen reader.
+        else Task.Delay(300).ContinueWith(_ => Dispatcher.BeginInvoke(() => { if (showing is null) toastView.Child = null; }), TaskScheduler.Default);
+        Shape(true);
+    }
+
+    /// What a toast shows; a click on it opens the panel at the command.
+    UIElement Face(Toast toast)
+    {
+        var grid = new Grid { Margin = new Thickness(12, 8, 12, 9) };
+        foreach (var width in (GridLength[])[GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto]) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        var icon = Ui.Icon(toast.Failed ? "\uEA39" : "\uE73E", toast.Failed ? Ui.Red : Ui.Green, 14);
+        (icon.VerticalAlignment, icon.Margin) = (VerticalAlignment.Top, new Thickness(0, 2, 10, 0));
+        var lines = new StackPanel();
+        lines.Children.Add(Ui.Text(toast.Title, 13, strong: true));
+        lines.Children.Add(Ui.Text(toast.Detail, 11, Ui.Quiet));
+        grid.Children.Add(icon.At(0));
+        grid.Children.Add(lines.At(1));
+        if (toast.Side is { } side)
+        {
+            var words = Ui.Text(side, 12, toast.Failed ? Ui.Red : Ui.Quiet, strong: true);
+            (words.VerticalAlignment, words.Margin) = (VerticalAlignment.Top, new Thickness(12, 0, 0, 0));
+            grid.Children.Add(words.At(2));
+        }
+        var button = Ui.Button(grid, toast.Spoken, () => SetOpen(true));
+        (button.HorizontalContentAlignment, button.Padding, button.ToolTip) = (HorizontalAlignment.Stretch, new Thickness(0), null);
+        return button;
     }
 
     static void Glide(FrameworkElement element, DependencyProperty property, double value, TimeSpan time)
@@ -163,6 +234,12 @@ sealed class Widget : Window
         bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
         pill.Orientation = upright ? Orientation.Vertical : Orientation.Horizontal;
         var parts = new List<UIElement>();
+        if (model.Cluster is { } cluster && model.IsProduction(cluster.Name))
+        {
+            var dot = new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = Ui.Red, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, ToolTip = $"kubectl: {cluster.ShortName}, production" };
+            AutomationProperties.SetName(dot, $"kubectl context {cluster.ShortName}, production");
+            parts.Add(dot);
+        }
         if (model.Containers is { } containers)
             parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
         parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
@@ -191,7 +268,7 @@ sealed class Widget : Window
 
     /// Nobody has used it for a while, and nothing would be lost if it started again: output
     /// in the run box is left for half an hour.
-    public bool IsQuiet(TimeSpan quiet, bool asked) => !isOpen && !pressed && !carried && model.RunBox.Running == 0 && !Panel.RunView.HasText
+    public bool IsQuiet(TimeSpan quiet, bool asked) => !isOpen && !pressed && !carried && showing is null && waiting.Count == 0 && model.RunBox.Running == 0 && !Panel.RunView.HasText
         && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 ? quiet : TimeSpan.FromMinutes(30)));
 
     /// Out of sight while the next version starts.
@@ -206,11 +283,18 @@ sealed class Widget : Window
     {
         (entered, left) = (null, null);
         if (isOpen == open) return;
+        if (open && showing is { } toast)
+        {
+            // A toast opens the panel at its command, and the keyboard stays where it is.
+            Panel.RunView.Reveal(toast.Run);
+            (showing, byHand) = (null, false);
+        }
         isOpen = model.IsOpen = open;
         used = DateTime.UtcNow;
         if (!open) TakeKeyboard(false);
         if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
         Shape(true);
+        if (!open && waiting.Count > 0) Next();
     }
 
     /// The program, or the desktop, the keyboard was with last, other than this one.
@@ -271,7 +355,7 @@ sealed class Widget : Window
         if (fullScreen != hidden)
         {
             hidden = fullScreen;
-            if (hidden) SetOpen(false);
+            if (hidden) { SetOpen(false); waiting.Clear(); if (showing is not null) Next(); }
             (body.Visibility, entered) = (hidden ? Visibility.Hidden : Visibility.Visible, null);
         }
         if (hidden) return;
@@ -279,6 +363,16 @@ sealed class Widget : Window
         if (maximized != slim && !isOpen) { slim = maximized; if (layout.Edge == Edge.Home) Settle(true); }
         bool over = IsUnderPointer();
         var (down, clicked) = Native.Buttons();
+        if (!isOpen && showing is not null)
+        {
+            // A toast doesn't open the panel under the pointer, and waits while it is there.
+            entered = null;
+            var now = DateTime.UtcNow;
+            if (over) toastLeft = TimeSpan.FromTicks(Math.Max(toastLeft.Ticks, TimeSpan.FromSeconds(1).Ticks)); else toastLeft -= now - toastTick;
+            toastTick = now;
+            if (toastLeft <= TimeSpan.Zero) Next();
+            return;
+        }
         if (!isOpen)
         {
             entered = over && !down && !pressed ? entered ?? DateTime.UtcNow : null;
@@ -322,6 +416,8 @@ sealed class Widget : Window
             if (moved < DragFrom * Native.Scale(handle)) return;
             if (isOpen) { isOpen = model.IsOpen = false; TakeKeyboard(false); }
             carried = true;
+            // It was seen: it goes, and the pill is carried.
+            showing = null;
             Native.AskForEscape(handle, true);
             // A flat pill in the middle of the window, under the pointer.
             layout = new DockLayout(new Place(Edge.Bottom), new Box(0, 0, 1920, 1040));

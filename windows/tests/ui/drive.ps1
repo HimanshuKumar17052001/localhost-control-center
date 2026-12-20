@@ -109,6 +109,17 @@ for ($i = 0; $i -lt 5 -and (Front) -in 'Search', 'Start'; $i++) { Key 27; Start-
 $data = Join-Path $Out 'data'
 trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Content "$data\errors.txt" | Select-Object -First 25 | Write-Host }; Write-Host "app running: $(-not $app.HasExited)"; break }
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
+# Made-up context: a kubeconfig and AWS files of its own, which the variables name.
+$fake = Join-Path $env:TEMP 'lcc context'; New-Item -ItemType Directory -Force $fake | Out-Null
+"apiVersion: v1`ncontexts:`n- context:`n    cluster: shop-staging`n    namespace: payments`n  name: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`ncurrent-context: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`n" | Set-Content "$fake\kubeconfig"
+"[profile shop-dev]`nregion = eu-west-1`n" | Set-Content "$fake\aws-config"
+"[shop-dev]`naws_session_token = not-real`nx_security_token_expires = $((Get-Date).ToUniversalTime().AddMinutes(30).ToString('o'))`n" | Set-Content "$fake\aws-credentials"
+$env:KUBECONFIG = "$fake\kubeconfig"; $env:AWS_CONFIG_FILE = "$fake\aws-config"; $env:AWS_SHARED_CREDENTIALS_FILE = "$fake\aws-credentials"; $env:AWS_PROFILE = 'shop-dev'
+# A repository with a second worktree, and a stand-in for a coding agent.
+$repo = Join-Path $work 'repo'; New-Item -ItemType Directory -Force $repo | Out-Null
+function G { git -C $repo -c user.name=Test -c user.email=test@example.invalid -c init.defaultBranch=main -c commit.gpgsign=false @args 2>&1 | Out-Null }
+G init -q; 'a' | Set-Content "$repo\a.txt"; G add a.txt; G commit -q -m first; G worktree add -q -b feat/login "$work\repo-login"; 'b' | Set-Content "$work\repo-login\b.txt"
+New-Item -ItemType Directory -Force "$work\bin" | Out-Null; Copy-Item "$env:SystemRoot\System32\PING.EXE" "$work\bin\claude.exe"
 $server = Start-Process python -ArgumentList '-m', 'http.server', 3000, '--bind', '127.0.0.1' -PassThru -WindowStyle Hidden
 [U]::HideTerminals()
 $notepad = Start-Process notepad -PassThru; Until 30 { $notepad.Refresh(); $notepad.MainWindowHandle -ne 0 } | Out-Null; Start-Sleep 2
@@ -129,6 +140,14 @@ $before = Front; $h = (Shape_).H; $r = (Need '^Collapse Ports$').Current.Boundin
 Check 'a click on a section folds it' ((Shape_).H -lt $h -and (One '^Expand Ports$')) "$h -> $((Shape_).H)"; Check 'and leaves the keyboard alone' (Has $before) "'$before' -> '$(Front)'"
 Press '^Expand Ports$'; Close_; Check 'the keyboard is back after a screen reader pressed a button' (Has $before) "'$before' -> '$(Front)'"
 $s = Shape_; Check 'it closes when the pointer leaves' ($s.H -ge 20 -and $s.H -lt 40) "$($s.W)x$($s.H)"
+
+# Context
+To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 400
+Check 'the kubectl context is listed by its cluster' (Until 15 { One '^shop-staging$' }); Check 'with its namespace' ([bool](One '^namespace payments$'))
+Check 'the AWS profile, with its time' ([bool](One '^shop-dev$') -and [bool](One '^\d+m left$')) "$(One 'm left$' | ForEach-Object { $_.Current.Name })"
+Press '^Mark shop-staging as production$'; Check 'a context can be marked as production' (Until 5 { One '^Prod$' }); Shot 'context'
+Press '^Stop treating shop-staging as production$'; Check 'and not' (Until 5 { -not (One '^Prod$') })
+Close_; Check 'the keyboard is back after that' (Has $before) "'$before' -> '$(Front)'"
 
 # Running commands
 $s = Shape_; To $s.X $s.Y; Button $true; Button $false; Start-Sleep -m 700
@@ -152,6 +171,22 @@ Press '^Stop ping'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Proce
 Run_ 'mkdir shop | Out-Null'; Check 'a folder is made' (Until 60 { One 'mkdir shop.*, Done' })
 Click_ '^Command$'; Keys 'cd sh{TAB}'; Check 'Tab knows the new folder' (Until 5 { (Value '^Command$') -eq 'cd shop\' }) (Value '^Command$')
 Type_ 'Command' ''; Click_ '^Command$'; Keys 'cd zz{TAB}x'; Check 'Tab stays in the field' ((Value '^Command$') -eq 'cd zzx') (Value '^Command$')
+
+# A toast, worktrees and an agent
+Type_ 'Command' ''
+$agent = Start-Process "$work\bin\claude.exe" -ArgumentList '-n', '600', '127.0.0.1' -WorkingDirectory $repo -PassThru -WindowStyle Hidden
+Run_ "cd '$repo'"; Check 'cd into a repository' (Until 10 { One 'lcc work.repo$' })
+Run_ 'Start-Sleep 6; exit 4'; Press '^Close the run box$'; Close_; $typing = Front
+Check 'a failure after the panel closed shows a toast' (Until 15 { One '^Failed: Start-Sleep failed, exit 4' }); Shot 'toast'
+$s = Shape_; Check 'below the bar' ($s.T -le 1 -and $s.W -ge 200 -and $s.H -lt 100) "$($s.L),$($s.T) $($s.W)x$($s.H)"
+Check 'and leaves the keyboard alone' (Has $typing) "'$typing' -> '$(Front)'"
+Click_ '^Failed: Start-Sleep failed'; Check 'a click on it opens the panel at the command' (Until 5 { One '^Output of Start-Sleep' })
+Check 'without the keyboard' (Has $typing) "'$typing' -> '$(Front)'"
+Press '^Close the run box$'
+Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes' ([bool](One '^1 changed$'))
+Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Shot 'worktrees-agents'
+Stop-Process -Id $agent.Id -ErrorAction Ignore
+Click_ '^Run a command$'; Run_ "cd '$work'"; Check 'and back' (Until 10 { One 'lcc work$' })
 
 # The keys everyone knows
 Type_ 'Command' 'echo one two'; Click_ '^Command$'; Set-Clipboard 'before'; Keys '^a' '^c'; Check 'Ctrl+A and Ctrl+C copy it' ((Get-Clipboard -Raw) -eq 'echo one two') (Get-Clipboard -Raw)
