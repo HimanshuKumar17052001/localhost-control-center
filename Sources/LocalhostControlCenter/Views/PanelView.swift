@@ -29,6 +29,8 @@ struct PanelView: View {
     @State private var heightLimit = CGFloat.infinity
     /// Commands the run box runs now; they go on while it is closed.
     @State private var runsCommands = false
+    /// Commands left running when the app quit unexpectedly, shown in the box.
+    @State private var hasLeftOver = false
     @ObservedObject var updates: UpdatesStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
@@ -145,6 +147,7 @@ struct PanelView: View {
             .onReceive(state.$edge.map { $0 != nil }.removeDuplicates()) { showsGrabber = $0 }
             .onReceive(quickRun.$isOpen.removeDuplicates()) { showsRunBox = $0 }
             .onReceive(quickRun.$runningCount.map { $0 > 0 }.removeDuplicates()) { runsCommands = $0 }
+            .onReceive(quickRun.$leftOver.map { !$0.isEmpty }.removeDuplicates()) { hasLeftOver = $0 }
             // Asked for from a row further down: the box is at the top.
             .onReceive(quickRun.$focusRequest.dropFirst()) { _ in
                 DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.runID, anchor: .top) } }
@@ -178,10 +181,11 @@ struct PanelView: View {
             .padding(.horizontal, onShowMenu == nil ? 0 : 30)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .leading) {
-                IconButton(symbol: "terminal", help: runsCommands ? "Commands are running here" : "Run a command", tint: showsRunBox ? NotchStyle.primaryText : NotchStyle.secondaryText) { quickRun.toggle() }
+                IconButton(symbol: "terminal", help: hasLeftOver ? "Commands from before the app quit still run" : runsCommands ? "Commands are running here" : "Run a command",
+                           tint: showsRunBox ? NotchStyle.primaryText : NotchStyle.secondaryText) { quickRun.toggle() }
                     .overlay(alignment: .topTrailing) {
-                        if runsCommands && !showsRunBox {
-                            Circle().fill(NotchStyle.success).frame(width: 6, height: 6).padding(3).allowsHitTesting(false).accessibilityHidden(true)
+                        if (runsCommands || hasLeftOver) && !showsRunBox {
+                            Circle().fill(hasLeftOver ? NotchStyle.warning : NotchStyle.success).frame(width: 6, height: 6).padding(3).allowsHitTesting(false).accessibilityHidden(true)
                         }
                     }
                     .padding(.leading, 4)

@@ -32,8 +32,10 @@ final class QuickRunStoreTests: XCTestCase {
         super.tearDown()
     }
 
+    private var records: String { (folder as NSString).appendingPathComponent("runs.json") }
+
     private func makeStore() -> QuickRunStore {
-        let store = QuickRunStore(hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { [unowned self] command, _ in inTerminal.append(command) })
+        let store = QuickRunStore(hook: QuickRunStoreTests.hook, guardFolder: QuickRunStoreTests.guardFolder, terminal: { [unowned self] command, _ in inTerminal.append(command) }, records: records)
         store.onFinished = { [unowned self] in finished.append($0) }
         store.open(folder: folder)
         return store
@@ -42,6 +44,42 @@ final class QuickRunStoreTests: XCTestCase {
     private func waitUntil(_ condition: () -> Bool) async throws {
         for _ in 0..<300 where !condition() { try await Task.sleep(nanoseconds: 50_000_000) }
         XCTAssertTrue(condition())
+    }
+
+    /// The app ended without stopping a command (a force quit): the next launch finds it,
+    /// with all it started, and can stop it or leave it be. Nothing else is touched.
+    func testACommandLeftRunningIsFoundAndStopped() async throws {
+        let before = makeStore()
+        before.command = "sleep 120 & sleep 121; wait"
+        before.start()
+        try await waitUntil { LeftOverRuns.load(from: self.records).count == 1 }
+        let record = try XCTUnwrap(LeftOverRuns.load(from: records).first)
+        try await waitUntil { LeftOverRuns.members(of: record).count >= 3 }
+
+        // The next launch, while the first one's process is still there.
+        let after = makeStore()
+        XCTAssertTrue(after.findLeftOver())
+        XCTAssertEqual(after.leftOver.map(\.command), ["sleep 120 & sleep 121; wait"])
+        let processes = LeftOverRuns.members(of: record)
+        after.stopLeftOver(record.key)
+        try await waitUntil { processes.allSatisfy { kill($0, 0) != 0 } && after.leftOver.isEmpty }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: records), "nothing left to find")
+        try await waitUntil { before.runningCount == 0 }
+
+        // Kept: it goes on, and is not found again.
+        let again = makeStore()
+        again.command = "sleep 122"
+        again.start()
+        try await waitUntil { LeftOverRuns.load(from: self.records).count == 1 }
+        let kept = try XCTUnwrap(LeftOverRuns.load(from: records).first)
+        let next = makeStore()
+        XCTAssertTrue(next.findLeftOver())
+        next.keepLeftOver(kept.key)
+        XCTAssertTrue(next.leftOver.isEmpty)
+        XCTAssertFalse(makeStore().findLeftOver(), "kept is off the list for good")
+        XCTAssertFalse(LeftOverRuns.members(of: kept).isEmpty, "and still runs")
+        again.shutDown()
+        try await waitUntil { LeftOverRuns.members(of: kept).isEmpty }
     }
 
     func testRunsACommandAndListsIt() async throws {

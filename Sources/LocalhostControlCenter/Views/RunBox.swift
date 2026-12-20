@@ -39,6 +39,7 @@ struct RunBox: View {
                 list(suggestions.count) { index in suggestion(suggestions[index], isSelected: index == selected) }
             }
             if let refused = store.refused { RefusedNote(refused: refused, store: store) }
+            ForEach(store.leftOver) { LeftOverRow(item: $0, store: store) }
             ForEach(store.runs) { run in
                 RunRow(run: run, isExpanded: store.expanded == run.id, isSaved: store.isBookmarked(run.command, run.folder), store: store)
             }
@@ -445,6 +446,37 @@ private struct RunRow: View {
         .frame(height: 20)
         .padding(.leading, 2)
         .padding(.trailing, 8)
+    }
+}
+
+/// A command that still ran when the app was force-quit or crashed. Its output went with
+/// the app; what can be done is to stop it, or to leave it and take it off the list.
+private struct LeftOverRow: View {
+    let item: QuickRunStore.LeftOver
+    @ObservedObject var store: QuickRunStore
+
+    var body: some View {
+        HStack(spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundColor(NotchStyle.warning).frame(width: 16).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(FlashAlertFactory.displayCommand(item.command, maxLength: 80))
+                        .font(PanelFont.detailCode).foregroundColor(NotchStyle.primaryText).lineLimit(1).truncationMode(.middle)
+                    Text(item.stopping ? "Stopping…" : "From before the app quit, in \(Formatting.shortenPath(item.folder)). Its output is gone.")
+                        .font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+            }
+            .accessibilityElement(children: .combine)
+            .help(item.command)
+            IconButton(symbol: "stop.fill", help: "Stop it and everything it started", tint: NotchStyle.failure) { store.stopLeftOver(item.id) }
+                .disabled(item.stopping)
+            IconButton(symbol: "xmark", help: "Leave it running and take it off this list") { store.keepLeftOver(item.id) }
+        }
+        .frame(minHeight: 34)
+        .padding(.leading, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(item.command), still running from before the app quit")
     }
 }
 

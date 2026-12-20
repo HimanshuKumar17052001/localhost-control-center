@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agents = AgentsStore()
     private let worktrees = WorktreesStore()
     private let quickRun = QuickRunStore()
+    /// The toast about commands left over from before, which opens the run box.
+    private var leftOverAlert: UUID?
     private let updates = UpdatesStore()
 
     private var notchController: NotchWindowController?
@@ -144,6 +146,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let folder = known.folder { quickRun.folder = folder }
             // macOS ties the login item to the signature, which every version has its own of.
             if known.opensAtLogin, SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+        }
+        // What a force quit or a crash left running from the run box.
+        if quickRun.findLeftOver() {
+            let alert = FlashAlertFactory.alert(forLeftOver: quickRun.leftOver.map(\.command))
+            leftOverAlert = alert.id
+            alertCenter.post(alert)
         }
         commands.start()
         ports.start()
@@ -347,7 +355,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the panel at what a toast is about; the toast has been seen then.
     private func showPanel(for alert: FlashAlert) {
-        state.expand(tab: alert.targetTab)
+        // Commands left over show in the run box, at the top.
+        if alert.id == leftOverAlert { quickRun.open() } else { state.expand(tab: alert.targetTab) }
         alertCenter.dismissCurrent(acknowledge: true)
     }
 

@@ -60,6 +60,12 @@ public struct AppPaths: Sendable {
         (appSupportDirectory as NSString).appendingPathComponent("worktrees.json")
     }
 
+    /// <appSupport>/runs.json: the run box's commands while they run, so that what a
+    /// force quit left behind is found at the next launch.
+    public var runRecordsPath: String {
+        (appSupportDirectory as NSString).appendingPathComponent("runs.json")
+    }
+
     /// <appSupport>/run: short-lived .command files for Re-run and Restart.
     public var runDirectory: String {
         (appSupportDirectory as NSString).appendingPathComponent("run")

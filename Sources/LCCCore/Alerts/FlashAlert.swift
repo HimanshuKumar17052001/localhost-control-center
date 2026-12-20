@@ -567,6 +567,21 @@ public enum FlashAlertFactory {
         )
     }
 
+    /// Commands of the run box that a force quit or a crash left running, found at launch:
+    /// "npm run dev still runs" / "Started in the run box before the app quit". The command
+    /// is hidden with toast details hidden.
+    public static func alert(forLeftOver commands: [String], now: Date = Date()) -> FlashAlert {
+        let count = commands.count
+        let title = count == 1 ? "\(displayCommand(commands[0], maxLength: 40)) still runs" : "\(count) commands still run"
+        let lead = count == 1 ? "A command" : "\(count) commands"
+        return FlashAlert(
+            kind: .command, severity: .warning, title: title,
+            subtitle: "Started in the run box before the app quit. Click to stop or keep.",
+            targetTab: .commands, createdAt: now,
+            brief: FlashBrief(title: "\(lead) from the run box still \(count == 1 ? "runs" : "run")", subtitle: "Click to stop or keep.")
+        )
+    }
+
     /// "port-forward svc/api :8080 stopped".
     public static func alert(forStoppedTunnel tunnel: Tunnel, now: Date = Date()) -> FlashAlert {
         let title = "\(tunnel.kindLabel) \(tunnel.target) \(tunnel.portsLabel) stopped"
