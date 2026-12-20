@@ -227,14 +227,21 @@ sealed class Widget : Window
 
     // What it shows at rest
 
+    string drawn = "";
+
     void DrawPill()
     {
+        bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
+        bool production = model.Cluster is { } named && model.IsProduction(named.Name);
+        // Built again only when it shows something else: a screen reader may be reading it.
+        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.Containers?.Any(item => item.NeedsAttention)}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}";
+        if (now == drawn) return;
+        drawn = now;
         pill.Children.Clear();
         if (slim && layout.Edge == Edge.Home && !carried) return;
-        bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
         pill.Orientation = upright ? Orientation.Vertical : Orientation.Horizontal;
         var parts = new List<UIElement>();
-        if (model.Cluster is { } cluster && model.IsProduction(cluster.Name))
+        if (production && model.Cluster is { } cluster)
         {
             var dot = new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = Ui.Red, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, ToolTip = $"kubectl: {cluster.ShortName}, production" };
             AutomationProperties.SetName(dot, $"kubectl context {cluster.ShortName}, production");

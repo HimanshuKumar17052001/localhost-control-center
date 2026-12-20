@@ -65,7 +65,8 @@ function Need($pattern) {
 }
 function Press($pattern) { (Need $pattern).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); Start-Sleep -m 350 }
 function Type_($name, $text) { (Need "^$name`$").GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).SetValue($text); Start-Sleep -m 250 }
-function Value($pattern) { $e = One $pattern; if ($e) { $e.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }
+# Asked again for a moment: the panel may be drawing that part again.
+function Value($pattern) { $script:v = $null; Until 3 { $script:v = One $pattern; $script:v } | Out-Null; if ($v) { $v.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern).Current.Value } }
 function Run_($text) { Type_ 'Command' $text; Press '^Run it$' }
 
 # Where the shape is: the first pixels of its color, read off the screen.
