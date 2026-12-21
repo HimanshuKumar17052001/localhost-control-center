@@ -2,7 +2,7 @@
 
 The Mac app has [its own](../CHANGELOG.md), with its own versions.
 
-## [0.2.0]
+## [0.2.0] - 2026-12-21
 
 - **Toasts** below the bar when a command in the run box took 10 seconds or more, or failed after 2 seconds or more, while the panel was closed. A click opens the panel at its output.
 - **Context:** the current kubectl context and namespace, which you can mark as production (red), and your AWS profile with how long its credentials last. Read from their files only.
