@@ -151,6 +151,24 @@ final class BookmarksStoreTests: XCTestCase {
         XCTAssertNil(store.notice)
     }
 
+    /// The run box's shell saw through an alias that the line changes a cluster: the
+    /// bookmark becomes copy only, and stays so.
+    func testAClusterChangeFoundByTheShellMakesTheBookmarkCopyOnly() throws {
+        let store = makeStore()
+        XCTAssertNil(store.add(command: "k delete pod web-1", name: "", directory: "~/shop"))
+        XCTAssertNil(store.add(command: "k delete pod web-1", name: "", directory: ""))
+        XCTAssertTrue(store.bookmarks.allSatisfy { !$0.requiresTerminalReview }, "the app can't see the alias")
+
+        store.clusterChangeFound(RunningCommand(command: "k delete pod web-1", folder: project.path))
+        let shop = try XCTUnwrap(store.bookmarks.first { $0.directory == project.path })
+        let home = try XCTUnwrap(store.bookmarks.first { $0.directory == nil })
+        XCTAssertTrue(shop.requiresTerminalReview)
+        XCTAssertFalse(home.requiresTerminalReview, "only the one in that folder")
+        store.run(shop)
+        XCTAssertTrue(ranHere.isEmpty)
+        XCTAssertTrue(makeStore().bookmarks.first { $0.directory == project.path }?.requiresTerminalReview == true, "saved")
+    }
+
     /// The row knows when its command runs in the run box, and its Show and Stop reach it.
     func testARunningBookmarkIsShownAndStoppedThroughTheRunBox() throws {
         let store = makeStore()

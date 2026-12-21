@@ -40,6 +40,7 @@ struct BookmarksSection: View {
                             isFirst: bookmarks.bookmarks.first?.id == bookmark.id,
                             isLast: bookmarks.bookmarks.last?.id == bookmark.id,
                             isRunning: bookmarks.isRunning(bookmark),
+                            needsTerminal: bookmark.needsTerminal(),
                             onRun: { bookmarks.run(bookmark) },
                             onRunInTerminal: { bookmarks.runInTerminal(bookmark) },
                             onShowOutput: { bookmarks.showOutput(bookmark) },
@@ -254,6 +255,9 @@ private struct BookmarkRow: View {
     let isLast: Bool
     /// It runs in the run box now.
     let isRunning: Bool
+    /// Why Run opens a terminal window for this one (ssh, vim, a guarded folder). Nil
+    /// when it runs in the app.
+    let needsTerminal: String?
     let onRun: () -> Void
     let onRunInTerminal: () -> Void
     let onShowOutput: () -> Void
@@ -271,10 +275,6 @@ private struct BookmarkRow: View {
 
     /// A command that may change a cluster is copied, never run from here.
     private var canRun: Bool { !bookmark.requiresTerminalReview }
-
-    /// Why Run opens a terminal window for this one (ssh, vim, a guarded folder). Nil
-    /// when it runs in the app.
-    private var needsTerminal: String? { bookmark.needsTerminal() }
 
     private var runHelp: String {
         if let needsTerminal { return "Run in a new terminal window: \(needsTerminal)" }
@@ -344,6 +344,10 @@ private struct BookmarkRow: View {
         .accessibilityLabel("Bookmark, \(bookmark.displayTitle)")
         .accessibilityValue(accessibilityDetail)
         .rowCommands(FlashAlertFactory.displayCommand(bookmark.displayTitle, maxLength: 60), commands)
+        // Stop goes away when the command ends: the keyboard stays on the row.
+        .onChange(of: isRunning) { running in
+            if !running, focus == .action(3) { focus = .row }
+        }
         .task(id: copied) {
             guard copied else { return }
             try? await Task.sleep(nanoseconds: 1_500_000_000)
@@ -362,7 +366,8 @@ private struct BookmarkRow: View {
         } else if canRun, needsTerminal == nil {
             list.append(RowCommand(title: "Run it here", risky: true, action: onRun))
         }
-        if canRun { list.append(RowCommand(title: "Run in a new terminal window", risky: true, action: onRunInTerminal)) }
+        // Not while it runs here: a second one would only find its port taken.
+        if canRun, !isRunning { list.append(RowCommand(title: "Run in a new terminal window", risky: true, action: onRunInTerminal)) }
         list.append(RowCommand(title: "Delete bookmark", risky: true, action: onDelete))
         return list
     }
@@ -383,7 +388,7 @@ private struct BookmarkRow: View {
         menu.add("Move Up", checked: false, enabled: !isFirst) { onMove(-1) }
         menu.add("Move Down", checked: false, enabled: !isLast) { onMove(1) }
         menu.addSeparator()
-        if canRun { menu.add("Run in a New Terminal Window", checked: false, enabled: true, action: onRunInTerminal) }
+        if canRun, !isRunning { menu.add("Run in a New Terminal Window", checked: false, enabled: true, action: onRunInTerminal) }
         menu.add("Delete Bookmark", checked: false, enabled: true, action: onDelete)
         menu.popUpAtMouse()
     }

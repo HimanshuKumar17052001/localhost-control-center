@@ -162,6 +162,15 @@ public struct BookmarkBook: Equatable, Sendable {
         bookmarks[index] = updated
     }
 
+    /// The shell found that it changes a cluster, through an alias the app cannot see:
+    /// from now on it is copied only, like one the hook flagged when it was saved.
+    @discardableResult
+    public mutating func markClusterChange(id: UUID) -> Bool {
+        guard let index = bookmarks.firstIndex(where: { $0.id == id }), !bookmarks[index].clusterChange else { return false }
+        bookmarks[index].clusterChange = true
+        return true
+    }
+
     @discardableResult
     public mutating func delete(id: UUID) -> Bool {
         guard let index = bookmarks.firstIndex(where: { $0.id == id }) else { return false }

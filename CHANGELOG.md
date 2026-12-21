@@ -10,11 +10,12 @@ Bookmarks run in the app.
 
 ### Changed
 
-- **Run on a bookmark runs it in the app's run box**, in its folder, instead of opening a new terminal window. It goes on in the background when you close the panel, so a dev server or a port-forward keeps running, and a toast says when it ends. A bookmark that needs a real terminal (`ssh`, `vim`, `k9s`, `sudo`, or a folder macOS guards) still opens one, and **Run in a New Terminal Window** in the row's menu does that for any bookmark.
+- **Run on a bookmark runs it in the app's run box**, in its folder, instead of opening a new terminal window. It goes on in the background when you close the panel, so a dev server or a port-forward keeps running, and a toast says when it ends. Quitting the app stops it, and the app waits with its update while it runs. A bookmark that needs a real terminal (`ssh`, `vim`, `k9s`, `sudo`, or a folder macOS guards) still opens one, and **Run in a New Terminal Window** in the row's menu does that for any bookmark, such as one that must keep running after the app quits.
+- **A bookmark the shell finds changing a cluster** through an alias (`k delete …`) becomes copy only, as one saved from a flagged command row.
 
 ### Added
 
-- **A running bookmark shows it**: a green dot and *Running*, with **Show output** and **Stop**. **Run** isn't offered again while it runs, so a server is never started twice.
+- **A running bookmark shows it**: a green dot and *Running*, with **Show output** and **Stop**. Neither **Run** nor **Run in a New Terminal Window** is offered while it runs, so a bookmark doesn't start a second copy of a server. One still running from before a force quit counts too.
 
 ## [0.8.0] - 2026-12-20
 

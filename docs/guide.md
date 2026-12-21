@@ -321,11 +321,11 @@ python3 -m http.server 4917 --bind 127.0.0.1    # fails at once: "Port 4917 is i
 Commands you run often, such as a port-forward or a dev server, below Commands.
 
 - **Saving one:** hover a command row and click the bookmark to save it with the folder it ran in. The **+** at the end of the list (or **New Bookmark…** in the section's **⋯** menu) adds one by hand.
-- **Running it:** hover a bookmark and click **Run** (▶). It runs in the app's [run box](#run-a-command), in its folder, with its output there, and no terminal window opens. It goes on in the background when you close the panel, so a dev server or a port-forward keeps running, and a toast says when it ends.
-- **While it runs**, the bookmark has a green dot and says *Running*, with **Show output** and **Stop** (the command and everything it started). **Run** isn't offered again until it ends, so a server is never started twice.
-- **Needs a real terminal:** a program that takes over the screen or asks for input (`ssh`, `vim`, `k9s`, `sudo`, `docker run -it`), or a folder macOS guards (Desktop, Documents, Downloads), gets a terminal button instead of ▶ and opens in a new terminal window, as before. **Run in a New Terminal Window** in the row's **⋯** menu does that for any bookmark.
+- **Running it:** hover a bookmark and click **Run** (▶). It runs in the app's [run box](#run-a-command), in its folder, with its output there, and no terminal window opens. It goes on in the background when you close the panel, so a dev server or a port-forward keeps running, and a toast says when it ends. Quitting the app stops it, and the app waits with its update while it runs.
+- **While it runs**, the bookmark has a green dot and says *Running*, with **Show output** and **Stop** (the command and everything it started). **Run** isn't offered again until it ends, so the bookmark doesn't start a second copy. One still running from before a force quit counts too.
+- **Needs a real terminal:** a program that takes over the screen or asks for input (`ssh`, `vim`, `k9s`, `sudo`, `docker run -it`), or a folder macOS guards (Desktop, Documents, Downloads), gets a terminal button instead of ▶ and opens in a new terminal window, as before. **Run in a New Terminal Window** in the row's **⋯** menu does that for any bookmark, such as one that must keep running after the app quits.
 - **Copy:** hover a bookmark to copy it.
-- **Cluster commands** that may change a cluster offer **Copy** only.
+- **Cluster commands** that may change a cluster offer **Copy** only. So does a bookmark whose alias the run box's shell finds changing a cluster, from then on.
 - **Editing:** each row's **⋯** edits, moves or deletes it.
 - **Import and export:** the section's **⋯** imports or exports the list as JSON.
 - **Storage:** bookmarks live in `~/Library/Application Support/LocalhostControlCenter/bookmarks.json`, readable only by you. A file that can't be read is kept aside, never overwritten.

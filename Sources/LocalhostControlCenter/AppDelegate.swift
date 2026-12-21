@@ -302,6 +302,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bookmarks.runHere = { [weak self] in self?.quickRun.run($0.command, in: $0.folder) }
         bookmarks.showHere = { [weak self] in self?.quickRun.showOutput($0.command, in: $0.folder) }
         bookmarks.stopHere = { [weak self] in self?.quickRun.stop($0.command, in: $0.folder) }
+        quickRun.onClusterRefusal = { [weak self] in self?.bookmarks.clusterChangeFound($0) }
         // Listed like a command from a shell; a toast only when nobody sees the result.
         quickRun.onFinished = { [weak self] event in
             guard let self else { return }

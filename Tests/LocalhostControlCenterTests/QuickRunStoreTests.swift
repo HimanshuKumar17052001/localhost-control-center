@@ -189,8 +189,45 @@ final class QuickRunStoreTests: XCTestCase {
         XCTAssertNil(store.refused)
         XCTAssertEqual(store.runningCount, 1)
         XCTAssertEqual(store.runs.count, 2)
+
+        // A command half typed in the field keeps the folder it was meant for.
+        let api = (shop as NSString).appendingPathComponent("api")
+        try FileManager.default.createDirectory(atPath: api, withIntermediateDirectories: true)
+        store.command = "rm -rf bui"
+        store.run("sleep 31", in: api)
+        XCTAssertEqual(store.runningCount, 2)
+        XCTAssertEqual(store.folder, shop)
+        XCTAssertEqual(store.command, "rm -rf bui")
         store.shutDown()
         try await waitUntil { store.runningCount == 0 }
+    }
+
+    /// A bookmark still running from before a force quit counts as running: Run doesn't
+    /// start a second one, and the bookmark's Stop ends the one left over.
+    func testABookmarkLeftRunningIsNotStartedTwice() async throws {
+        let before = makeStore()
+        let command = "sleep 124"
+        before.run(command, in: folder)
+        try await waitUntil { LeftOverRuns.load(from: self.records).count == 1 }
+        let record = try XCTUnwrap(LeftOverRuns.load(from: records).first)
+        try await waitUntil { LeftOverRuns.members(of: record).count >= 2 }
+
+        // The next launch, while the first one's command still runs.
+        let after = makeStore()
+        var running: Set<RunningCommand> = []
+        after.onRunningChange = { running = $0 }
+        XCTAssertTrue(after.findLeftOver())
+        XCTAssertEqual(running, [RunningCommand(command: command, folder: folder)])
+        after.run(command, in: folder)
+        XCTAssertTrue(after.runs.isEmpty, "not started a second time")
+        XCTAssertTrue(after.isOpen)
+
+        let processes = LeftOverRuns.members(of: record)
+        after.stop(command, in: folder)
+        try await waitUntil { processes.allSatisfy { kill($0, 0) != 0 } && after.leftOver.isEmpty }
+        XCTAssertEqual(running, [])
+        try await waitUntil { before.runningCount == 0 }
+        XCTAssertTrue(inTerminal.isEmpty)
     }
 
     /// With the panel closed nobody reads the output, and drawing it costs.

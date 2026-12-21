@@ -487,45 +487,6 @@ if let output, beside == nil {
     check("all of it, too", until(2) { clipboard?.contains("first\nsecond") == true }, clipboard ?? "nothing")
 }
 
-// MARK: - A bookmark runs in the app
-
-/// Picks one of a row's actions by name, as VoiceOver's Actions menu does: the row's
-/// buttons show only under the pointer.
-func perform(_ action: String, on row: String) -> Bool {
-    var names: CFArray?
-    guard let element = find(row), AXUIElementCopyActionNames(element, &names) == .success,
-          let name = (names as? [String])?.first(where: { $0.contains(action) }) else { return false }
-    return AXUIElementPerformAction(element, name as CFString) == .success
-}
-
-if beside == nil {
-    let terminal = { NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.Terminal" } }
-    let terminalBefore = terminal()
-    let napper = { run("/usr/bin/pgrep", "-f", "sleep 200").trimmingCharacters(in: .whitespacesAndNewlines) }
-    let bookmark = "Bookmark, echo bookmarked"
-    clear()
-    type("echo bookmarked; sleep 200")
-    key(kVK_Return)
-    check("a command to bookmark runs", until(10) { !napper().isEmpty })
-    press("Save to Bookmarks, with its folder")
-    press("Stop it and everything it started")
-    check("and stops", until(10) { napper().isEmpty })
-    check("it is in Bookmarks", until(5) { find(bookmark) != nil }, all(app).flatMap(words).joined(separator: " / "))
-    check("the bookmark's Run is there", perform("Run it here", on: bookmark))
-    check("Run starts it in the app", until(10) { !napper().isEmpty })
-    check("the bookmark says it runs", until(5) { find(bookmark).map(words)?.contains { $0.hasPrefix("running") } == true }, find(bookmark).map(words)?.joined(separator: " / ") ?? "no row")
-    check("no terminal window opened", terminalBefore || !terminal())
-    pause(1)
-    shot("bookmark-runs")
-    check("while it runs, Run isn't offered again", !perform("Run it here", on: bookmark))
-    check("its Stop is there", perform("Stop it", on: bookmark))
-    check("Stop in Bookmarks ends it", until(10) { napper().isEmpty })
-    check("and the bookmark can run again", until(5) { perform("Run it here", on: bookmark) } && until(10) { !napper().isEmpty })
-    _ = perform("Stop it", on: bookmark)
-    check("stopped again", until(10) { napper().isEmpty })
-    until(3) { text != nil }
-}
-
 // MARK: - The other fields
 
 press("Folder, ")
@@ -720,6 +681,48 @@ if beside == nil {
     shot("left-over")
     press("Stop it and everything it started")
     check("Stop ends it", until(10) { sleeper().isEmpty && find("still running from before the app quit") == nil })
+}
+
+// MARK: - A bookmark runs in the app
+
+/// Picks one of a row's actions by name, as VoiceOver's Actions menu does: the row's
+/// buttons show only under the pointer.
+func perform(_ action: String, on row: String) -> Bool {
+    var names: CFArray?
+    guard let element = find(row), AXUIElementCopyActionNames(element, &names) == .success,
+          let name = (names as? [String])?.first(where: { $0.contains(action) }) else { return false }
+    return AXUIElementPerformAction(element, name as CFString) == .success
+}
+
+// Last, so that nothing it leaves behind can change the checks above.
+if beside == nil {
+    let terminal = { NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.Terminal" } }
+    let terminalBefore = terminal()
+    let napper = { run("/usr/bin/pgrep", "-f", "sleep 200").trimmingCharacters(in: .whitespacesAndNewlines) }
+    let bookmark = "Bookmark, echo bookmarked"
+    // Closed since the restart: the button opens the box with the keyboard in its field.
+    press("Run a command")
+    check("the run box has the keyboard again", until(5) { text == "" }, text ?? "nothing")
+    type("echo bookmarked; sleep 200")
+    key(kVK_Return)
+    check("a command to bookmark runs", until(10) { !napper().isEmpty })
+    press("Save to Bookmarks, with its folder")
+    press("Stop it and everything it started")
+    check("and stops", until(10) { napper().isEmpty })
+    check("it is in Bookmarks", until(5) { find(bookmark) != nil }, all(app).flatMap(words).joined(separator: " / "))
+    check("the bookmark's Run is there", until(5) { perform("Run it here", on: bookmark) })
+    check("Run starts it in the app", until(10) { !napper().isEmpty })
+    check("the bookmark says it runs", until(5) { find(bookmark).map(words)?.contains { $0.hasPrefix("running") } == true }, find(bookmark).map(words)?.joined(separator: " / ") ?? "no row")
+    check("no terminal window opened", terminalBefore || !terminal())
+    pause(1)
+    shot("bookmark-runs")
+    check("while it runs, Run isn't offered again", find(bookmark) != nil && !perform("Run it here", on: bookmark))
+    check("its Stop is there", until(5) { perform("Stop it", on: bookmark) })
+    check("Stop in Bookmarks ends it", until(10) { napper().isEmpty })
+    check("and the bookmark can run again", until(5) { perform("Run it here", on: bookmark) } && until(10) { !napper().isEmpty })
+    check("and stop again", until(5) { perform("Stop it", on: bookmark) } && until(10) { napper().isEmpty })
+    // Whatever went wrong above, the test's command doesn't outlive it.
+    if !napper().isEmpty { _ = run("/usr/bin/pkill", "-f", "sleep 200") }
 }
 
 if beside != nil { putBack() }

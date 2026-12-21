@@ -156,6 +156,14 @@ final class BookmarksStore: ObservableObject {
         if now != running { running = now }
     }
 
+    /// The run box's shell refused it: it changes a cluster through an alias the app
+    /// can't see. Its bookmark is copied only from now on.
+    func clusterChangeFound(_ found: RunningCommand) {
+        var next = book
+        for bookmark in book.bookmarks where key(of: bookmark) == found { next.markClusterChange(id: bookmark.id) }
+        apply(next)
+    }
+
     private func key(of bookmark: Bookmark) -> RunningCommand {
         RunningCommand(command: bookmark.command, folder: bookmark.folder(home: home))
     }
