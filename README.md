@@ -131,7 +131,7 @@ Quit any other copy first: only one copy can receive the zsh hook's events.
 
 ## Contributing
 
-Bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Please report security problems privately, as [SECURITY.md](SECURITY.md) describes.
+Bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md). Issues labeled [good first issue](https://github.com/HimanshuKumar17052001/localhost-control-center/labels/good%20first%20issue) are small and say where to look; the [development plan](docs/development-plan.md) says what comes next. Please report security problems privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## License
 

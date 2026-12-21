@@ -4,6 +4,7 @@ Thanks for helping. Bug reports, fixes and small, focused features are welcome. 
 
 ## Before you start
 
+- **Where to begin**: issues labeled [good first issue](https://github.com/HimanshuKumar17052001/localhost-control-center/labels/good%20first%20issue) are small and name the files to look at and how to test. The [development plan](docs/development-plan.md) has what comes next; say in an issue which part you'd like to take, so two people don't do the same.
 - **Bugs**: open an issue with the bug report form. The output of `--diagnose` (see [Diagnostics](docs/guide.md#diagnostics) in the user guide) usually shows the cause; remove anything private from it first.
 - **Features**: open an issue before writing code. The notch is meant to stay glanceable, so a feature that adds a row, a badge or a toast to everyone's screen needs a clear case: what goes wrong silently today, and how the app would say so in one line. Image and volume management are out of scope on purpose: Docker Desktop and OrbStack do that well.
 - **Security problems**: never in a public issue. See [SECURITY.md](SECURITY.md).
