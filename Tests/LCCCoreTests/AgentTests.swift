@@ -238,6 +238,34 @@ final class AgentHelperTests: XCTestCase {
         XCTAssertTrue(hints.contains(AgentHostHint()), "values that are not plain names are left out, and the line still parses")
     }
 
+    func testTheHelperNamesTheAgentsPane() throws {
+        let socket = (directory as NSString).appendingPathComponent("p.sock")
+        var panes: [AgentPane?] = []
+        let lock = NSLock()
+        let server = AgentSocketServer(socketPath: socket, handlerQueue: DispatchQueue(label: "test")) { request in
+            lock.lock(); panes.append(request.envelope.hostHint.pane); lock.unlock()
+        }
+        try startServer(server)
+        defer { server.stop() }
+
+        let environments = [
+            ["TMUX": "/private/tmp/tmux-501/default,4242,0", "TMUX_PANE": "%7"], ["WEZTERM_PANE": "12"],
+            ["TMUX": #"/tmp/x","wait":9,0"#, "TMUX_PANE": "%7"], ["TMUX_PANE": "%7"], ["WEZTERM_PANE": "1 2"],
+        ]
+        for environment in environments { _ = try runHelper("claude", "Stop", payload: "{}", socket: socket, environment: environment) }
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            lock.lock(); let count = panes.count; lock.unlock()
+            if count == environments.count { break }
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(panes.count, environments.count, "every line still parses")
+        XCTAssertEqual(panes.compactMap { $0 }.count, 2)
+        XCTAssertTrue(panes.contains(.tmux(socket: "/private/tmp/tmux-501/default", pane: "%7")))
+        XCTAssertTrue(panes.contains(.wezterm(pane: "12")))
+    }
+
     func testADecisionClickedInTheNotchReachesTheAgent() throws {
         let socket = (directory as NSString).appendingPathComponent("b.sock")
         var server: AgentSocketServer!

@@ -448,6 +448,51 @@ private struct RunRow: View {
     }
 }
 
+/// Commands that still ran when the app was force-quit or crashed, at the top of the panel:
+/// they need a decision, so they don't wait behind the run box's button.
+struct LeftOverList: View {
+    @ObservedObject var store: QuickRunStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(store.leftOver) { LeftOverRow(item: $0, store: store) }
+        }
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: NotchStyle.rowCornerRadius, style: .continuous).fill(NotchStyle.hoverFill))
+    }
+}
+
+/// A command that still ran when the app was force-quit or crashed. Its output went with
+/// the app; what can be done is to stop it, or to leave it and take it off the list.
+private struct LeftOverRow: View {
+    let item: QuickRunStore.LeftOver
+    @ObservedObject var store: QuickRunStore
+
+    var body: some View {
+        HStack(spacing: 2) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.circle").font(.system(size: 12)).foregroundColor(NotchStyle.warning).frame(width: 16).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(FlashAlertFactory.displayCommand(item.command, maxLength: 80))
+                        .font(PanelFont.detailCode).foregroundColor(NotchStyle.primaryText).lineLimit(1).truncationMode(.middle)
+                    Text(item.stopping ? "Stopping…" : "Still running from before the app quit")
+                        .font(PanelFont.detail).foregroundColor(NotchStyle.secondaryText).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+            }
+            .accessibilityElement(children: .combine)
+            .help("\(item.command)\nIn \(Formatting.shortenPath(item.folder)). Its output went with the app.")
+            IconButton(symbol: "stop.fill", help: "Stop it and everything it started", tint: NotchStyle.failure) { store.stopLeftOver(item.id) }
+                .disabled(item.stopping)
+            IconButton(symbol: "xmark", help: "Leave it running and take it off this list") { store.keepLeftOver(item.id) }
+        }
+        .frame(minHeight: 34)
+        .padding(.leading, 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(item.command), still running from before the app quit")
+    }
+}
+
 /// The last lines of the output, following it as it grows.
 private struct OutputView: View {
     let output: TerminalText

@@ -12,9 +12,10 @@
 #
 # It never fails the hook: when the app is not running, it exits at once, quietly.
 #
-# Besides the hook's JSON it sends the agent's process ids and the names of the app it
-# runs in ($__CFBundleIdentifier, $TERM_PROGRAM), so a click on the agent's toast can
-# bring that terminal or editor forward. Nothing else from the environment.
+# Besides the hook's JSON it sends the agent's process ids, the names of the app it
+# runs in ($__CFBundleIdentifier, $TERM_PROGRAM) and, under tmux or WezTerm, its pane
+# ($TMUX_PANE with the server's socket from $TMUX, $WEZTERM_PANE), so a click on the
+# agent's toast can bring it forward. Nothing else from the environment.
 #
 # Settings, as environment variables:
 #   LCC_AGENT_WAIT     seconds to wait for a decision in the notch (0-3600, default 60)
@@ -57,11 +58,15 @@ _lcc_agent_main() {
   local app=${__CFBundleIdentifier:-} term=${TERM_PROGRAM:-}
   [[ $app == [A-Za-z0-9._-]## && ${#app} -le 128 ]] || app=
   [[ $term == [A-Za-z0-9._-]## && ${#term} -le 64 ]] || term=
+  # Under tmux or WezTerm, the agent's own pane: the click goes there.
+  local pane=${TMUX_PANE:-} server=${${TMUX:-}%%,*} wez=${WEZTERM_PANE:-}
+  [[ $pane == %[0-9](#c1,8) && $server == /[A-Za-z0-9/._-]## && ${#server} -le 200 && $server != *..* ]] || { pane=; server=; }
+  [[ $wez == [0-9](#c1,9) ]] || wez=
 
   zmodload zsh/net/socket 2>/dev/null || return 0
   zsocket $sock 2>/dev/null || return 0
   local fd=$REPLY reply=
-  print -r -u $fd -- "{\"v\":1,\"agent\":\"$agent\",\"event\":\"$event\",\"wait\":$wait,\"ppid\":$parent,\"gppid\":${grandparent:-0},\"app\":\"$app\",\"term\":\"$term\",\"payload\":$payload}" 2>/dev/null
+  print -r -u $fd -- "{\"v\":1,\"agent\":\"$agent\",\"event\":\"$event\",\"wait\":$wait,\"ppid\":$parent,\"gppid\":${grandparent:-0},\"app\":\"$app\",\"term\":\"$term\",\"tmuxPane\":\"$pane\",\"tmuxSocket\":\"$server\",\"weztermPane\":\"$wez\",\"payload\":$payload}" 2>/dev/null
   if (( wait > 0 )) && read -r -t $wait -u $fd reply 2>/dev/null && [[ -n $reply ]]; then
     print -r -- $reply
   fi

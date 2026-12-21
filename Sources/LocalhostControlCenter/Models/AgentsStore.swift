@@ -45,6 +45,8 @@ final class AgentsStore: ObservableObject {
     private var workingSince: [String: Date] = [:]
     /// The agent process each session's app was looked up for (0 when none was found
     /// above the hook), so the lookup runs once per process, not on every event.
+    /// Agent processes taken off the list with Clear, by their start: the scan leaves them out.
+    private var cleared: [Int32: Date] = [:]
     private var hostLookedUp: [String: Int32] = [:]
     /// Seconds an approval card is shown before Allow and Deny respond.
     static let armDelay: TimeInterval = 1
@@ -71,9 +73,13 @@ final class AgentsStore: ObservableObject {
             listening = false
         }
         watch = Task { [weak self] in
+            await self?.findRunning()
+            var tick = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 self?.checkProcesses()
+                tick += 1
+                if tick % 5 == 0 { await self?.findRunning() }
             }
         }
     }
@@ -155,6 +161,11 @@ final class AgentsStore: ObservableObject {
     /// notch. Agents still running come back with their next hook event.
     func clear() {
         let keep = Set(approvals.map(\.sessionKey))
+        // Found in the process list, they would be back at the next look: they stay off
+        // until their hooks report.
+        for session in state.sessions.values where !keep.contains(session.id) {
+            if let pid = session.pid, let started = ProcessInfoReader.bsdInfo(of: pid)?.startedAt { cleared[pid] = started }
+        }
         state.removeAll(except: keep)
         workingSince = workingSince.filter { keep.contains($0.key) }
         hostLookedUp = hostLookedUp.filter { keep.contains($0.key) }
@@ -299,6 +310,24 @@ final class AgentsStore: ObservableObject {
         } else {
             apply(changes)
         }
+    }
+
+    /// Agents running in a terminal that no hook has told about (started before the app, or
+    /// not connected) show as started, with the app they run in.
+    private func findRunning() async {
+        let found = await Task.detached(priority: .utility) {
+            AgentProcessScan.agents(pids: AgentProcessScan.allPIDs(), info: ProcessInfoReader.bsdInfo(of:), arguments: AgentProcessScan.arguments(of:), cwd: ProcessInfoReader.cwd(of:))
+        }.value
+        var changes: [AgentTransition] = []
+        cleared = cleared.filter { ProcessInfoReader.bsdInfo(of: $0.key)?.startedAt == $0.value }
+        for agent in found where !state.sessions.values.contains(where: { $0.pid == agent.pid }) && cleared[agent.pid] == nil {
+            let connectable = AgentConnector.connectable.contains(agent.agent) && !connected.contains(agent.agent)
+            let detail = connectable ? "Connect \(agent.agent.displayName) in the menu to see what it does" : nil
+            let host = AgentHostFocus.find(agentPID: agent.pid, hint: AgentHostHint())
+            if let change = state.processStarted(agent: agent.agent, pid: agent.pid, cwd: agent.cwd, detail: detail, host: host) { changes.append(change) }
+        }
+        apply(changes)
+        if changes.isEmpty, state.ordered != sessions { sessions = state.ordered }
     }
 
     /// The agent behind a hook: starting from the helper's parent and grandparent (and

@@ -25,6 +25,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let agents = AgentsStore()
     private let worktrees = WorktreesStore()
     private let quickRun = QuickRunStore()
+    private let welcome = WelcomeStore()
+    /// The toast about commands left over from before, which opens the run box.
+    private var leftOverAlert: UUID?
     private let updates = UpdatesStore()
 
     private var notchController: NotchWindowController?
@@ -39,7 +42,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSApp.mainMenu = EditMenu.make()
         (NSApp as? PanelApplication)?.runBoxRefuses = { [quickRun] in quickRun.refuses($0) }
         quitOnTermination()
+        // Nothing of the app's here yet (its hook is copied in at every launch): a new install.
+        let isNewInstall = !FileManager.default.fileExists(atPath: AppPaths.installedHookPath) && UpdateRelaunch.handover == nil
         hookInstallError = HookInstaller.install()
+        configureWelcome(isNewInstall: isNewInstall)
         DispatchQueue.global(qos: .utility).async { TerminalLauncher.recoverLaunchers() }
 
         updates.onAvailable = { [weak self] release in
@@ -130,6 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if expanded {
                     self?.containers.markSeen()
                     self?.quickRun.catchUp()
+                    self?.welcome.refresh()
                 }
             }
             .store(in: &cancellables)
@@ -144,6 +151,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let folder = known.folder { quickRun.folder = folder }
             // macOS ties the login item to the signature, which every version has its own of.
             if known.opensAtLogin, SMAppService.mainApp.status != .enabled { try? SMAppService.mainApp.register() }
+        }
+        // What a force quit or a crash left running from the run box.
+        if quickRun.findLeftOver() {
+            let alert = FlashAlertFactory.alert(forLeftOver: quickRun.leftOver.map(\.command))
+            leftOverAlert = alert.id
+            alertCenter.post(alert)
         }
         commands.start()
         ports.start()
@@ -176,7 +189,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } panel: { onHeight in
             PanelView(
                 state: self.state, alerts: self.alertCenter, ports: self.ports, containers: self.containers,
-                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, worktrees: self.worktrees, quickRun: self.quickRun, updates: self.updates, onHeightChange: onHeight,
+                commands: self.commands, bookmarks: self.bookmarks, kube: self.kube, aws: self.aws, disk: self.disk, agents: self.agents, worktrees: self.worktrees, quickRun: self.quickRun, updates: self.updates, welcome: self.welcome, onHeightChange: onHeight,
                 onShowMenu: { [unowned self] in self.showMenuFromPanel() }
             )
         }
@@ -347,7 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Opens the panel at what a toast is about; the toast has been seen then.
     private func showPanel(for alert: FlashAlert) {
-        state.expand(tab: alert.targetTab)
+        // Commands left over show at the top of the panel.
+        if alert.id == leftOverAlert { state.expand() } else { state.expand(tab: alert.targetTab) }
         alertCenter.dismissCurrent(acknowledge: true)
     }
 
@@ -414,12 +428,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    /// The welcome's steps, done with the menu's own dialogs.
+    private func configureWelcome(isNewInstall: Bool) {
+        welcome.hasZshHook = { ZshrcEditor.state(of: ZshrcSetupFlow.zshrcPath) == .setUp }
+        welcome.opensAtLogin = { Bundle.main.bundleIdentifier == nil ? nil : SMAppService.mainApp.status == .enabled }
+        welcome.agents = { [weak self] in
+            guard let self else { return [] }
+            self.agents.refreshConnections()
+            return self.agents.installed.map { ($0, self.agents.connected.contains($0)) }
+        }
+        welcome.perform = { [weak self] kind in
+            switch kind {
+            case .zshHook: ZshrcSetupFlow.setUp()
+            case .openAtLogin:
+                if SMAppService.mainApp.status != .enabled { self?.toggleLaunchAtLogin() }
+            case .agent(let agent):
+                AgentConnectFlow.connect(agent)
+                self?.agents.refreshConnections()
+            }
+        }
+        welcome.begin(isNewInstall: isNewInstall)
+    }
+
     private func showNotchWhenReady(_ controller: NotchWindowController) {
         var shown = false
-        let show = { [weak controller] in
+        let show = { [weak controller, weak self] in
             guard !shown else { return }
             shown = true
             controller?.show()
+            // A new install opens once, with its welcome. The keyboard stays where it is.
+            if self?.welcome.opensPanel == true { self?.state.expand() }
         }
         if ports.hasLoaded || ports.lastKnownCount != nil {
             show()

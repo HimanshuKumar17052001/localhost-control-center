@@ -233,11 +233,11 @@ public enum QuickCommand {
     /// `onEnd` also gets the folder the shell ended in, as `cd` changes it.
     public static func start(
         _ command: String, in folder: String, hook: String = AppPaths.installedHookPath, guardFolder: String = AppPaths.guardDirectory,
-        inherited: [String: String] = ProcessInfo.processInfo.environment,
+        inherited: [String: String] = ProcessInfo.processInfo.environment, key: String = UUID().uuidString,
         onText: @escaping @Sendable (TerminalText) -> Void, onEnd: @escaping @Sendable (End, String?) -> Void
     ) throws -> CommandRun {
         // Both closures run on the run's own serial queue.
-        let output = Output()
+        let output = Output(key: key)
         return try CommandRun(
             executable: "/bin/zsh", arguments: ["-lic", script],
             environment: environment(command: command, folder: folder, hook: hook, guardFolder: guardFolder, key: output.key, inherited: inherited), folder: "/",
@@ -252,7 +252,11 @@ public enum QuickCommand {
 
     /// Drops what the shell's startup files print, and keeps what the command does.
     final class Output: @unchecked Sendable {
-        let key = UUID().uuidString
+        /// Marks the command's output in the shell's, and names its processes (`LCC_RUN_KEY`).
+        let key: String
+
+        init(key: String = UUID().uuidString) { self.key = key }
+
         private var head = Data()
         private(set) var mark: Mark?
         private(set) var text = TerminalText()

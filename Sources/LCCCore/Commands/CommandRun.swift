@@ -15,7 +15,7 @@ public final class CommandRun: @unchecked Sendable {
 
     public let pid: Int32
     /// How long `stop` waits before it stops asking.
-    static let grace: TimeInterval = 3
+    public static let grace: TimeInterval = 3
 
     private let master: Int32
     /// Kept open until the end: macOS drops unread output once the last writer is gone.

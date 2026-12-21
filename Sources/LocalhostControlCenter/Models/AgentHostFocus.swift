@@ -32,22 +32,26 @@ enum AgentHostFocus {
             name: AgentHostFinder.displayName(bundleIdentifier: found.bundleIdentifier, localizedName: app?.localizedName),
             bundleIdentifier: found.bundleIdentifier,
             pid: found.pid,
-            tty: agentPID.flatMap(ProcessInfoReader.terminalPath(of:))
+            tty: agentPID.flatMap(ProcessInfoReader.terminalPath(of:)),
+            pane: hint.pane
         )
     }
 
-    /// Brings the app forward, at the agent's tab when it can. False when the app no
-    /// longer runs; nothing is started then.
+    /// Brings the app forward, at the agent's tab and pane when it can. False when the app
+    /// no longer runs; nothing is started then.
     @discardableResult
     static func bringForward(_ host: AgentHost) -> Bool {
         guard let app = runningApp(host), let url = app.bundleURL else { return false }
         let target = host.bundleIdentifier
-        guard let script = host.tabScript, let tty = host.tty else {
-            activate(url)
-            return true
-        }
-        // osascript and the permission check wait, so they run on a background queue.
+        // tmux, WezTerm, osascript and the permission check wait, so they run on a
+        // background queue.
         DispatchQueue.global(qos: .userInitiated).async {
+            // In tmux the tab to select is the one of the terminal that shows the session.
+            let client = host.pane.flatMap { AgentPanes.select($0, for: host) }
+            guard let script = AgentHost.tabScript(for: target), let tty = client ?? host.tty else {
+                DispatchQueue.main.async { AgentHostFocus.activate(url) }
+                return
+            }
             let permission = AgentHostFocus.automationPermission(target)
             // Allowed before: select the tab first, so the app comes forward at it.
             if permission == noErr { _ = AgentHostFocus.run(script, argument: tty, timeout: 3) }

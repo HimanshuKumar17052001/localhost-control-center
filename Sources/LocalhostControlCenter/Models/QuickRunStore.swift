@@ -25,6 +25,17 @@ final class QuickRunStore: ObservableObject {
         var isRunning: Bool { state == .running }
     }
 
+    /// A command that still ran when the app was force-quit or crashed. Its output is gone;
+    /// it can be stopped, or left running and taken off the list.
+    struct LeftOver: Identifiable, Equatable {
+        var record: RunRecord
+        var id: String { record.key }
+        var command: String { record.command }
+        var folder: String { record.folder }
+        var startedAt: Date { record.startedAt }
+        var stopping = false
+    }
+
     /// Not run, and why. `terminal` offers to run it there.
     struct Refused: Equatable {
         var command = ""
@@ -70,6 +81,8 @@ final class QuickRunStore: ObservableObject {
     @Published private(set) var expanded: UUID?
     @Published private(set) var refused: Refused?
     @Published private(set) var runningCount = 0
+    /// Newest first.
+    @Published private(set) var leftOver: [LeftOver] = []
 
     /// The folder list is open in place of the suggestions.
     @Published private(set) var isBrowsing = false
@@ -102,6 +115,10 @@ final class QuickRunStore: ObservableObject {
     private let hook: String
     private let guardFolder: String
     private let terminal: (String, String) throws -> Void
+    private let recordsPath: String
+    /// What runs now, as written to `recordsPath`.
+    private var records: [UUID: RunRecord] = [:]
+    private var leftOverWatch: Task<Void, Never>?
 
     /// What goes with a command while it runs.
     private struct Live {
@@ -118,9 +135,11 @@ final class QuickRunStore: ObservableObject {
 
     init(
         home: String = NSHomeDirectory(), hook: String = AppPaths.installedHookPath, guardFolder: String = AppPaths.guardDirectory,
-        terminal: @escaping (String, String) throws -> Void = { try TerminalLauncher.run($0, in: $1) }
+        terminal: @escaping (String, String) throws -> Void = { try TerminalLauncher.run($0, in: $1) },
+        records: String = AppPaths.current.runRecordsPath
     ) {
         self.home = home
+        recordsPath = records
         self.hook = hook
         self.guardFolder = guardFolder
         self.terminal = terminal
@@ -307,14 +326,19 @@ final class QuickRunStore: ObservableObject {
             return false
         }
         let id = UUID()
+        let key = UUID().uuidString
         prepare()
         do {
-            let process = try QuickCommand.start(command, in: folder, hook: hook, guardFolder: guardFolder, onText: { [weak self] text in
+            let process = try QuickCommand.start(command, in: folder, hook: hook, guardFolder: guardFolder, key: key, onText: { [weak self] text in
                 Task { @MainActor in self?.received(text, id) }
             }, onEnd: { [weak self] end, folder in
                 Task { @MainActor in self?.ended(end, folder, id) }
             })
             live[id] = Live(process: process)
+            if let shell = ProcessInfoReader.bsdInfo(of: process.pid) {
+                records[id] = RunRecord(key: key, pid: process.pid, startedAt: shell.startedAt, command: command, folder: folder)
+                saveRecords()
+            }
         } catch {
             refused = Refused(command: command, folder: folder, message: error.localizedDescription, terminal: true)
             return false
@@ -338,7 +362,73 @@ final class QuickRunStore: ObservableObject {
     }
 
     /// The app quits: nothing it started stays behind unseen.
-    func shutDown() { live.values.forEach { $0.process.kill() } }
+    func shutDown() {
+        live.values.forEach { $0.process.kill() }
+        records = [:]
+        saveRecords()
+    }
+
+    // MARK: - Left over from before
+
+    /// Finds the commands that a force quit or a crash left running, at launch. True when
+    /// there are some.
+    @discardableResult
+    func findLeftOver() -> Bool {
+        let found = LeftOverRuns.load(from: recordsPath)
+            .filter { record in !records.values.contains { $0.key == record.key } && !LeftOverRuns.members(of: record).isEmpty }
+            .sorted { $0.startedAt > $1.startedAt }
+        leftOver = found.map { LeftOver(record: $0) }
+        saveRecords()
+        watchLeftOver()
+        return !leftOver.isEmpty
+    }
+
+    /// Asks it to end, and ends what is left of it 3 seconds later. Only its own processes,
+    /// checked again before each signal.
+    func stopLeftOver(_ key: String) {
+        guard let index = leftOver.firstIndex(where: { $0.id == key }), !leftOver[index].stopping else { return }
+        leftOver[index].stopping = true
+        let record = leftOver[index].record
+        LeftOverRuns.members(of: record).forEach { _ = kill($0, SIGTERM) }
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(CommandRun.grace * 1_000_000_000))
+            LeftOverRuns.members(of: record).forEach { _ = kill($0, SIGKILL) }
+            self?.refreshLeftOver()
+        }
+    }
+
+    /// Leaves it running and off the list.
+    func keepLeftOver(_ key: String) {
+        leftOver.removeAll { $0.id == key }
+        saveRecords()
+    }
+
+    /// Drops the ones that ended by themselves.
+    private func refreshLeftOver() {
+        let running = leftOver.filter { !LeftOverRuns.members(of: $0.record).isEmpty }
+        if running != leftOver {
+            leftOver = running
+            saveRecords()
+        }
+    }
+
+    private func watchLeftOver() {
+        leftOverWatch?.cancel()
+        guard !leftOver.isEmpty else { return }
+        leftOverWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.refreshLeftOver()
+                if self.leftOver.isEmpty { return }
+            }
+        }
+    }
+
+    /// The commands that run now and the ones left over, for the next launch.
+    private func saveRecords() {
+        LeftOverRuns.save(Array(records.values) + leftOver.map(\.record), to: recordsPath)
+    }
 
     private func received(_ text: TerminalText, _ id: UUID) {
         guard live[id] != nil else { return }
@@ -361,6 +451,7 @@ final class QuickRunStore: ObservableObject {
 
     private func ended(_ end: QuickCommand.End, _ lastFolder: String?, _ id: UUID) {
         show(id)
+        if records.removeValue(forKey: id) != nil { saveRecords() }
         guard let stopping = live.removeValue(forKey: id)?.stopping, let index = runs.firstIndex(where: { $0.id == id }) else { return }
         runningCount = live.count
         let run = runs[index]

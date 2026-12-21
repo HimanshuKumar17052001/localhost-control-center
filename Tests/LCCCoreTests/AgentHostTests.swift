@@ -21,6 +21,24 @@ final class AgentHostTests: XCTestCase {
         XCTAssertNil(AgentHostHint(bundleIdentifier: "").bundleIdentifier)
     }
 
+    /// Under tmux or WezTerm the helper names the agent's pane; anything that isn't plainly
+    /// one is left out.
+    func testTheEnvelopeCarriesThePane() throws {
+        func pane(_ fields: String) throws -> AgentPane? {
+            let line = #"{"v":1,"agent":"claude","event":"Stop","wait":0,"# + fields + #","payload":{}}"#
+            return try XCTUnwrap(AgentEnvelope.decode(line: line)).hostHint.pane
+        }
+        XCTAssertEqual(try pane(#""tmuxPane":"%12","tmuxSocket":"/private/tmp/tmux-501/default""#), .tmux(socket: "/private/tmp/tmux-501/default", pane: "%12"))
+        XCTAssertEqual(try pane(#""weztermPane":"3""#), .wezterm(pane: "3"))
+        XCTAssertEqual(try pane(#""tmuxPane":"%1","tmuxSocket":"/tmp/t","weztermPane":"3""#), .tmux(socket: "/tmp/t", pane: "%1"), "tmux inside WezTerm: the pane is tmux's")
+        let odd = [
+            #""tmuxPane":"%12""#, #""tmuxPane":"12","tmuxSocket":"/tmp/t""#, #""tmuxPane":"%1;kill","tmuxSocket":"/tmp/t""#,
+            #""tmuxPane":"%1","tmuxSocket":"tmp/t""#, #""tmuxPane":"%1","tmuxSocket":"/tmp/../etc/x""#, #""tmuxPane":"%1","tmuxSocket":"/tmp/a b""#,
+            #""weztermPane":"-1""#, #""weztermPane":"1234567890""#, #""tmuxPane":"","tmuxSocket":"","weztermPane":"""#,
+        ]
+        for fields in odd { XCTAssertNil(try pane(fields), fields) }
+    }
+
     func testTheHintNamesTheMostSpecificAppFirst() {
         XCTAssertEqual(AgentHostHint(bundleIdentifier: "com.apple.Terminal", termProgram: "tmux").candidates, ["com.apple.Terminal"])
         XCTAssertEqual(AgentHostHint(termProgram: "Apple_Terminal").candidates, ["com.apple.Terminal"])

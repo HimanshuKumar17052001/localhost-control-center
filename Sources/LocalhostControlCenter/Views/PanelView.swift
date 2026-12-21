@@ -29,7 +29,10 @@ struct PanelView: View {
     @State private var heightLimit = CGFloat.infinity
     /// Commands the run box runs now; they go on while it is closed.
     @State private var runsCommands = false
+    /// Commands left running when the app quit unexpectedly, shown at the top.
+    @State private var hasLeftOver = false
     @ObservedObject var updates: UpdatesStore
+    @ObservedObject var welcome: WelcomeStore
     /// Called with the height the content needs below the neck.
     var onHeightChange: (CGFloat) -> Void
     /// Opens the menu bar item's menu from the panel, for when macOS hides the item
@@ -89,6 +92,12 @@ struct PanelView: View {
 
                 ScrollView {
                     VStack(alignment: .leading, spacing: 6) {
+                        if hasLeftOver {
+                            LeftOverList(store: quickRun)
+                        }
+                        if welcome.isShowing {
+                            WelcomeSection(welcome: welcome)
+                        }
                         if showsRunBox {
                             RunBox(store: quickRun).id(PanelView.runID)
                         }
@@ -145,6 +154,7 @@ struct PanelView: View {
             .onReceive(state.$edge.map { $0 != nil }.removeDuplicates()) { showsGrabber = $0 }
             .onReceive(quickRun.$isOpen.removeDuplicates()) { showsRunBox = $0 }
             .onReceive(quickRun.$runningCount.map { $0 > 0 }.removeDuplicates()) { runsCommands = $0 }
+            .onReceive(quickRun.$leftOver.map { !$0.isEmpty }.removeDuplicates()) { hasLeftOver = $0 }
             // Asked for from a row further down: the box is at the top.
             .onReceive(quickRun.$focusRequest.dropFirst()) { _ in
                 DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.25)) { proxy.scrollTo(PanelView.runID, anchor: .top) } }

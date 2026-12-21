@@ -269,6 +269,8 @@ public struct FlashAlert: Identifiable, Hashable, Sendable {
         switch (kind, severity) {
         // A failure differs by shape (octagon vs circle), not only by color.
         case (.command, .error): return "xmark.octagon.fill"
+        // Commands left running from before the app quit.
+        case (.command, .warning): return "exclamationmark.circle.fill"
         case (.command, _): return "checkmark.circle.fill"
         case (.container, .error): return "exclamationmark.triangle.fill"
         case (.container, _): return "shippingbox.fill"
@@ -564,6 +566,21 @@ public enum FlashAlertFactory {
             kind: .disk, severity: .warning, title: "Disk is almost full", trailing: "\(space.percentLabel) free",
             subtitle: "\(space.availableLabel) left. Click to see what is big.",
             detail: "\(space.availableLabel) of \(DiskSpace.formatBytes(space.total)) free", targetTab: .disk, createdAt: now
+        )
+    }
+
+    /// Commands of the run box that a force quit or a crash left running, found at launch:
+    /// "npm run dev still runs" / "Started in the run box before the app quit". The command
+    /// is hidden with toast details hidden.
+    public static func alert(forLeftOver commands: [String], now: Date = Date()) -> FlashAlert {
+        let count = commands.count
+        let title = count == 1 ? "\(displayCommand(commands[0], maxLength: 40)) still runs" : "\(count) commands still run"
+        let lead = count == 1 ? "A command" : "\(count) commands"
+        return FlashAlert(
+            kind: .command, severity: .warning, title: title,
+            subtitle: "Started in the run box before the app quit. Click to stop or keep.",
+            targetTab: .commands, createdAt: now,
+            brief: FlashBrief(title: "\(lead) from the run box still \(count == 1 ? "runs" : "run")", subtitle: "Click to stop or keep.")
         )
     }
 

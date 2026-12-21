@@ -53,7 +53,7 @@ end" > $feed/cask.rb
 start() {
   bundle $app 0.0.1; print '[]' > $work/ports.json
   open -n -g --env CFFIXED_USER_HOME=$home --env HOME=$home --env KUBECONFIG=$home/none $app --args -updateFeedURL file://$feed/latest.json \
-    -updateCheckDelay 1 -updateQuietDelay 2 -playSounds NO -dockerSocketPath $home/none.sock -demoPortsFile $work/ports.json -prodCheckOffered YES -warnDiskAlmostFull NO -demoNeverKey YES "$@"
+    -updateCheckDelay 1 -updateQuietDelay 2 -playSounds NO -dockerSocketPath $home/none.sock -demoPortsFile $work/ports.json -prodCheckOffered YES -warnDiskAlmostFull NO -demoNeverKey YES -welcomeDone YES "$@"
   soon 60 '[[ -n $(running) ]]'; pid=$(running)
 }
 
