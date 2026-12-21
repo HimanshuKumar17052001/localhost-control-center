@@ -2,6 +2,12 @@ import Combine
 import Foundation
 import LCCCore
 
+/// A command and the folder it runs in: how a bookmark knows it runs in the run box.
+struct RunningCommand: Hashable {
+    var command: String
+    var folder: String
+}
+
 /// The run box: commands run from the notch, several at once, each with its output. What
 /// may run there is decided by QuickCommand; the rest goes to the terminal or is copied.
 @MainActor
@@ -106,6 +112,12 @@ final class QuickRunStore: ObservableObject {
     var showPanel: () -> Void = {}
     /// Output that nobody sees waits until the panel opens (`catchUp`).
     var isVisible: () -> Bool = { true }
+    /// What runs now, left over from before included, whenever that changes: Bookmarks
+    /// shows its own as running.
+    var onRunningChange: (Set<RunningCommand>) -> Void = { _ in }
+    /// The shell found that a command changes a cluster, through an alias the app can't
+    /// see: a bookmark of it becomes copy only.
+    var onClusterRefusal: (RunningCommand) -> Void = { _ in }
 
     static let maxRunning = 8
     /// Finished ones beyond this leave the list, oldest first.
@@ -308,6 +320,53 @@ final class QuickRunStore: ObservableObject {
         return true
     }
 
+    /// A bookmark's Run: in the box, beside whatever runs. One that runs already, here or
+    /// left over from before the app quit, is shown instead of started twice: a second dev
+    /// server would only find its port taken. It goes on when the panel closes. The box
+    /// goes to its folder, unless a command is half typed there: that one stays where the
+    /// user meant it to run.
+    func run(_ command: String, in folder: String) {
+        if let running = runningRun(command, in: folder) {
+            refused = nil
+            expanded = running.id
+        } else if leftOverRun(command, in: folder) != nil {
+            // Its row with Stop is at the top of the panel.
+            refused = nil
+        } else if start(command, in: folder), self.command.isEmpty {
+            self.folder = folder
+        }
+        open()
+    }
+
+    /// Opens the box with its output. One left over from before has none: its row is at
+    /// the top of the panel, above the box.
+    func showOutput(_ command: String, in folder: String) {
+        if let running = runningRun(command, in: folder) { expanded = running.id }
+        open()
+    }
+
+    /// Stops it and everything it started, as its Stop in the box does.
+    func stop(_ command: String, in folder: String) {
+        if let running = runningRun(command, in: folder) {
+            stop(running.id)
+        } else if let left = leftOverRun(command, in: folder) {
+            stopLeftOver(left.id)
+        }
+    }
+
+    private func runningRun(_ command: String, in folder: String) -> Run? {
+        runs.first { $0.isRunning && $0.command == command && $0.folder == folder }
+    }
+
+    private func leftOverRun(_ command: String, in folder: String) -> LeftOver? {
+        leftOver.first { $0.command == command && $0.folder == folder }
+    }
+
+    private func noteRunning() {
+        let here = runs.filter(\.isRunning).map { RunningCommand(command: $0.command, folder: $0.folder) }
+        onRunningChange(Set(here + leftOver.map { RunningCommand(command: $0.command, folder: $0.folder) }))
+    }
+
     /// Again, in the folder it ran in.
     func runAgain(_ id: UUID) {
         guard let run = runs.first(where: { $0.id == id }), !run.isRunning else { return }
@@ -347,6 +406,7 @@ final class QuickRunStore: ObservableObject {
         expanded = id
         trim()
         runningCount = live.count
+        noteRunning()
         return true
     }
 
@@ -380,6 +440,7 @@ final class QuickRunStore: ObservableObject {
         leftOver = found.map { LeftOver(record: $0) }
         saveRecords()
         watchLeftOver()
+        noteRunning()
         return !leftOver.isEmpty
     }
 
@@ -401,6 +462,7 @@ final class QuickRunStore: ObservableObject {
     func keepLeftOver(_ key: String) {
         leftOver.removeAll { $0.id == key }
         saveRecords()
+        noteRunning()
     }
 
     /// Drops the ones that ended by themselves.
@@ -409,6 +471,7 @@ final class QuickRunStore: ObservableObject {
         if running != leftOver {
             leftOver = running
             saveRecords()
+            noteRunning()
         }
     }
 
@@ -450,6 +513,7 @@ final class QuickRunStore: ObservableObject {
     }
 
     private func ended(_ end: QuickCommand.End, _ lastFolder: String?, _ id: UUID) {
+        defer { noteRunning() }
         show(id)
         if records.removeValue(forKey: id) != nil { saveRecords() }
         guard let stopping = live.removeValue(forKey: id)?.stopping, let index = runs.firstIndex(where: { $0.id == id }) else { return }
@@ -460,6 +524,7 @@ final class QuickRunStore: ObservableObject {
         case .refused(let refusal):
             runs.remove(at: index)
             refuse(refusal, run.command, run.folder)
+            if refusal == .cluster { onClusterRefusal(RunningCommand(command: run.command, folder: run.folder)) }
             // Back in the field, to change it.
             if command.isEmpty { command = run.command }
         case .notRun(let reason):

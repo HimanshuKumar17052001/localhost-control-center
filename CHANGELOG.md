@@ -4,6 +4,19 @@ Notable changes to Localhost Control Center. The format follows [Keep a Changelo
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-21
+
+Bookmarks run in the app.
+
+### Changed
+
+- **Run on a bookmark runs it in the app's run box**, in its folder, instead of opening a new terminal window. It goes on in the background when you close the panel, so a dev server or a port-forward keeps running, and a toast says when it ends. Quitting the app stops it, and the app waits with its update while it runs. A bookmark that needs a real terminal (`ssh`, `vim`, `k9s`, `sudo`, or a folder macOS guards) still opens one, and **Run in a New Terminal Window** in the row's menu does that for any bookmark, such as one that must keep running after the app quits.
+- **A bookmark the shell finds changing a cluster** through an alias (`k delete …`) becomes copy only, as one saved from a flagged command row.
+
+### Added
+
+- **A running bookmark shows it**: a green dot and *Running*, with **Show output** and **Stop**. Neither **Run** nor **Run in a New Terminal Window** is offered while it runs, so a bookmark doesn't start a second copy of a server. One still running from before a force quit counts too.
+
 ## [0.8.0] - 2026-12-20
 
 A welcome for new installs, and three things that went unseen before.
@@ -299,7 +312,8 @@ The first public release.
 - Reduce Motion, Reduce Transparency and VoiceOver support.
 - A universal (Apple silicon and Intel) DMG and zip on GitHub Releases, and a Homebrew cask: `brew install --cask HimanshuKumar17052001/tap/localhost-control-center`.
 
-[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/HimanshuKumar17052001/localhost-control-center/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.9.0
 [0.8.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.8.0
 [0.7.1]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.7.1
 [0.7.0]: https://github.com/HimanshuKumar17052001/localhost-control-center/releases/tag/v0.7.0

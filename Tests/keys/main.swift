@@ -683,6 +683,55 @@ if beside == nil {
     check("Stop ends it", until(10) { sleeper().isEmpty && find("still running from before the app quit") == nil })
 }
 
+// MARK: - A bookmark runs in the app
+
+/// A row's actions by name, as VoiceOver's Actions menu lists them.
+func actions(of row: String) -> [String] {
+    var names: CFArray?
+    guard let element = find(row), AXUIElementCopyActionNames(element, &names) == .success else { return [] }
+    return names as? [String] ?? []
+}
+
+/// Picks one of a row's actions by name: the row's buttons show only under the pointer.
+func perform(_ action: String, on row: String) -> Bool {
+    guard let element = find(row), let name = actions(of: row).first(where: { $0.contains(action) }) else { return false }
+    return AXUIElementPerformAction(element, name as CFString) == .success
+}
+
+// Last, so that nothing it leaves behind can change the checks above.
+if beside == nil {
+    let terminal = { NSWorkspace.shared.runningApplications.contains { $0.bundleIdentifier == "com.apple.Terminal" } }
+    let terminalBefore = terminal()
+    let napper = { run("/usr/bin/pgrep", "-f", "sleep 200").trimmingCharacters(in: .whitespacesAndNewlines) }
+    let bookmark = "Bookmark, echo bookmarked"
+    // Closed since the restart: the button opens the box with the keyboard in its field.
+    press("Run a command")
+    check("the run box has the keyboard again", until(5) { text == "" }, text ?? "nothing")
+    type("echo bookmarked; sleep 200")
+    key(kVK_Return)
+    check("a command to bookmark runs", until(10) { !napper().isEmpty })
+    press("Save to Bookmarks, with its folder")
+    press("Stop it and everything it started")
+    check("and stops", until(10) { napper().isEmpty })
+    check("it is in Bookmarks", until(5) { find(bookmark) != nil }, all(app).flatMap(words).joined(separator: " / "))
+    check("the bookmark's Run is there", until(5) { perform("Run it here", on: bookmark) })
+    check("Run starts it in the app", until(10) { !napper().isEmpty })
+    // VoiceOver reads "running" from the value's description; the actions change too.
+    let spoken = { find(bookmark).flatMap { value($0, "AXValueDescription") as? String } ?? "nothing" }
+    check("the bookmark says it runs", until(5) { actions(of: bookmark).contains { $0.contains("Show its output") } }, actions(of: bookmark).joined(separator: " / "))
+    print("      VoiceOver reads \(spoken().debugDescription)")
+    check("no terminal window opened", terminalBefore || !terminal())
+    pause(1)
+    shot("bookmark-runs")
+    check("while it runs, Run isn't offered again", find(bookmark) != nil && !perform("Run it here", on: bookmark))
+    check("its Stop is there", until(5) { perform("Stop it", on: bookmark) })
+    check("Stop in Bookmarks ends it", until(10) { napper().isEmpty })
+    check("and the bookmark can run again", until(5) { perform("Run it here", on: bookmark) } && until(10) { !napper().isEmpty })
+    check("and stop again", until(5) { perform("Stop it", on: bookmark) } && until(10) { napper().isEmpty })
+    // Whatever went wrong above, the test's command doesn't outlive it.
+    if !napper().isEmpty { _ = run("/usr/bin/pkill", "-f", "sleep 200") }
+}
+
 if beside != nil { putBack() }
 kill(pid, SIGTERM)
 check("it quits", until(8) { !isRunning() })

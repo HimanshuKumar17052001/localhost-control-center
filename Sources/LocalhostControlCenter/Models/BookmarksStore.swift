@@ -2,9 +2,11 @@ import Combine
 import Foundation
 import LCCCore
 
-/// Saved commands, in the user's order, kept in bookmarks.json. Run uses the launcher
-/// and the rule of Re-run in Commands: a command that may change a cluster is offered
-/// for copying only, so the terminal's production check applies.
+/// Saved commands, in the user's order, kept in bookmarks.json. Run starts one in the
+/// app's run box, where it goes on in the background; one that needs a real terminal
+/// (ssh, vim, a guarded folder) opens a terminal window instead. A command that may
+/// change a cluster is offered for copying only, so the terminal's production check
+/// applies: the rule of Re-run in Commands.
 @MainActor
 final class BookmarksStore: ObservableObject {
     /// One line at the top of the section.
@@ -26,6 +28,13 @@ final class BookmarksStore: ObservableObject {
     /// What went wrong with bookmarks.json at launch. Stays until dismissed.
     @Published var fileNotice: String?
     @Published var draft: Draft?
+    /// Commands the run box runs now, by command and folder.
+    @Published private(set) var running: Set<RunningCommand> = []
+
+    /// The run box's side of Run, Show Output and Stop (QuickRunStore), set by the app.
+    var runHere: (RunningCommand) -> Void = { _ in }
+    var showHere: (RunningCommand) -> Void = { _ in }
+    var stopHere: (RunningCommand) -> Void = { _ in }
 
     private var book = BookmarkBook()
     private let path: String
@@ -111,18 +120,60 @@ final class BookmarksStore: ObservableObject {
 
     // MARK: - Run
 
+    /// In the run box, in its folder, where it goes on when the panel closes. One that
+    /// needs a real terminal opens a terminal window, as before.
     func run(_ bookmark: Bookmark) {
-        guard !bookmark.requiresTerminalReview else {
-            notice = Notice(text: "Copy this command and check the cluster in your terminal before running it.")
-            return
-        }
+        guard !bookmark.requiresTerminalReview else { return refuseClusterChange() }
+        if bookmark.needsTerminal(home: home) != nil { return runInTerminal(bookmark) }
+        let folder = bookmark.folder(home: home)
+        guard access(folder + "/.", X_OK) == 0 else { return folderUnavailable(folder) }
+        notice = nil
+        runHere(key(of: bookmark))
+    }
+
+    /// A terminal window of its own, in its folder: for a program that needs one, or
+    /// when the user asks for it.
+    func runInTerminal(_ bookmark: Bookmark) {
+        guard !bookmark.requiresTerminalReview else { return refuseClusterChange() }
         do {
             try launch(bookmark.command, bookmark.directory)
+            notice = nil
         } catch TerminalLauncher.LaunchError.unavailableDirectory(let folder) {
-            notice = Notice(text: "Not run: the folder “\(Formatting.shortenPath(folder, home: home))” is unavailable. Edit the bookmark to change it.")
+            folderUnavailable(folder)
         } catch {
             notice = Notice(text: "Could not run: \(error.localizedDescription)")
         }
+    }
+
+    func isRunning(_ bookmark: Bookmark) -> Bool { running.contains(key(of: bookmark)) }
+
+    func showOutput(_ bookmark: Bookmark) { showHere(key(of: bookmark)) }
+
+    func stop(_ bookmark: Bookmark) { stopHere(key(of: bookmark)) }
+
+    /// From the run box, whenever what runs there changes.
+    func runningChanged(_ now: Set<RunningCommand>) {
+        if now != running { running = now }
+    }
+
+    /// The run box's shell refused it: it changes a cluster through an alias the app
+    /// can't see. Its bookmark is copied only from now on.
+    func clusterChangeFound(_ found: RunningCommand) {
+        var next = book
+        for bookmark in book.bookmarks where key(of: bookmark) == found { next.markClusterChange(id: bookmark.id) }
+        apply(next)
+    }
+
+    private func key(of bookmark: Bookmark) -> RunningCommand {
+        RunningCommand(command: bookmark.command, folder: bookmark.folder(home: home))
+    }
+
+    private func refuseClusterChange() {
+        notice = Notice(text: "Copy this command and check the cluster in your terminal before running it.")
+    }
+
+    private func folderUnavailable(_ folder: String) {
+        notice = Notice(text: "Not run: the folder “\(Formatting.shortenPath(folder, home: home))” is unavailable. Edit the bookmark to change it.")
     }
 
     // MARK: - Import and export

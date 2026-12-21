@@ -6,13 +6,17 @@ Every change keeps the same rules: nothing destructive runs without a deliberate
 
 ## Where it stands
 
-**Mac, 0.8.0.** Ports, containers, coding agents (with approvals from the notch), git worktrees, commands and their toasts, bookmarks, a run box, kubectl and AWS context, and a disk warning. The widget sits in the notch or at any edge of any screen; on a screen without a notch the app draws one. The app updates itself when nobody is using it. A new install opens with a short welcome.
+**Mac, 0.9.0.** Ports, containers, coding agents (with approvals from the notch), git worktrees, commands and their toasts, bookmarks that run in the app, a run box, kubectl and AWS context, and a disk warning. The widget sits in the notch or at any edge of any screen; on a screen without a notch the app draws one. The app updates itself when nobody is using it. A new install opens with a short welcome.
 
-**Windows, preview 0.1.0.** The bar, ports, containers and the run box, at any edge of any screen. It updates itself too.
+**Windows, preview 0.2.0.** The bar, ports, containers, the run box with toasts, kubectl and AWS context, worktrees and coding agents (status only), at any edge of any screen. It updates itself too.
 
 ## Next
 
 ### Mac
+
+Done in 0.9.0:
+
+- [x] **Bookmarks run in the app:** Run starts a bookmark in the run box, where it goes on in the background, with Stop on the bookmark. Only a program that needs a real terminal opens one.
 
 Done in 0.8.0:
 
@@ -27,11 +31,19 @@ Next:
 
 ### Windows
 
-- [ ] kubectl and AWS context, read from their files.
-- [ ] Git worktrees of the repositories the run box used.
-- [ ] Toasts for long and failed run-box commands.
-- [ ] Coding agents, status only, by watching processes.
+Done in preview 0.2.0:
+
+- [x] kubectl and AWS context, read from their files.
+- [x] Git worktrees of the repositories the run box used.
+- [x] Toasts for long and failed run-box commands.
+- [x] Coding agents, status only, by watching processes.
+
+Next:
+
 - [ ] Tests with several screens and with scaling above 100%.
+- [ ] Approving an agent's request from the bar.
+- [ ] Creating and removing worktrees.
+- [ ] Bookmarks that run from their row, with Stop on the bookmark, as on the Mac (today they fill the run box).
 
 ## Later
 

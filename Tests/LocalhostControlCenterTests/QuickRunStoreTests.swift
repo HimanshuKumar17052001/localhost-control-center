@@ -131,6 +131,105 @@ final class QuickRunStoreTests: XCTestCase {
         try await waitUntil { store.runningCount == 0 }
     }
 
+    /// A bookmark's Run: it starts here in its folder and the box goes there. Run again
+    /// while it runs shows it rather than starting a second one. It goes on with the box
+    /// closed until stopped, and Bookmarks hears what runs.
+    func testABookmarkRunsHereOnceAndGoesOnUntilStopped() async throws {
+        let store = makeStore()
+        var running: [Set<RunningCommand>] = []
+        store.onRunningChange = { running.append($0) }
+        let shop = (folder as NSString).appendingPathComponent("shop")
+        try FileManager.default.createDirectory(atPath: shop, withIntermediateDirectories: true)
+        let command = "print up; sleep 30"
+        let key = RunningCommand(command: command, folder: shop)
+
+        store.close()
+        store.run(command, in: shop)
+        XCTAssertTrue(store.isOpen, "the box opens with its output")
+        XCTAssertEqual(store.folder, shop)
+        XCTAssertEqual(store.runningCount, 1)
+        XCTAssertEqual(running.last, [key])
+        let id = try XCTUnwrap(store.runs.first?.id)
+        XCTAssertEqual(store.expanded, id)
+        try await waitUntil { store.runs.first?.output.text == "up" }
+
+        store.close()
+        store.toggleOutput(id)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(store.runningCount, 1, "closing the box leaves it running")
+        store.run(command, in: shop)
+        XCTAssertEqual(store.runs.map(\.id), [id], "not started twice")
+        XCTAssertEqual(store.expanded, id)
+        XCTAssertTrue(store.isOpen)
+
+        store.close()
+        store.toggleOutput(id)
+        store.showOutput(command, in: shop)
+        XCTAssertEqual(store.expanded, id)
+        XCTAssertTrue(store.isOpen)
+
+        store.stop(command, in: folder)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(store.runningCount, 1, "the same command in another folder is another one")
+        store.stop(command, in: shop)
+        try await waitUntil { store.runningCount == 0 }
+        XCTAssertEqual(store.runs.first?.state, .stopped)
+        XCTAssertEqual(running.last, [])
+        XCTAssertTrue(inTerminal.isEmpty, "never a terminal window")
+
+        // One that needs a terminal is refused here, with the terminal offered.
+        store.run("vim notes.txt", in: folder)
+        XCTAssertEqual(store.refused?.message, "vim needs a real terminal window.")
+        XCTAssertEqual(store.refused?.terminal, true)
+        XCTAssertEqual(store.folder, shop, "the box stays where it was")
+        XCTAssertEqual(store.runs.count, 1)
+
+        // Ended, it starts again.
+        store.run(command, in: shop)
+        XCTAssertNil(store.refused)
+        XCTAssertEqual(store.runningCount, 1)
+        XCTAssertEqual(store.runs.count, 2)
+
+        // A command half typed in the field keeps the folder it was meant for.
+        let api = (shop as NSString).appendingPathComponent("api")
+        try FileManager.default.createDirectory(atPath: api, withIntermediateDirectories: true)
+        store.command = "rm -rf bui"
+        store.run("sleep 31", in: api)
+        XCTAssertEqual(store.runningCount, 2)
+        XCTAssertEqual(store.folder, shop)
+        XCTAssertEqual(store.command, "rm -rf bui")
+        store.shutDown()
+        try await waitUntil { store.runningCount == 0 }
+    }
+
+    /// A bookmark still running from before a force quit counts as running: Run doesn't
+    /// start a second one, and the bookmark's Stop ends the one left over.
+    func testABookmarkLeftRunningIsNotStartedTwice() async throws {
+        let before = makeStore()
+        let command = "sleep 124"
+        before.run(command, in: folder)
+        try await waitUntil { LeftOverRuns.load(from: self.records).count == 1 }
+        let record = try XCTUnwrap(LeftOverRuns.load(from: records).first)
+        try await waitUntil { LeftOverRuns.members(of: record).count >= 2 }
+
+        // The next launch, while the first one's command still runs.
+        let after = makeStore()
+        var running: Set<RunningCommand> = []
+        after.onRunningChange = { running = $0 }
+        XCTAssertTrue(after.findLeftOver())
+        XCTAssertEqual(running, [RunningCommand(command: command, folder: folder)])
+        after.run(command, in: folder)
+        XCTAssertTrue(after.runs.isEmpty, "not started a second time")
+        XCTAssertTrue(after.isOpen)
+
+        let processes = LeftOverRuns.members(of: record)
+        after.stop(command, in: folder)
+        try await waitUntil { processes.allSatisfy { kill($0, 0) != 0 } && after.leftOver.isEmpty }
+        XCTAssertEqual(running, [])
+        try await waitUntil { before.runningCount == 0 }
+        XCTAssertTrue(inTerminal.isEmpty)
+    }
+
     /// With the panel closed nobody reads the output, and drawing it costs.
     func testOutputWaitsWhileNobodySeesIt() async throws {
         let store = makeStore()

@@ -297,6 +297,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.bookmarks.add(command: command, name: "", directory: folder == NSHomeDirectory() ? "" : folder)
         }
         quickRun.showBookmarks = { [weak self] in self?.state.jump(to: .bookmarks) }
+        // A bookmark's Run starts it here, and its row shows while it runs.
+        quickRun.onRunningChange = { [weak self] in self?.bookmarks.runningChanged($0) }
+        bookmarks.runHere = { [weak self] in self?.quickRun.run($0.command, in: $0.folder) }
+        bookmarks.showHere = { [weak self] in self?.quickRun.showOutput($0.command, in: $0.folder) }
+        bookmarks.stopHere = { [weak self] in self?.quickRun.stop($0.command, in: $0.folder) }
+        quickRun.onClusterRefusal = { [weak self] in self?.bookmarks.clusterChangeFound($0) }
         // Listed like a command from a shell; a toast only when nobody sees the result.
         quickRun.onFinished = { [weak self] event in
             guard let self else { return }

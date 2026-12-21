@@ -41,6 +41,20 @@ public struct Bookmark: Codable, Hashable, Identifiable, Sendable {
         clusterChange || ShellCommand.containsClusterChange(command)
     }
 
+    /// The folder it runs in: its own, else the home folder.
+    public func folder(home: String = NSHomeDirectory()) -> String { directory ?? home }
+
+    /// Why Run opens a terminal window for it instead of running it in the app: a
+    /// program that takes over the screen or asks for input (ssh, vim, k9s), or a folder
+    /// macOS guards. Nil when the app's run box takes it, and for one that is copied only.
+    public func needsTerminal(home: String = NSHomeDirectory()) -> String? {
+        guard !requiresTerminalReview, let refusal = QuickCommand.refusal(command, folder: folder(home: home), home: home) else { return nil }
+        switch refusal {
+        case .needsTerminal, .guardedFolder: return refusal.message
+        case .empty, .cluster, .unchecked: return nil
+        }
+    }
+
     /// Same name, command and folder.
     func isDuplicate(of other: Bookmark) -> Bool {
         name == other.name && command == other.command && directory == other.directory
@@ -146,6 +160,15 @@ public struct BookmarkBook: Equatable, Sendable {
             throw Problem.duplicate(other.displayTitle)
         }
         bookmarks[index] = updated
+    }
+
+    /// The shell found that it changes a cluster, through an alias the app cannot see:
+    /// from now on it is copied only, like one the hook flagged when it was saved.
+    @discardableResult
+    public mutating func markClusterChange(id: UUID) -> Bool {
+        guard let index = bookmarks.firstIndex(where: { $0.id == id }), !bookmarks[index].clusterChange else { return false }
+        bookmarks[index].clusterChange = true
+        return true
     }
 
     @discardableResult
