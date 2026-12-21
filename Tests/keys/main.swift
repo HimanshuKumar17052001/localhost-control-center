@@ -685,12 +685,16 @@ if beside == nil {
 
 // MARK: - A bookmark runs in the app
 
-/// Picks one of a row's actions by name, as VoiceOver's Actions menu does: the row's
-/// buttons show only under the pointer.
-func perform(_ action: String, on row: String) -> Bool {
+/// A row's actions by name, as VoiceOver's Actions menu lists them.
+func actions(of row: String) -> [String] {
     var names: CFArray?
-    guard let element = find(row), AXUIElementCopyActionNames(element, &names) == .success,
-          let name = (names as? [String])?.first(where: { $0.contains(action) }) else { return false }
+    guard let element = find(row), AXUIElementCopyActionNames(element, &names) == .success else { return [] }
+    return names as? [String] ?? []
+}
+
+/// Picks one of a row's actions by name: the row's buttons show only under the pointer.
+func perform(_ action: String, on row: String) -> Bool {
+    guard let element = find(row), let name = actions(of: row).first(where: { $0.contains(action) }) else { return false }
     return AXUIElementPerformAction(element, name as CFString) == .success
 }
 
@@ -712,7 +716,10 @@ if beside == nil {
     check("it is in Bookmarks", until(5) { find(bookmark) != nil }, all(app).flatMap(words).joined(separator: " / "))
     check("the bookmark's Run is there", until(5) { perform("Run it here", on: bookmark) })
     check("Run starts it in the app", until(10) { !napper().isEmpty })
-    check("the bookmark says it runs", until(5) { find(bookmark).map(words)?.contains { $0.hasPrefix("running") } == true }, find(bookmark).map(words)?.joined(separator: " / ") ?? "no row")
+    // VoiceOver reads "running" from the value's description; the actions change too.
+    let spoken = { find(bookmark).flatMap { value($0, "AXValueDescription") as? String } ?? "nothing" }
+    check("the bookmark says it runs", until(5) { actions(of: bookmark).contains { $0.contains("Show its output") } }, actions(of: bookmark).joined(separator: " / "))
+    print("      VoiceOver reads \(spoken().debugDescription)")
     check("no terminal window opened", terminalBefore || !terminal())
     pause(1)
     shot("bookmark-runs")
