@@ -229,8 +229,8 @@ The terminal button at the top left of the panel (or **Run Command…** in the m
 - **Several at once:** the field is free again as soon as a command starts, so start the server, then run the tests beside it. Each command has its own row with its time or result; click a row for its output. Up to 8 run at a time.
 - **Several in order:** paste a block from a guide, or press Option-Return (or Shift-Return on macOS 14 and later) for a new line. The lines run one after another in one shell, and the first that fails ends the run. Comments and the `$` in front of copied commands are left out. The field takes up to 200 lines; save a longer script as a file and run that.
 - **Each row** has **Stop** (the command and everything it started) while it runs, and **Run again** and **Remove** after. **Copy Output** and **Run in Terminal** are below the output.
-- **The bookmark** on a row saves the command with its folder in [Bookmarks](#bookmarks), in one click. Click it again to see it there.
-- **Closing the panel** doesn't stop anything: a toast tells you when a command is done, and a green dot on the terminal button says that something runs. Quitting the app does stop them.
+- **The bookmark** on a row saves the command with its folder in [Bookmarks](#bookmarks), in one click. Click it again to see it there. **Run** on a bookmark runs it here too.
+- **Closing the panel** doesn't stop anything: a toast tells you when a command is done, and a green dot on the terminal button says that something runs. Quitting the app does stop them. While one runs, the app waits with its update until it ends.
 - **After a force quit or a crash**, commands that were running keep running, and the app finds them when it starts again. A toast says so, an amber dot is on the terminal button, and the run box lists them with **Stop** (the command and everything it started) and **Keep** (leave it running, off the list). Their output is gone. The app finds them by their shell's process number and start time, so it never stops anything else; a command that had put itself in the background with `&` and whose shell has ended isn't found.
 
 **The folder** is shown below the field. It starts at your home folder and stays where you leave it until the app restarts.
@@ -321,7 +321,10 @@ python3 -m http.server 4917 --bind 127.0.0.1    # fails at once: "Port 4917 is i
 Commands you run often, such as a port-forward or a dev server, below Commands.
 
 - **Saving one:** hover a command row and click the bookmark to save it with the folder it ran in. The **+** at the end of the list (or **New Bookmark…** in the section's **⋯** menu) adds one by hand.
-- **Using it:** hover a bookmark to copy it, or run it in a new terminal window in its folder.
+- **Running it:** hover a bookmark and click **Run** (▶). It runs in the app's [run box](#run-a-command), in its folder, with its output there, and no terminal window opens. It goes on in the background when you close the panel, so a dev server or a port-forward keeps running, and a toast says when it ends.
+- **While it runs**, the bookmark has a green dot and says *Running*, with **Show output** and **Stop** (the command and everything it started). **Run** isn't offered again until it ends, so a server is never started twice.
+- **Needs a real terminal:** a program that takes over the screen or asks for input (`ssh`, `vim`, `k9s`, `sudo`, `docker run -it`), or a folder macOS guards (Desktop, Documents, Downloads), gets a terminal button instead of ▶ and opens in a new terminal window, as before. **Run in a New Terminal Window** in the row's **⋯** menu does that for any bookmark.
+- **Copy:** hover a bookmark to copy it.
 - **Cluster commands** that may change a cluster offer **Copy** only.
 - **Editing:** each row's **⋯** edits, moves or deletes it.
 - **Import and export:** the section's **⋯** imports or exports the list as JSON.
