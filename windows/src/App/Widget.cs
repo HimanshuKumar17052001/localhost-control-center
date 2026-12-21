@@ -423,8 +423,9 @@ sealed class Widget : Window
             if (moved < DragFrom * Native.Scale(handle)) return;
             if (isOpen) { isOpen = model.IsOpen = false; TakeKeyboard(false); }
             carried = true;
-            // It was seen: it goes, and the pill is carried.
+            // It was seen: it goes, with those after it, and the pill is carried.
             showing = null;
+            waiting.Clear();
             Native.AskForEscape(handle, true);
             // A flat pill in the middle of the window, under the pointer.
             layout = new DockLayout(new Place(Edge.Bottom), new Box(0, 0, 1920, 1040));

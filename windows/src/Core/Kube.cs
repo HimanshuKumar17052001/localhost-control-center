@@ -41,12 +41,13 @@ public static class Kube
         {
             try
             {
-                var file = new FileInfo(path);
+                // Through a link, the file it points to: `kubectl config use-context` changes that.
+                var file = Files.Real(path);
                 if (!file.Exists || file.Length > MaxSize) continue;
                 // Read again only when it changed: it can be large, and it rarely changes.
                 lock (Read_)
                     if (Read_.TryGetValue(path, out var seen) && seen.Written == file.LastWriteTimeUtc && seen.Size == file.Length) { configs.Add(seen.Config); continue; }
-                var config = Parse(File.ReadAllText(path));
+                var config = Parse(File.ReadAllText(file.FullName));
                 lock (Read_) Read_[path] = (file.LastWriteTimeUtc, file.Length, config);
                 configs.Add(config);
             }

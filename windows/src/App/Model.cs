@@ -11,7 +11,9 @@ sealed class Model : IDisposable
     readonly DispatcherTimer timer;
     readonly Docker docker = new();
     bool isOpen, readsPorts, readsContainers, readsContext, readsAgents, readsRepos;
-    DateTime reposRead;
+    DateTime reposRead, detailsRead;
+    /// Repositories whose git took too long, until when they are left alone.
+    readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> slow = new(StringComparer.OrdinalIgnoreCase);
     string lastFolder = "";
 
     public Settings Settings { get; }
@@ -95,22 +97,38 @@ sealed class Model : IDisposable
         Changed?.Invoke();
     }
 
-    /// Git is asked now and then: each worktree's changes take it a moment.
+    /// Git is asked now and then. Which worktrees there are is read once a minute; what
+    /// changed in them, which takes git longer, only while the panel is open, as on the Mac.
     async Task ReadRepos(bool now)
     {
-        if (readsRepos || (!now && DateTime.UtcNow - reposRead < TimeSpan.FromSeconds(isOpen ? 15 : 60))) return;
+        bool details = isOpen;
+        if (readsRepos || (!now && DateTime.UtcNow - (details ? detailsRead : reposRead) < TimeSpan.FromSeconds(details ? 15 : 60))) return;
         readsRepos = true;
         var known = Settings.Value.Repos.ToList();
+        var before = Repos;
         try
         {
-            var repos = await Task.Run(() => known.Select(Worktrees.Read).OfType<Repo>().Where(repo => repo.HasLinked).ToList());
+            var repos = await Task.Run(() => known.Select(common =>
+            {
+                Repo? Last() => before.FirstOrDefault(repo => repo.CommonFolder.Equals(common, StringComparison.OrdinalIgnoreCase));
+                if (slow.TryGetValue(common, out var until) && until > DateTime.UtcNow) return Last();
+                var repo = Worktrees.Read(common, details);
+                if (repo is { Slow: true }) slow[common] = DateTime.UtcNow.AddMinutes(10);
+                if (repo is { Slow: true, Worktrees.Count: 0 }) return Last();
+                // With the panel closed, what was known of each worktree stays until it opens.
+                return details || repo is null ? repo : repo with { Worktrees = repo.Worktrees.Select(item => Last()?.Worktrees.FirstOrDefault(old => old.Path == item.Path && old.Head == item.Head) is { } old ? item with { Changed = old.Changed, MergedInto = old.MergedInto } : item).ToList() };
+            }).OfType<Repo>().Where(repo => repo.HasLinked).ToList());
             static string Key(List<Repo> list) => string.Join('\n', list.SelectMany(repo => repo.Worktrees.Select(item => $"{repo.CommonFolder}|{item}")));
             if (Key(repos) == Key(Repos)) return;
             Repos = repos;
         }
         // Only something more to show: the rest of the panel must not fail for it.
         catch (Exception) { return; }
-        finally { (readsRepos, reposRead) = (false, DateTime.UtcNow); }
+        finally
+        {
+            (readsRepos, reposRead) = (false, DateTime.UtcNow);
+            if (details) detailsRead = reposRead;
+        }
         Changed?.Invoke();
     }
 

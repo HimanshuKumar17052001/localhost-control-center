@@ -21,6 +21,8 @@ public sealed record Repo(string CommonFolder, List<Worktree> Worktrees)
     /// The folder's name, without git's own folder: "shop" for C:\code\shop\.git.
     public string Name => Worktrees.FirstOrDefault(item => item.IsMain)?.Path is { } main ? System.IO.Path.GetFileName(main.TrimEnd('\\')) : System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(CommonFolder.TrimEnd('\\')) ?? CommonFolder);
     public bool HasLinked => Worktrees.Any(item => !item.IsMain && !item.IsBare);
+    /// Git took too long here: it is left alone for a while.
+    public bool Slow { get; init; }
 }
 
 /// Reads git worktrees, as the Mac app does (WorktreeScanner.swift), without changing
@@ -34,27 +36,38 @@ public static class Worktrees
     public static string? CommonFolder(string folder) =>
         Git(folder, "rev-parse", "--path-format=absolute", "--git-common-dir") is { } output && output.Trim() is { Length: > 0 } path ? Normal(path) : null;
 
-    /// A repository's worktrees with their changes. Null when git can't list them.
-    public static Repo? Read(string commonFolder)
+    /// A repository's worktrees; with `details`, also what changed in each and whether it is
+    /// merged, which takes git longer: that is for while the panel is open. Null when git
+    /// can't list them. Once git takes too long, nothing more is asked of it here.
+    public static Repo? Read(string commonFolder, bool details)
     {
-        if (!Directory.Exists(commonFolder) || Git(commonFolder, "worktree", "list", "--porcelain") is not { } output) return null;
+        bool slow = false;
+        string? Ask(string folder, params string[] arguments)
+        {
+            if (slow) return null;
+            var output = Run(folder, arguments, out bool late);
+            slow |= late;
+            return output;
+        }
+        if (!Directory.Exists(commonFolder)) return null;
+        if (Ask(commonFolder, "worktree", "list", "--porcelain") is not { } output) return slow ? new Repo(commonFolder, []) { Slow = true } : null;
         var list = ParseList(output);
         if (list.Count == 0) return null;
         // Only a repository with worktrees is shown, so only then is more asked.
-        if (!list.Any(item => !item.IsMain && !item.IsBare)) return new Repo(commonFolder, list);
-        var targets = MainBranches(commonFolder);
+        if (!details || !list.Any(item => !item.IsMain && !item.IsBare)) return new Repo(commonFolder, list);
+        var targets = MainBranches(commonFolder, Ask);
         var read = list.Select((item, index) =>
         {
             // Each takes git a moment: a repository with very many is not read whole.
-            if (index >= MaxRead) return item;
+            if (index >= MaxRead || slow) return item;
             if (item.IsBare || item.IsGone || !Directory.Exists(item.Path)) return item with { IsGone = item.IsGone || (!item.IsBare && !Directory.Exists(item.Path)) };
-            var changed = Git(item.Path, "status", "--porcelain=v1", "-z", "--untracked-files=normal") is { } status ? CountChanges(status) : (int?)null;
+            var changed = Ask(item.Path, "status", "--porcelain=v1", "-z", "--untracked-files=normal") is { } status ? CountChanges(status) : (int?)null;
             string? merged = null;
             if (item.Branch is { } branch && item.Head is { } head && !targets.Any(target => target.Name == branch || target.Name == "origin/" + branch) && !IsUntouched(commonFolder, branch, head))
-                merged = targets.FirstOrDefault(target => IsAncestor(commonFolder, head, target.Commit)).Name;
+                merged = targets.FirstOrDefault(target => Ask(commonFolder, "rev-list", "--max-count=1", head, "--not", target.Commit) is { } missing && missing.Trim().Length == 0).Name;
             return item with { Changed = changed, MergedInto = merged };
         }).ToList();
-        return new Repo(commonFolder, read);
+        return new Repo(commonFolder, read) { Slow = slow };
     }
 
     /// `git worktree list --porcelain`: blocks of `key value` lines, the main one first.
@@ -96,17 +109,15 @@ public static class Worktrees
     }
 
     /// The branches work is merged into, the remote's first.
-    static List<(string Name, string Commit)> MainBranches(string commonFolder)
+    static List<(string Name, string Commit)> MainBranches(string commonFolder, Func<string, string[], string?> git)
     {
         var names = new List<string> { "main", "master", "develop" };
-        if (Git(commonFolder, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD")?.Trim() is { Length: > 0 } noted && noted.StartsWith("refs/remotes/origin/", StringComparison.Ordinal) && noted["refs/remotes/origin/".Length..] is var name && !names.Contains(name)) names.Add(name);
+        if (git(commonFolder, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])?.Trim() is { Length: > 0 } noted && noted.StartsWith("refs/remotes/origin/", StringComparison.Ordinal) && noted["refs/remotes/origin/".Length..] is var name && !names.Contains(name)) names.Add(name);
         var refs = names.Select(item => "refs/remotes/origin/" + item).Concat(names.Select(item => "refs/heads/" + item)).ToList();
-        var found = (Git(commonFolder, ["for-each-ref", "--format=%(objectname) %(refname)", .. refs]) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
+        var found = (git(commonFolder, ["for-each-ref", "--format=%(objectname) %(refname)", .. refs]) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries)
             .Select(line => line.Trim().Split(' ', 2)).Where(parts => parts.Length == 2).ToDictionary(parts => parts[1], parts => parts[0]);
         return refs.Where(found.ContainsKey).Select(item => (item.Replace("refs/heads/", "").Replace("refs/remotes/", ""), found[item])).ToList();
     }
-
-    static bool IsAncestor(string commonFolder, string commit, string target) => Git(commonFolder, "rev-list", "--max-count=1", commit, "--not", target) is { } missing && missing.Trim().Length == 0;
 
     /// Still where it was made: nothing was committed on it, so a worktree made a minute ago
     /// is not "merged".
@@ -132,16 +143,37 @@ public static class Worktrees
 
     /// Runs git in `folder` and gives its output; null when it failed, took too long or isn't
     /// installed.
-    public static string? Git(string folder, params string[] arguments)
+    public static string? Git(string folder, params string[] arguments) => Run(folder, arguments, out _);
+
+    static string? git;
+
+    /// git.exe from PATH, from folders written in full only: Windows would look in the app's
+    /// own folder and the current one first, and a git.exe there (in Downloads, say) is not
+    /// for running. Else where Git for Windows installs it.
+    public static string? FindGit(string? path, string? programFiles)
     {
-        var start = new ProcessStartInfo("git")
+        var folders = (path ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Select(folder => folder.Trim('"')).Where(folder => folder.Length > 0 && System.IO.Path.IsPathFullyQualified(folder));
+        var candidates = folders.Select(folder => System.IO.Path.Combine(folder, "git.exe"));
+        if (programFiles is { Length: > 0 }) candidates = candidates.Append(System.IO.Path.Combine(programFiles, "Git", "cmd", "git.exe"));
+        return candidates.FirstOrDefault(File.Exists);
+    }
+
+    static string? Run(string folder, string[] arguments, out bool timedOut)
+    {
+        timedOut = false;
+        if ((git ??= FindGit(Environment.GetEnvironmentVariable("PATH"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))) is not { } program) return null;
+        var start = new ProcessStartInfo(program)
         {
             WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
             StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
         };
         foreach (var argument in (string[])["-c", "core.fsmonitor=false", "-c", "core.quotePath=false", .. arguments]) start.ArgumentList.Add(argument);
+        // Nothing the app was started with (GIT_DIR and the like) changes which repository is
+        // read, and a partial clone fetches nothing for a read.
+        foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToList()) start.Environment.Remove(name);
         start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
+        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
         try
         {
             using var process = Process.Start(start);
@@ -152,6 +184,7 @@ public static class Worktrees
             if (!process.WaitForExit(5000))
             {
                 try { process.Kill(true); } catch (Exception) { }
+                timedOut = true;
                 return null;
             }
             return process.ExitCode == 0 ? output.Result : null;

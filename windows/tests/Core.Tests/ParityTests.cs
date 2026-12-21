@@ -65,6 +65,29 @@ public class ContextTests
         finally { Directory.Delete(folder, true); }
     }
 
+    /// A kubeconfig that is a link: its own time and size never change, the file's do.
+    [TestMethod]
+    public void ALinkedKubeconfigIsReadAgainWhenItsFileChanges()
+    {
+        var folder = Directory.CreateTempSubdirectory("lcc link ").FullName;
+        try
+        {
+            var (target, link) = (Path.Combine(folder, "real-config"), Path.Combine(folder, "config"));
+            File.WriteAllText(target, "current-context: aaaa\n");
+            try { File.CreateSymbolicLink(link, target); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { Assert.Inconclusive($"no links here: {error.Message}"); }
+            Assert.AreEqual("aaaa", Kube.Current([link])!.Name);
+            File.WriteAllText(target, "current-context: bbbb\n");
+            File.SetLastWriteTimeUtc(target, DateTime.UtcNow.AddMinutes(1));
+            Assert.AreEqual("bbbb", Kube.Current([link])!.Name, "as kubectl config use-context leaves it");
+            Assert.AreEqual(target, Files.Real(link).FullName, true);
+            File.WriteAllText(target, new string('#', 1024 * 1024 + 10));
+            File.SetLastWriteTimeUtc(target, DateTime.UtcNow.AddMinutes(2));
+            Assert.IsNull(Files.Small(link, 1024 * 1024), "a link doesn't get around the size limit");
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [TestMethod]
     public void TheClusterPartOfAName()
     {
@@ -95,6 +118,8 @@ public class ContextTests
         Assert.AreEqual("eu-west-1", status.Region, "the default profile's");
         Assert.AreEqual("SSO · account 1111 2222 3333 · eu-west-1", status.Detail);
         Assert.AreEqual("aws sso login --profile shop-dev", status.LoginCommand);
+        Assert.AreEqual("aws sso login --profile 'team dev'", (status with { Profile = "team dev" }).LoginCommand, "quoted for PowerShell");
+        Assert.AreEqual("aws sso login --profile 'it''s; rm x'", (status with { Profile = "it's; rm x" }).LoginCommand);
         Assert.AreEqual("expired", Aws.Status("shop-dev", config, new(), [], [])!.Remaining(Now), "never signed in");
         Assert.IsNull(Aws.Status("nowhere", config, new(), [], []));
     }
@@ -123,6 +148,44 @@ public class ContextTests
         Assert.IsNull(Aws.ParseSsoToken("not json"));
         Assert.IsNull(Aws.ParseCachedRole("""{"Credentials": {}}"""));
         Assert.AreEqual(new DateTime(2030, 1, 2, 10, 0, 0, DateTimeKind.Utc), Aws.ParseDate("2030-01-02 10:00:00 UTC"));
+    }
+
+    /// Keys, tokens and commands are read past: only names, regions and times are kept.
+    [TestMethod]
+    public void NoSecretIsKept()
+    {
+        const string credentials = "[temp]\naws_access_key_id = ASIAY34FZKBOKMUTVV7A\naws_secret_access_key = SECRET-ONE\naws_session_token = SECRET-TWO\nregion = eu-west-1\n";
+        var sections = Aws.Sections(credentials, Aws.CredentialKeys, new HashSet<string> { "aws_session_token" });
+        var values = sections.SelectMany(section => section.Values).ToList();
+        Assert.IsFalse(values.Any(pair => pair.Value.Contains("SECRET")), string.Join(", ", values));
+        Assert.IsFalse(values.Any(pair => pair.Key == "aws_secret_access_key"));
+        Assert.AreEqual("", sections[0].Values["aws_session_token"], "only that it is there");
+        var config = Aws.Sections("[profile p]\ncredential_process = vault read SECRET-THREE\nregion = x\n", Aws.ConfigKeys, new HashSet<string> { "credential_process" });
+        Assert.AreEqual("", config[0].Values["credential_process"]);
+        var json = """{"accessToken": "SECRET-FOUR", "startUrl": "https://x", "nested": {"startUrl": "no"}, "expiresAt": "2030-01-01T00:00:00Z", "list": ["SECRET-FIVE"]}""";
+        var picked = Aws.Pick(System.Text.Encoding.UTF8.GetBytes(json), "startUrl", "expiresAt");
+        CollectionAssert.AreEquivalent((string[])["startUrl", "expiresAt"], picked.Keys.ToArray());
+        Assert.AreEqual("https://x", picked["startUrl"], "not the nested one");
+    }
+
+    [TestMethod]
+    public void AFileIsReadAgainOnlyWhenItChanges()
+    {
+        var folder = Directory.CreateTempSubdirectory("lcc aws again ").FullName;
+        try
+        {
+            var path = Path.Combine(folder, "config");
+            var variables = new Dictionary<string, string> { ["AWS_PROFILE"] = "p", ["AWS_CONFIG_FILE"] = path };
+            File.WriteAllText(path, "[profile p]\nregion = aa-one-1\n");
+            var written = File.GetLastWriteTimeUtc(path);
+            Assert.AreEqual("aa-one-1", Aws.Read(folder, name => variables.GetValueOrDefault(name))!.Region);
+            File.WriteAllText(path, "[profile p]\nregion = bb-two-2\n");
+            File.SetLastWriteTimeUtc(path, written);
+            Assert.AreEqual("aa-one-1", Aws.Read(folder, name => variables.GetValueOrDefault(name))!.Region, "the same time and size: not read again");
+            File.SetLastWriteTimeUtc(path, written.AddSeconds(5));
+            Assert.AreEqual("bb-two-2", Aws.Read(folder, name => variables.GetValueOrDefault(name))!.Region);
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     [TestMethod]
@@ -179,6 +242,26 @@ public class WorktreeTests
         Assert.AreEqual(0, process.ExitCode, $"git {string.Join(' ', arguments)}: {error}");
     }
 
+    /// Windows would look beside the app and in the current folder first.
+    [TestMethod]
+    public void GitIsFoundOnlyInFoldersWrittenInFull()
+    {
+        var full = Directory.CreateTempSubdirectory("lcc git path ").FullName;
+        var relative = "lcc-relative-" + Guid.NewGuid().ToString("N")[..8];
+        try
+        {
+            Directory.CreateDirectory(relative);
+            File.WriteAllText(Path.Combine(relative, "git.exe"), "");
+            File.WriteAllText(Path.Combine(full, "git.exe"), "");
+            Assert.AreEqual(Path.Combine(full, "git.exe"), Worktrees.FindGit($@"{relative};.\{relative};""{full}""", null));
+            Assert.IsNull(Worktrees.FindGit($@"{relative};.\{relative};C:", null));
+            Directory.CreateDirectory(Path.Combine(full, "Git", "cmd"));
+            File.WriteAllText(Path.Combine(full, "Git", "cmd", "git.exe"), "");
+            Assert.AreEqual(Path.Combine(full, "Git", "cmd", "git.exe"), Worktrees.FindGit(relative, full), "where Git for Windows puts it");
+        }
+        finally { Directory.Delete(relative, true); Directory.Delete(full, true); }
+    }
+
     [TestMethod]
     public void WhatIsChangedAndWhatIsMerged()
     {
@@ -209,7 +292,9 @@ public class WorktreeTests
             Assert.AreEqual("shop", Path.GetFileName(Path.GetDirectoryName(common)));
             Assert.AreEqual(common, Worktrees.CommonFolder(shop), true);
             Assert.IsNull(Worktrees.CommonFolder(root));
-            var repo = Worktrees.Read(common!)!;
+            var listed = Worktrees.Read(common!, false)!;
+            Assert.IsTrue(listed.Worktrees.All(item => item.Changed is null && item.MergedInto is null), "closed, git only lists them");
+            var repo = Worktrees.Read(common!, true)!;
             Assert.AreEqual("shop", repo.Name);
             Assert.IsTrue(repo.HasLinked);
             var (main, typo, login) = (repo.Worktrees[0], repo.Worktrees.Single(item => item.Branch == "fix/typo"), repo.Worktrees.Single(item => item.Branch == "feat/login"));
