@@ -184,7 +184,7 @@ Check 'and leaves the keyboard alone' (Has $typing) "'$typing' -> '$(Front)'"
 Click_ '^Failed: Start-Sleep failed'; Check 'a click on it opens the panel at the command' (Until 5 { One '^Output of Start-Sleep' })
 Check 'without the keyboard' (Has $typing) "'$typing' -> '$(Front)'"
 Press '^Close the run box$'
-Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes' ([bool](One '^1 changed$'))
+Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes, read once the panel is open' (Until 30 { One '^1 changed$' })
 Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Check 'with its folder' ([bool](One '^repo-login$')); Shot 'worktrees-agents'
 Stop-Process -Id $agent.Id -ErrorAction Ignore
 Click_ '^Run a command$'; Run_ "cd '$work'"; Check 'and back' (Until 10 { One 'lcc work$' })
