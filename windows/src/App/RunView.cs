@@ -28,6 +28,7 @@ sealed class RunView : Border
     (string Folder, List<string> Names) inside = ("", []);
     string? looking;
     string listed = "";
+    Refusal? said;
 
     RunBox Box => model.RunBox;
 
@@ -92,6 +93,15 @@ sealed class RunView : Border
         clock.Start();
         keyboard(true);
         Focus(input);
+    }
+
+    /// Shows a command's output, as a click on its toast asks. The keyboard stays where it is.
+    public void Reveal(Guid run)
+    {
+        Visibility = Visibility.Visible;
+        expanded = run;
+        clock.Start();
+        Update();
     }
 
     void Close()
@@ -262,20 +272,7 @@ sealed class RunView : Border
     {
         folder.Text = Folders.Short(Box.Folder);
         Typed();
-        refused.Children.Clear();
-        if (Box.Refused is { } no)
-        {
-            var words = Ui.Text(no.Message, 11);
-            (words.TextWrapping, words.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 2, 0, 0) };
-            if (no.Command.Length > 0) buttons.Children.Add(Ui.Quietly("Copy Command", "Copy the command", () => Panel.Copy(no.Command)));
-            if (no.InTerminal) buttons.Children.Add(Ui.Quietly("Open Terminal Here", "Open a terminal in this folder", () => model.OpenTerminal(Box.Folder)));
-            buttons.Children.Add(Ui.Quietly("Dismiss", "Dismiss", Box.Dismiss));
-            var all = new StackPanel();
-            all.Children.Add(words);
-            all.Children.Add(buttons);
-            refused.Children.Add(new Border { Background = Ui.Solid(0xFF, 0xBD, 0x52, 41), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 6, 8, 4), Margin = new Thickness(0, 4, 0, 0), Child = all });
-        }
+        DrawRefusal();
         // Rows are built again only when something about them but the time and the output
         // has changed.
         var states = Box.Runs.Select(run => (run, State: $"{run.State}|{run.Code}|{run.Id == expanded}|{model.Settings.IsBookmarked(run.Command, run.Folder)}")).ToList();
@@ -284,6 +281,26 @@ sealed class RunView : Border
         rows.Children.Clear();
         foreach (var (run, state) in states) rows.Children.Add(Row(run, state));
         Tick();
+    }
+
+    /// Why the last command was not run. Built again only when it says something else: a
+    /// screen reader may be reading it.
+    void DrawRefusal()
+    {
+        if (Box.Refused == said) return;
+        said = Box.Refused;
+        refused.Children.Clear();
+        if (Box.Refused is not { } no) return;
+        var words = Ui.Text(no.Message, 11);
+        (words.TextWrapping, words.TextTrimming) = (TextWrapping.Wrap, TextTrimming.None);
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 2, 0, 0) };
+        if (no.Command.Length > 0) buttons.Children.Add(Ui.Quietly("Copy Command", "Copy the command", () => Panel.Copy(no.Command)));
+        if (no.InTerminal) buttons.Children.Add(Ui.Quietly("Open Terminal Here", "Open a terminal in this folder", () => model.OpenTerminal(Box.Folder)));
+        buttons.Children.Add(Ui.Quietly("Dismiss", "Dismiss", Box.Dismiss));
+        var all = new StackPanel();
+        all.Children.Add(words);
+        all.Children.Add(buttons);
+        refused.Children.Add(new Border { Background = Ui.Solid(0xFF, 0xBD, 0x52, 41), CornerRadius = new CornerRadius(6), Padding = new Thickness(8, 6, 8, 4), Margin = new Thickness(0, 4, 0, 0), Child = all });
     }
 
     UIElement Row(Run run, string state)

@@ -23,6 +23,10 @@ To remove it, turn **Start with Windows** off, quit it, and delete the program a
 - **Ports:** programs of yours can be stopped. Windows can't ask a console program to end nicely, so **Stop** asks once more and then ends it. Windows' own ports are in one row. Ports of other users and Docker's forwarders are listed, never stopped.
 - **Containers** show up while Docker Desktop, Docker Engine or Podman runs.
 - **The run box** (the terminal button) runs PowerShell with your profile: version 7 when you have it, else the one that comes with Windows. Run several at once, or several lines in order (Shift+Enter adds one), which stop at the first that fails. **Stop** presses Ctrl-C, so `docker compose up` takes its containers down, and ends what still runs after twelve seconds, or at once when you click it again. Click the folder to go to another, or type `cd` with Tab.
+- **Toasts:** a command that took 10 seconds or more, or failed after 2 seconds or more, says so below the bar when the panel is closed. A click on it opens the panel at the command's output. Toasts never take the keyboard.
+- **Context:** your current kubectl context, by its cluster, with its namespace. **Mark prod** turns it red, here and as a dot in the bar. Your AWS profile shows how long its credentials last; for SSO, **Copy login** copies the command that signs in again. All of this is read from kubectl's and AWS's own files (`KUBECONFIG`, `AWS_PROFILE`, `AWS_CONFIG_FILE` and the like), again only when one changed: nothing asks a cluster or AWS anything, and keys and tokens are skipped, never kept.
+- **Worktrees:** the git worktrees of the repositories the run box was in, with how many files changed in each and whether its branch is merged into main. Git is asked for those only while the panel is open, and a repository where it takes too long is left alone for ten minutes. Nothing here changes them.
+- **Coding agents:** Claude Code, Codex and Gemini CLI while they run, with their folder and for how long. They're found by their processes: nothing is added to an agent's settings.
 - **Clusters:** a command that may change a Kubernetes cluster is never run from here, also not by a script that the command starts, or in WSL, a container or another machine when the command line shows it. A program or a `.cmd` script that calls `kubectl` by its full path and a script inside WSL are out of reach.
 
 ## Updates
@@ -34,7 +38,7 @@ The app updates itself: no click, no installer. It looks on GitHub a minute afte
 
 ## Not there yet
 
-Coding agents, worktrees, command toasts, and kubectl and AWS context are on the Mac only so far. It also needs more testing on several screens and with scaling above 100%.
+On the Mac only so far: approving a coding agent's requests, an agent's state (working, waiting), making and removing worktrees, switching the kubectl context, and toasts for commands typed in a terminal. A branch that was squashed into main shows as merged on the Mac only. It also needs more testing on several screens and with scaling above 100%.
 
 ## Build and test
 
