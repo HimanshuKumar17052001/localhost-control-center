@@ -279,7 +279,8 @@ Close_
 # Ports and containers
 $s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
 $two = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '$a=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3101);$a.Start();$b=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3102);$b.Start();Start-Sleep 600'
-Check 'a program with two ports is one row' (Until 20 { One '^Show the ports of powershell$' }); Press '^Show the ports of powershell$'
+$listens = Until 30 { @(Get-NetTCPConnection -LocalPort 3101, 3102 -State Listen -ErrorAction Ignore).Count -eq 2 }
+Check 'a program with two ports is one row' (Until 20 { One '^Show the ports of powershell$' }) "its two ports listen: $listens"; Press '^Show the ports of powershell$'
 Check 'which opens to list them' (Until 5 { One '^Stop powershell on port 3102$' })
 Press '^Name port 3101$'; Type_ 'Name for port 3101' 'shop web'; Key 13; Check 'a port can be named' (Until 5 { One '^shop web$' }); Stop-Process -Id $two.Id
 # A stand-in kubectl that only listens, as a port-forward would.
