@@ -239,7 +239,7 @@ sealed partial class Widget : Window
         bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
         bool production = model.Cluster is { } named && model.IsProduction(named.Name);
         // Built again only when it shows something else: a screen reader may be reading it.
-        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.Containers?.Any(item => item.NeedsAttention)}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}";
+        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.ContainersNeedAttention}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}";
         if (now == drawn) return;
         drawn = now;
         pill.Children.Clear();
@@ -253,7 +253,7 @@ sealed partial class Widget : Window
             parts.Add(dot);
         }
         if (model.Containers is { } containers)
-            parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
+            parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", model.ContainersNeedAttention ? Ui.Red : Ui.Ink));
         parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
         if (model.RunBox.Running > 0) parts.Add(Counter("\uE756", model.RunBox.Running.ToString(), Ui.Green));
         for (int i = 0; i < parts.Count; i++)
@@ -317,6 +317,7 @@ sealed partial class Widget : Window
             // where it is.
             if (toast.Run is { } run) Panel.RunView.Reveal(run);
             else if (toast.Section is { } section) Panel.Reveal(section);
+            model.AcknowledgeToast(toast);
             (showing, byHand) = (null, false);
         }
         isOpen = model.IsOpen = open;

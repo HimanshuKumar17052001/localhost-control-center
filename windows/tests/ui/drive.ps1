@@ -250,6 +250,14 @@ if ($image) {
   docker create --name lcc-test $image ping -t localhost | Out-Null
   Check 'a container is listed' (Until 15 { One '^Start lcc-test$' }); Press '^Start lcc-test$'
   Check 'it starts' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'true' -and (One '^Stop lcc-test$') }); Shot 'containers'
+  Press '^Details of lcc-test$'; Check 'the details of a container open' (Until 10 { One '^Running, up ' }); Check 'with what it uses' (Until 20 { One '^\d+(\.\d)?%$' }); Shot 'container-details'
+  Press '^Hide the details of lcc-test$'
+  docker create --name lcc-exits --label com.docker.compose.project=shop --label com.docker.compose.service=job $image cmd /c "ping -n 25 localhost > nul & exit 3" | Out-Null
+  Check 'a Compose service is shown' (Until 15 { One '^shop/job$' })
+  Close_; docker start lcc-exits | Out-Null
+  Check 'a container that stops says so in a toast' (Until 90 { One '^Failed: lcc-exits stopped, 3\. Exited with code 3' }); Shot 'container-toast'
+  Click_ '^Failed: lcc-exits stopped'; Check 'a click opens the panel at Containers' (Until 5 { One '^Collapse Containers$' }); Check 'and mutes its alerts' (Until 5 { One '^alerts muted$' })
+  docker rm -f lcc-exits | Out-Null
   Press '^Stop lcc-test$'; Start-Sleep 1; Press '^Stop lcc-test now$'; Check 'it stops' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'false' }); docker rm -f lcc-test | Out-Null
 } elseif ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Check 'containers could be tested' $false
 } else { Write-Host "SKIP  containers: $(if (Get-Command docker -ErrorAction Ignore) { 'no image on this machine' } else { 'no Docker' })" }

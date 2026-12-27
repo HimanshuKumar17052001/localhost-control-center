@@ -68,7 +68,7 @@ sealed partial class Model : IDisposable
     public async Task Read()
     {
         timer.Interval = TimeSpan.FromSeconds(isOpen ? 3 : 10);
-        await Task.WhenAll(ReadPorts(), ReadContainers(), ReadContext(), ReadAgents(), ReadRepos(false));
+        await Task.WhenAll(ReadPorts(), ReadContainersAndAlerts(), ReadContext(), ReadAgents(), ReadRepos(false));
         TickAws();
     }
 
@@ -179,31 +179,11 @@ sealed partial class Model : IDisposable
         Changed?.Invoke();
     }
 
-    async Task ReadContainers()
-    {
-        if (readsContainers) return;
-        readsContainers = true;
-        try { Containers = await Task.Run(() => docker.List()); }
-        catch { Containers = null; }
-        finally { readsContainers = false; }
-        Changed?.Invoke();
-    }
-
     public async void Stop(Listener listener)
     {
         try { Notice = await Task.Run(() => PortTable.Stop(listener)); }
         catch (Exception error) { Notice = $"Could not stop {listener.Program}: {error.Message}"; }
         await Task.Delay(200);
-        await Read();
-        Changed?.Invoke();
-    }
-
-    public async void Do(string action, Container container)
-    {
-        if (!Busy.Add(container.Id)) return;
-        Changed?.Invoke();
-        Notice = await docker.Do(action, container) is { } problem ? $"{container.Name}: {problem}" : null;
-        Busy.Remove(container.Id);
         await Read();
         Changed?.Invoke();
     }
