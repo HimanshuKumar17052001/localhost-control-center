@@ -148,42 +148,6 @@ sealed partial class Panel : Grid
         if (!folded) rows();
     }
 
-    void DrawPorts()
-    {
-        var list = model.Ports;
-        var folds = string.Join(',', model.Settings.Value.Folded);
-        Draw(ports, $"{folds}|{asking}|{(list is null ? "?" : string.Join(';', list.Select(item => $"{item.Port},{item.Pid},{item.Program},{item.OnNetwork},{item.Owner}")))}", () =>
-            Section(ports, "Ports", list?.Count.ToString(), () =>
-            {
-                if (list is null) { Plain(ports, "\uEC05", "Looking…"); return; }
-                var mine = list.Where(item => item.Owner is Owner.Mine or Owner.Runtime or Owner.Other).OrderBy(item => item.Port >= 49152).ThenBy(item => item.Port).ToList();
-                if (mine.Count == 0) Plain(ports, "\uEC05", "Nothing of yours is listening");
-                foreach (var item in mine) ports.Children.Add(PortRow(item));
-                var system = list.Where(item => item.Owner == Owner.System).ToList();
-                if (system.Count > 0)
-                    ports.Children.Add(Ui.Row(Ui.Icon("\uE72E"), 52, Ui.Text($"Windows · {system.Count} ports"), string.Join(" ", system.Select(item => $":{item.Port}").Distinct()), null));
-            }));
-    }
-
-    UIElement PortRow(Listener item)
-    {
-        var title = new StackPanel { Orientation = Orientation.Horizontal };
-        title.Children.Add(Ui.Text(item.Program));
-        if (item.OnNetwork) title.Children.Add(Ui.Badge("LAN", Ui.Amber, "Other devices on your network can reach it"));
-        var number = Ui.Text($":{item.Port}");
-        var detail = item.Owner switch { Owner.Runtime => "Docker's port forwarder", Owner.Other => "Run by another user", _ => item.Arguments ?? $"pid {item.Pid}" };
-        if (item.Owner != Owner.Mine)
-            return Ui.Row(number, 52, title, detail, new Border { Child = Ui.Icon("\uE72E"), ToolTip = item.Owner == Owner.Runtime ? "Ending it would break every container" : "This app has no administrator rights" });
-        var key = $"stop {item.Port} {item.Pid}";
-        // Windows has no polite way to end a console program, so a second click confirms.
-        var stop = asking == key
-            ? Ui.Action($"End {item.Program}?", $"End {item.Program} on port {item.Port} now", () => { if (Confirmed) { asking = null; model.Stop(item); } }, "\uE71A", Ui.Red)
-            : Ui.Action("Stop", $"Stop {item.Program} on port {item.Port}", () => Ask(key), "\uE71A", Ui.Red);
-        var row = Ui.Row(number, 52, title, detail, asking == key ? stop : null, asking == key ? Array.Empty<UIElement>() : new UIElement[] { stop });
-        row.ToolTip = item.CommandLine;
-        return row;
-    }
-
     /// The second half of a double-click lands on the button that confirms: it does not
     /// count.
     bool Confirmed => (DateTime.UtcNow - asked).TotalMilliseconds > System.Windows.Forms.SystemInformation.DoubleClickTime + 100;
