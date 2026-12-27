@@ -103,6 +103,13 @@ static partial class Native
     /// is left alone. False when none has a window.
     public static bool ShowWindowOf(IReadOnlyList<int> pids)
     {
+        // Its console first: the window it prints into, also when that is Windows Terminal's.
+        if (pids.Count > 0 && CommandRun.ConsoleWindowOf(pids[0]) is not 0 and var console)
+        {
+            var owner = GetAncestor(console, 3);
+            foreach (var window in (nint[])[console, owner])
+                if (window != 0 && IsWindowVisible(window) && !(DwmGetWindowAttribute(window, 14, out int hidden, 4) == 0 && hidden != 0)) return Bring(window);
+        }
         (nint Window, int Rank) best = (0, int.MaxValue);
         int left = Most;
         for (nint window = GetWindow(GetForegroundWindow(), 0); window != 0 && left-- > 0; window = GetWindow(window, 2))
@@ -114,9 +121,13 @@ static partial class Native
             int rank = pids.IndexOf(pid);
             if (rank >= 0 && rank < best.Rank) best = (window, rank);
         }
-        if (best.Window == 0) return false;
-        if (IsIconic(best.Window)) ShowWindow(best.Window, 9);
-        return SetForegroundWindow(best.Window);
+        return best.Window != 0 && Bring(best.Window);
+    }
+
+    static bool Bring(nint window)
+    {
+        if (IsIconic(window)) ShowWindow(window, 9);
+        return SetForegroundWindow(window);
     }
 
     static int IndexOf(this IReadOnlyList<int> list, int value)
@@ -165,6 +176,7 @@ static partial class Native
     [LibraryImport("user32.dll")] private static partial nint GetWindow(nint window, uint which);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsWindowVisible(nint window);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool ShowWindow(nint window, int how);
+    [LibraryImport("user32.dll")] private static partial nint GetAncestor(nint window, uint which);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(nint window);
     [LibraryImport("dwmapi.dll")] private static partial int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out Rect rect);

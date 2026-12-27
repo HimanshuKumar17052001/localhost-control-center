@@ -112,7 +112,7 @@ trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Cont
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
 # Made-up context: a kubeconfig and AWS files of its own, which the variables name.
 $fake = Join-Path $env:TEMP 'lcc context'; New-Item -ItemType Directory -Force $fake | Out-Null
-"apiVersion: v1`ncontexts:`n- context:`n    cluster: shop-staging`n    namespace: payments`n  name: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`ncurrent-context: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`n" | Set-Content "$fake\kubeconfig"
+"apiVersion: v1`ncontexts:`n- context:`n    cluster: shop-staging`n    namespace: payments`n  name: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`n- context:`n    cluster: kind-dev`n  name: kind-dev`ncurrent-context: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`nkind: Config`n" | Set-Content "$fake\kubeconfig"
 "[profile shop-dev]`nregion = eu-west-1`n" | Set-Content "$fake\aws-config"
 "[shop-dev]`naws_session_token = not-real`nx_security_token_expires = $((Get-Date).ToUniversalTime().AddMinutes(30).ToString('o'))`n" | Set-Content "$fake\aws-credentials"
 $env:KUBECONFIG = "$fake\kubeconfig"; $env:AWS_CONFIG_FILE = "$fake\aws-config"; $env:AWS_SHARED_CREDENTIALS_FILE = "$fake\aws-credentials"; $env:AWS_PROFILE = 'shop-dev'
@@ -129,6 +129,10 @@ To 500 600
 function Launch { $script:app = Start-Process $Exe -ArgumentList '--data', "`"$data`"" -PassThru; Until 30 { Window_ } | Out-Null; Start-Sleep 3 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); Launch
 Check 'it starts' ([bool](Window_)) "$([int]$clock.Elapsed.TotalSeconds) s"
+# A new install opens the panel once, at its welcome.
+Check 'a new install opens at its welcome' (Until 10 { One '^Close the welcome for good' }); Check 'with its steps' ([bool](One '^Start with Windows: Back after a restart$')); Shot 'welcome'
+Press '^Close the welcome for good'; Check 'Skip closes it for good' (Until 5 { -not (One '^Close the welcome for good') })
+Calm; Until 3 { Small } | Out-Null
 Shot 'home'; $s = Shape_
 Check 'a pill at the top center' ($s.T -le 1 -and $s.H -lt 40 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.L),$($s.T) $($s.W)x$($s.H)"
 
@@ -148,6 +152,12 @@ Check 'the kubectl context is listed by its cluster' (Until 15 { One '^shop-stag
 Check 'the AWS profile, with its time' ([bool](One '^shop-dev$') -and [bool](One '^\d+m left$')) "$(One 'm left$' | ForEach-Object { $_.Current.Name })"
 Press '^Mark shop-staging as production$'; Check 'a context can be marked as production' (Until 5 { One '^Prod$' }); Shot 'context'
 Press '^Stop treating shop-staging as production$'; Check 'and not' (Until 5 { -not (One '^Prod$') })
+# kubectl config use-context, on the made-up kubeconfig: no cluster is asked.
+if (Get-Command kubectl -ErrorAction Ignore) {
+  Press '^Switch the kubectl context$'; Check 'Switch lists the other contexts' (Until 5 { One '^Switch to kind-dev$' }); Shot 'switch'
+  Press '^Switch to kind-dev$'; Check 'and switches with kubectl' (Until 20 { (One '^kind-dev$') -and (Select-String -Quiet 'current-context: kind-dev' "$fake\kubeconfig") })
+  kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" | Out-Null; Check 'and back' (Until 20 { One '^shop-staging$' })
+} else { Write-Host 'SKIP  switching the context: no kubectl' }
 Close_; Check 'the keyboard is back after that' (Has $before) "'$before' -> '$(Front)'"
 
 # Running commands
@@ -165,17 +175,27 @@ Check 'and the first still runs' (Until 10 { One '^Stop ping' })
 Shot 'run-box'
 Run_ "cd api; 'x'"; Check 'the folder follows' (Until 60 { One 'lcc work.api$' })
 Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove ping .* from Bookmarks$' })
+Press '^Close the run box$'; Check 'the bookmark says it runs' (Until 5 { One '^Stop ping -n 90 127\.0\.0\.1 and everything it started$' }); Shot 'bookmark-running'
+Click_ '^Run a command$'
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
-Press '^Stop ping'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
+Press '^Stop ping -n 90 127\.0\.0\.1$'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
+# Run on the bookmark: in the run box, in its folder, and no terminal window opens.
+Press '^Close the run box$'; Press '^Run ping .* here, in '
+Check 'Run on a bookmark runs it in the app' (Until 15 { One '^Stop ping -n 90 127\.0\.0\.1 and everything it started$' }) ; Start-Sleep 1
+$ping = Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Select-Object -First 1; $shell = if ($ping) { Get-CimInstance Win32_Process -Filter "ProcessId=$($ping.ParentProcessId)" }
+Check 'in the run box, not in a terminal window' ($shell -and $shell.ParentProcessId -eq $app.Id) "$($shell.Name), started by $($shell.ParentProcessId)"; Shot 'bookmark-runs'
+Press '^Stop ping -n 90 127\.0\.0\.1 and everything it started$'; Check 'Stop on the bookmark ends it' (Until 20 { -not (Get-Process PING -ErrorAction Ignore) })
+Press '^Close the run box$'; Click_ '^Run a command$'
 Run_ 'mkdir shop | Out-Null'; Check 'a folder is made' (Until 60 { One 'mkdir shop.*, Done' })
 Click_ '^Command$'; Keys 'cd sh{TAB}'; Check 'Tab knows the new folder' (Until 5 { (Value '^Command$') -eq 'cd shop\' }) (Value '^Command$')
 Type_ 'Command' ''; Click_ '^Command$'; Keys 'cd zz{TAB}x'; Check 'Tab stays in the field' ((Value '^Command$') -eq 'cd zzx') (Value '^Command$')
 
 # A toast, worktrees and an agent
 Type_ 'Command' ''
-$agent = Start-Process "$work\bin\claude.exe" -ArgumentList '-n', '600', '127.0.0.1' -WorkingDirectory "$work\repo-login" -PassThru -WindowStyle Hidden
+# In a console window of its own, minimized: Show brings it forward.
+$agent = Start-Process conhost.exe -ArgumentList "`"$work\bin\claude.exe`" -n 600 127.0.0.1" -WorkingDirectory "$work\repo-login" -PassThru -WindowStyle Minimized
 Run_ "cd '$repo'"; Check 'cd into a repository' (Until 10 { One 'lcc work.repo$' })
 Run_ 'Start-Sleep 6; exit 4'; Press '^Close the run box$'; Close_; $typing = Front
 Check 'a failure after the panel closed shows a toast' (Until 15 { One '^Failed: Start-Sleep failed, exit 4' }); Start-Sleep -m 600; Shot 'toast'
@@ -186,7 +206,13 @@ Check 'without the keyboard' (Has $typing) "'$typing' -> '$(Front)'"
 Press '^Close the run box$'
 Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes, read once the panel is open' (Until 30 { One '^1 changed$' })
 Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Check 'with its folder' ([bool](One '^repo-login$')); Shot 'worktrees-agents'
-Stop-Process -Id $agent.Id -ErrorAction Ignore
+Click_ "^Show Claude Code's window$"; Check "Show brings the agent's window forward" (Until 5 { (Front) -match 'claude' }) (Front); Shot 'agent-window'
+Get-Process claude -ErrorAction Ignore | Stop-Process -ErrorAction Ignore; Stop-Process -Id $agent.Id -ErrorAction Ignore; Calm
+# AWS credentials that run out in four and a half minutes: a toast says so.
+"[shop-dev]`naws_session_token = not-real`nx_security_token_expires = $((Get-Date).ToUniversalTime().AddMinutes(4.5).ToString('o'))`n" | Set-Content "$fake\aws-credentials"
+Close_; Check 'a toast before AWS credentials run out' (Until 45 { One '^Warning: AWS session: \dm left' }); Shot 'aws-toast'
+Click_ '^Warning: AWS session'; Check 'a click opens the panel at Context' (Until 5 { One '^Copy aws sso login|^shop-dev$' })
+$s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
 Click_ '^Run a command$'; Run_ "cd '$work'"; Check 'and back' (Until 10 { One 'lcc work$' })
 
 # The keys everyone knows
@@ -228,6 +254,12 @@ if ($image) {
 } elseif ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Check 'containers could be tested' $false
 } else { Write-Host "SKIP  containers: $(if (Get-Command docker -ErrorAction Ignore) { 'no image on this machine' } else { 'no Docker' })" }
 Close_
+
+# The shortcut, from the program that has the keyboard.
+function Shortcut { foreach ($k in 0x11, 0x12, 0x10, 0x4C) { [U]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; foreach ($k in 0x4C, 0x10, 0x12, 0x11) { [U]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -m 600 }
+Calm; $typing = Front; Shortcut
+Check 'Ctrl+Alt+Shift+L opens the panel' (Until 3 { (Shape_).H -gt 150 }); Check 'with the keyboard in it' ((Front) -eq 'Localhost Control Center') (Front)
+Key 27; Check 'Esc closes it' (Until 3 { Small }); Check 'and gives the keyboard back' (Has $typing) "'$typing' <- '$(Front)'"
 
 # Moving
 Drag ($bounds.Width - 40) 400 'dragging'; $s = Shape_; Shot 'right'

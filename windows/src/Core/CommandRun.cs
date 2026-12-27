@@ -189,6 +189,22 @@ public sealed partial class CommandRun
         }
     }
 
+    /// The console window of a process: a console's own, or in Windows Terminal a hidden one
+    /// that the terminal's window owns. Zero when it has none.
+    public static nint ConsoleWindowOf(int pid)
+    {
+        lock (Consoles)
+        {
+            if (!AttachConsole(pid)) return 0;
+            // A Ctrl-C in that console meanwhile is not for the app.
+            SetConsoleCtrlHandler(0, true);
+            var window = GetConsoleWindow();
+            FreeConsole();
+            SetConsoleCtrlHandler(0, false);
+            return window;
+        }
+    }
+
     /// While it runs, the app's end is its end as well.
     void EndWithApp(bool ends)
     {
@@ -211,6 +227,8 @@ public sealed partial class CommandRun
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool FreeConsole();
+    [LibraryImport("kernel32.dll")]
+    private static partial nint GetConsoleWindow();
     [LibraryImport("kernel32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool SetConsoleCtrlHandler(nint handler, [MarshalAs(UnmanagedType.Bool)] bool add);
