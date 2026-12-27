@@ -74,6 +74,7 @@ static class Program
         menu.Items.Clear();
         menu.Items.Add(new Forms.ToolStripMenuItem("Open Panel", null, (_, _) => widget.SetOpen(true)) { ShortcutKeyDisplayString = model.Settings.Value.PanelKey ? "Ctrl+Alt+Shift+L" : null });
         menu.Items.Add("Run Command…", null, (_, _) => { widget.SetOpen(true); widget.Panel.RunView.Open(); });
+        menu.Items.Add("New Worktree…", null, (_, _) => { widget.SetOpen(true); model.StartWorktreeHere(); });
         var position = new Forms.ToolStripMenuItem("Position");
         foreach (var (edge, title) in ((Edge, string)[])[(Edge.Home, "Top Center"), (Edge.Left, "Left Edge"), (Edge.Right, "Right Edge"), (Edge.Bottom, "Bottom Edge"), (Edge.Top, "Top Edge")])
             position.DropDownItems.Add(new Forms.ToolStripMenuItem(title, null, (_, _) => widget.MoveTo(edge)) { Checked = model.Settings.Value.Place.Edge == edge });

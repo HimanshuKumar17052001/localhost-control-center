@@ -205,6 +205,15 @@ Click_ '^Failed: Start-Sleep failed'; Check 'a click on it opens the panel at th
 Check 'without the keyboard' (Has $typing) "'$typing' -> '$(Front)'"
 Press '^Close the run box$'
 Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes, read once the panel is open' (Until 30 { One '^1 changed$' })
+# Making and removing worktrees
+Press '^New worktree$'; Check 'the + opens a form' (Until 10 { One '^Branch name$' })
+Type_ 'Branch name' 'feat/pay'; Check 'the folder follows the branch' (Until 5 { (Value '^Folder$') -match 'repo-feat-pay$' }) (Value '^Folder$')
+Press '^Create the worktree$'; Check 'a worktree is made' (Until 60 { One '^feat/pay$' }); Check 'beside the others' (Test-Path "$work\repo-feat-pay"); Shot 'new-worktree'
+Press '^Remove feat/login$'; Check 'one with changes stays' (Until 30 { One 'has 1 uncommitted file' }); Press '^Dismiss$'
+Press '^Lock feat/pay'; Check 'a lock' (Until 15 { One '^Locked$' }); Press '^Remove feat/pay$'; Check 'a locked one stays' (Until 30 { One 'is locked' }); Press '^Dismiss$'; Press '^Unlock feat/pay$'
+Press '^Remove feat/pay$'; Check 'it asks first' (Until 30 { One '^Remove feat/pay now$' }); Shot 'remove-worktree'; Start-Sleep 1
+Press '^Remove feat/pay now$'; Check 'to the Recycle Bin' (Until 60 { -not (Test-Path "$work\repo-feat-pay") -and (One 'Moved feat/pay to the Recycle Bin') })
+Check 'the branch stays' ((git -C $repo branch --list feat/pay) -match 'feat/pay')
 Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Check 'with its folder' ([bool](One '^repo-login$')); Shot 'worktrees-agents'
 Click_ "^Show Claude Code's window$"; Check "Show brings the agent's window forward" (Until 5 { (Front) -match 'claude' }) (Front); Shot 'agent-window'
 Get-Process claude -ErrorAction Ignore | Stop-Process -ErrorAction Ignore; Stop-Process -Id $agent.Id -ErrorAction Ignore; Calm

@@ -40,6 +40,7 @@ sealed partial class Panel : Grid
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition());
         run = new RunView(model, keyboard) { Visibility = Visibility.Collapsed };
+        worktreeKeyboard = keyboard;
 
         var bar = new Grid { Height = 36, Background = Brushes.Transparent, Cursor = Cursors.SizeAll, ToolTip = "Drag to move" };
         var start = Ui.IconButton("\uE756", "Run a command", () => run.Toggle());
@@ -70,8 +71,10 @@ sealed partial class Panel : Grid
         Update();
         Dispatcher.BeginInvoke(() =>
         {
+            // The header is the section's first button, or in a line with its own buttons.
             foreach (var section in sections.Children.OfType<StackPanel>())
-                if (section.Visibility == Visibility.Visible && section.Children.OfType<Button>().FirstOrDefault() is { } header && AutomationProperties.GetName(header).EndsWith(" " + title, StringComparison.Ordinal))
+                if (section.Visibility == Visibility.Visible && section.Children.OfType<FrameworkElement>().Select(part => part as Button ?? (part as System.Windows.Controls.Panel)?.Children.OfType<Button>().FirstOrDefault()).FirstOrDefault(button => button is not null) is { } header
+                    && AutomationProperties.GetName(header).EndsWith(" " + title, StringComparison.Ordinal))
                 {
                     section.BringIntoView();
                     return;

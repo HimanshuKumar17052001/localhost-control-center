@@ -78,7 +78,7 @@ sealed partial class Widget : Window
         PreviewMouseLeftButtonUp += Release;
         // The button's release never came (the screen locked, a dialog opened).
         LostMouseCapture += (_, _) => { if (carried) LetGo(false); pressed = false; };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !Panel.RunView.IsTyping) SetOpen(false); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !(Panel.RunView.IsTyping || Panel.IsTypingWorktree)) SetOpen(false); };
         SourceInitialized += (_, _) =>
         {
             handle = new WindowInteropHelper(this).Handle;
@@ -281,6 +281,7 @@ sealed partial class Widget : Window
     /// Nobody has used it for a while, and nothing would be lost if it started again: output
     /// in the run box is left for half an hour.
     public bool IsQuiet(TimeSpan quiet, bool asked) => !isOpen && !pressed && !carried && showing is null && waiting.Count == 0 && model.RunBox.Running == 0 && !Panel.RunView.HasText
+        && model.WorktreeBusy is null && model.WorktreeForm is null && model.RemovalAsked is null
         && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 ? quiet : TimeSpan.FromMinutes(30)));
 
     /// Out of sight while the next version starts.
@@ -414,7 +415,7 @@ sealed partial class Widget : Window
         if (over) { left = DateTime.MaxValue; return; }
         // Opened from the menu or the keyboard, it waits for the pointer to come first.
         if (left is null && !down) return;
-        if (menu || (Panel.RunView.IsTyping && !down)) { left = DateTime.MaxValue; return; }
+        if (menu || ((Panel.RunView.IsTyping || Panel.IsTypingWorktree) && !down)) { left = DateTime.MaxValue; return; }
         if (left == DateTime.MaxValue) left = DateTime.UtcNow;
         if (down || (DateTime.UtcNow - left!.Value).TotalSeconds >= CloseAfter) SetOpen(false);
     }
