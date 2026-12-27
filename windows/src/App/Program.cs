@@ -32,6 +32,8 @@ static class Program
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         using var model = new Model(app.Dispatcher, folder) { StartsWithWindows = () => StartsWithWindows, ToggleStartWithWindows = ToggleStart };
         var widget = new Widget(model);
+        // The welcome's first step: the same card as the menu's.
+        (model.HasShellHook, model.SetUpShellHook) = (() => model.HookIsSetUp, () => { widget.SetOpen(true); widget.Panel.ShowHookSetup(); });
         using var tray = new Forms.NotifyIcon { Text = Name, Visible = true };
         using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream) tray.Icon = new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize);
         var menu = tray.ContextMenuStrip = new Forms.ContextMenuStrip();
@@ -75,6 +77,7 @@ static class Program
         menu.Items.Add(new Forms.ToolStripMenuItem("Open Panel", null, (_, _) => widget.SetOpen(true)) { ShortcutKeyDisplayString = model.Settings.Value.PanelKey ? "Ctrl+Alt+Shift+L" : null });
         menu.Items.Add("Run Command…", null, (_, _) => { widget.SetOpen(true); widget.Panel.RunView.Open(); });
         menu.Items.Add("New Worktree…", null, (_, _) => { widget.SetOpen(true); model.StartWorktreeHere(); });
+        menu.Items.Add(model.HookIsSetUp ? "Remove PowerShell Hook…" : "Set Up PowerShell Hook…", null, (_, _) => { widget.SetOpen(true); widget.Panel.ShowHookSetup(); });
         var position = new Forms.ToolStripMenuItem("Position");
         foreach (var (edge, title) in ((Edge, string)[])[(Edge.Home, "Top Center"), (Edge.Left, "Left Edge"), (Edge.Right, "Right Edge"), (Edge.Bottom, "Bottom Edge"), (Edge.Top, "Top Edge")])
             position.DropDownItems.Add(new Forms.ToolStripMenuItem(title, null, (_, _) => widget.MoveTo(edge)) { Checked = model.Settings.Value.Place.Edge == edge });

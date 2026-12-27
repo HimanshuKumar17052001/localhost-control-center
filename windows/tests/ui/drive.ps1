@@ -180,6 +180,7 @@ Click_ '^Run a command$'
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
+Run_ 'python -m http.server 3000 --bind 127.0.0.1'; Check 'a taken port says who has it' (Until 60 { One '^Port 3000 is in use: python, running' }); Shot 'port-taken'; Press '^Dismiss$'
 Press '^Stop ping -n 90 127\.0\.0\.1$'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
 # Run on the bookmark: in the run box, in its folder, and no terminal window opens.
 Press '^Close the run box$'; Press '^Run ping .* here, in '
@@ -249,7 +250,36 @@ $other = Start-Process notepad -PassThru; Until 15 { $script:w = Get-Process -Id
 $s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }; Click_ '^Run a command$'; Stop-Process -Id $other.Id; Start-Sleep 1; Press '^Close the run box$'
 Check 'closed meanwhile, the next program gets the keyboard' (Has $typing) (Front)
 
+# Commands from PowerShell: an event sent as the hook sends it.
+$name = (Get-Content "$data\events.pipe" -Raw).Trim()
+function Send($json) { $p = New-Object IO.Pipes.NamedPipeClientStream('.', $name, [IO.Pipes.PipeDirection]::Out); $p.Connect(2000); $b = [Text.Encoding]::UTF8.GetBytes("$json`n"); $p.Write($b, 0, $b.Length); $p.Dispose() }
+Close_; Send ('{"type":"command_finished","command":"npm test","exit_code":1,"duration":12,"cwd":' + (ConvertTo-Json $work) + '}')
+Check 'a command from PowerShell shows a toast' (Until 10 { One '^Failed: npm failed, exit 1' }); Shot 'shell-toast'
+Click_ '^Failed: npm failed'; Check 'which opens Commands' (Until 5 { One '^Run npm test again in a new terminal window$' })
+Send '{"type":"command_finished","command":"kubectl delete pod web-1","exit_code":0,"duration":30}'
+Check 'a cluster change is for copying only' ((Until 10 { One '^Copy kubectl delete pod web-1$' }) -and -not (One '^Run kubectl delete pod web-1 again'))
+# Only on GitHub's throwaway machine: its own profile, never a person's.
+if ($env:GITHUB_ACTIONS -eq 'true') {
+  Press '^Clear the list of commands$'; Press '^Set up the PowerShell hook$'; Check 'the card shows the line' (Until 20 { One '^Add the line$' }); Shot 'hook-card'
+  Press '^Add the line$'; $profile5 = [Environment]::GetFolderPath('MyDocuments') + '\WindowsPowerShell\profile.ps1'
+  Check 'the line is in the profile' (Until 10 { (Test-Path $profile5) -and (Get-Content $profile5 -Raw) -match 'LocalhostControlCenter\\lcc\.ps1' })
+  powershell -NoLogo -NonInteractive -Command "Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = 'Completed'; StartExecutionTime = (Get-Date).AddSeconds(-11); EndExecutionTime = (Get-Date) }); `$null = prompt"
+  Check 'a real Windows PowerShell with that profile reports' (Until 15 { One '^Start-Sleep 11, done$' })
+}
+Close_
+
 # Ports and containers
+$s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
+$two = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '$a=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3101);$a.Start();$b=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3102);$b.Start();Start-Sleep 600'
+Check 'a program with two ports is one row' (Until 20 { One '^Show the ports of powershell$' }); Press '^Show the ports of powershell$'
+Check 'which opens to list them' (Until 5 { One '^Stop powershell on port 3102$' })
+Press '^Name port 3101$'; Type_ 'Name for port 3101' 'shop web'; Key 13; Check 'a port can be named' (Until 5 { One '^shop web$' }); Stop-Process -Id $two.Id
+# A stand-in kubectl that only listens, as a port-forward would.
+powershell -NoProfile -Command "Add-Type -OutputType ConsoleApplication -OutputAssembly '$work\bin\kubectl.exe' -TypeDefinition 'public static class P { public static void Main(string[] a) { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, int.Parse(a[2].Split(new[]{'':''})[0])); l.Start(); System.Threading.Thread.Sleep(600000); } }'"
+$pf = Start-Process "$work\bin\kubectl.exe" -ArgumentList 'port-forward', 'svc/fake', '3200:80' -WorkingDirectory $work -PassThru -WindowStyle Hidden
+Check 'a port-forward has its own row' (Until 20 { One '^Stop the port-forward to svc/fake$' })
+Close_; Stop-Process -Id $pf.Id; Check 'one that ends by itself says so' (Until 20 { One '^Failed: port-forward svc/fake :3200 stopped' }); Shot 'tunnel-toast'
+$s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Check 'and stays, with Restart' (Until 5 { One '^Restart port-forward svc/fake in a new terminal window$' })
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
 Start-Sleep 1; Click_ '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
 # GitHub's machine does not always have it running.
@@ -283,7 +313,11 @@ Drag ($bounds.Width - 40) 400 'dragging'; $s = Shape_; Shot 'right'
 Check 'it snaps to the right edge' ([Math]::Abs($area.Right - 6 - $s.R) -le 3 -and $s.H -gt $s.W) "right at $($s.R) of $($area.Right), $($s.W)x$($s.H)"
 To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 400; $s = Shape_; Shot 'right-panel'
 Check 'the panel stays on the screen there' ($s.R -le $area.Right -and $s.B -le $area.Bottom -and $s.T -ge 0 -and $s.W -gt 300) "$($s.L),$($s.T) $($s.W)x$($s.H)"; Close_
-Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
+# Again, as if the disk were almost full.
+$env:LCC_DISK_WARN_BELOW = '0.99'; Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
+Check 'a toast when the disk is almost full' (Until 90 { One '^Warning: Disk is almost full' }); Shot 'disk-toast'; Remove-Item Env:LCC_DISK_WARN_BELOW
+Click_ '^Warning: Disk is almost full'; Check 'with what to clean up, in its own section' (Until 10 { One '^Hide the disk warning until tomorrow$' }); Shot 'disk'
+Press '^Hide the disk warning until tomorrow$'; Close_; $s = Shape_
 Drag 300 ($area.Bottom - 20); $s = Shape_; Shot 'bottom'; Check 'it stays above the taskbar' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "bottom at $($s.B) of $($area.Bottom)"
 $s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Until 3 { $script:m = Shape_; [Math]::Abs($m.X - 620) -le 8 } | Out-Null; Check 'a drag carries it' ([Math]::Abs($m.X - 620) -le 8 -and [Math]::Abs($m.Y - 320) -le 8) "$($m.X),$($m.Y)"; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
 Drag 30 300; $s = Shape_; Check 'it snaps to the left edge' ([Math]::Abs($s.L - 6) -le 3) "left at $($s.L)"

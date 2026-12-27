@@ -93,26 +93,36 @@ sealed partial class Model
 
     /// The toast for a command of the run box that ended: when it failed and another
     /// program held the port it wanted, that says why, instead of only that it failed.
-    public async void SayFinished(Run run, Toast? toast)
+    public void SayFinished(Run run, Toast? toast)
+    {
+        if (run.State == RunState.Finished && run.Code != 0) SayWithPort(run.Command, run.Folder, run.Started, run.Code, toast);
+        else if (toast is not null) Say(toast);
+    }
+
+    /// The same for a command typed in a terminal, which the PowerShell hook reported. A
+    /// quick failure is sent only for this, with no toast of its own.
+    void SayFinished(CommandEvent command, Toast? toast)
+    {
+        if (command.ExitCode is not (0 or 130) && command.Folder is { } folder) SayWithPort(command.Command, folder, command.FinishedAt - TimeSpan.FromSeconds(command.Duration), command.ExitCode, toast);
+        else if (toast is not null) Say(toast);
+    }
+
+    async void SayWithPort(string command, string folder, DateTime started, int code, Toast? toast)
     {
         try
         {
-            if (run.State == RunState.Finished && run.Code != 0)
+            var clash = await Task.Run(() =>
             {
-                var (command, folder, started) = (run.Command, run.Folder, run.Started);
-                var clash = await Task.Run(() =>
-                {
-                    var hints = PortHints.For(command, name => Files.Small(System.IO.Path.Combine(folder, name), 1_000_000));
-                    return hints.Count == 0 ? null : PortClashes.Find(hints, PortTable.Scan(), started, Environment.ProcessId);
-                });
-                if (clash is not null)
-                {
-                    var said = PortClashes.Toast(clash, run.Code, DateTime.UtcNow);
-                    Say(said);
-                    // The panel is open: no toast, so the panel says it.
-                    if (IsOpen) { Notice = $"{said.Title}: {said.Detail}. It can be stopped in Ports."; Changed?.Invoke(); }
-                    return;
-                }
+                var hints = PortHints.For(command, name => Files.Small(System.IO.Path.Combine(folder, name), 1_000_000));
+                return hints.Count == 0 ? null : PortClashes.Find(hints, PortTable.Scan(), started, Environment.ProcessId);
+            });
+            if (clash is not null)
+            {
+                var said = PortClashes.Toast(clash, code, DateTime.UtcNow);
+                Say(said);
+                // The panel is open: no toast, so the panel says it.
+                if (IsOpen) { Notice = $"{said.Title}: {said.Detail}. It can be stopped in Ports."; Changed?.Invoke(); }
+                return;
             }
         }
         catch (Exception) { }

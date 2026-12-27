@@ -55,6 +55,7 @@ sealed partial class Model : IDisposable
         // It may have made a worktree, or changed files.
         RunBox.Finished += run => NoteRepo(run.Folder);
         RunBox.ClusterRefused += ClusterFound;
+        StartCommands(folder);
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await Read(), dispatcher);
         _ = Read();
     }
@@ -79,7 +80,9 @@ sealed partial class Model : IDisposable
         readsContext = true;
         try
         {
-            var (cluster, cloud) = await Task.Run(() => (Lcc.Kube.Current(Lcc.Kube.Paths(UserVariables.Get("KUBECONFIG"), Folders.Home)), Lcc.Aws.Read(Folders.Home, UserVariables.Get)));
+            // As the newest PowerShell has them, when the hook said so; else the user's own.
+            var (kubeconfig, profile) = (ShellEnv?.Kubeconfig ?? UserVariables.Get("KUBECONFIG"), ShellEnv?.AwsProfile);
+            var (cluster, cloud) = await Task.Run(() => (Lcc.Kube.Current(Lcc.Kube.Paths(kubeconfig, Folders.Home)), Lcc.Aws.Read(Folders.Home, name => name == "AWS_PROFILE" && profile is not null ? profile : UserVariables.Get(name))));
             // Drawn again only when something is new: a list being drawn again can't be read
             // by a screen reader at that moment.
             if (cluster == Cluster && cloud == Cloud) return;
@@ -209,6 +212,7 @@ sealed partial class Model : IDisposable
     public void Dispose()
     {
         timer.Stop();
+        StopCommands();
         RunBox.StopAll();
         docker.Dispose();
     }

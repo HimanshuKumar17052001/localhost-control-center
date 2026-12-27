@@ -8,10 +8,13 @@ sealed partial class Model
     /// The contexts of the kubeconfig, for Switch; read when the list opens.
     public List<KubeContext> Contexts { get; private set; } = [];
     public bool IsSwitching { get; private set; }
+    /// The kubeconfig the panel reads: the newest PowerShell's, else the user's own.
+    string? Kubeconfig => ShellEnv?.Kubeconfig ?? UserVariables.Get("KUBECONFIG");
 
     public async Task ReadContexts()
     {
-        try { Contexts = await Task.Run(() => Lcc.Kube.Load(Lcc.Kube.Paths(UserVariables.Get("KUBECONFIG"), Folders.Home))?.Contexts ?? []); }
+        var kubeconfig = Kubeconfig;
+        try { Contexts = await Task.Run(() => Lcc.Kube.Load(Lcc.Kube.Paths(kubeconfig, Folders.Home))?.Contexts ?? []); }
         catch (Exception) { Contexts = []; }
         Changed?.Invoke();
     }
@@ -21,7 +24,7 @@ sealed partial class Model
         if (IsSwitching) return;
         IsSwitching = true;
         Changed?.Invoke();
-        try { Notice = await KubeSwitch.To(name, UserVariables.Get("KUBECONFIG"), System.IO.Path.Combine(dataFolder, "guard")); }
+        try { Notice = await KubeSwitch.To(name, Kubeconfig, System.IO.Path.Combine(dataFolder, "guard")); }
         finally { IsSwitching = false; }
         await ReadContext();
         Changed?.Invoke();

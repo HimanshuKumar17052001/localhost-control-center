@@ -55,7 +55,7 @@ sealed partial class Panel : Grid
         Header = bar;
         Children.Add(bar);
 
-        foreach (var section in (UIElement[])[welcome, run, notice, disk, agents, worktrees, context, ports, containers, bookmarks]) sections.Children.Add(section);
+        foreach (var section in (UIElement[])[welcome, run, notice, disk, agents, worktrees, context, ports, containers, commands, bookmarks]) sections.Children.Add(section);
         scroller.Content = sections;
         sections.SizeChanged += (_, _) => Resized?.Invoke();
         SetRow(scroller, 1);
@@ -107,6 +107,7 @@ sealed partial class Panel : Grid
         DrawPorts();
         DrawDisk();
         DrawContainers();
+        DrawCommands();
         DrawBookmarks();
     }
 

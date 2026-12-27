@@ -59,10 +59,10 @@ sealed partial class Model
             return;
         }
         if (item is not CommandEvent command) return;
-        if (command.Quick) { QuickFailure?.Invoke(command); return; }
+        if (command.Quick) { QuickFailure?.Invoke(command); SayFinished(command, null); return; }
         Commands.Insert(0, command);
         if (Commands.Count > MaxCommands) Commands.RemoveRange(MaxCommands, Commands.Count - MaxCommands);
-        if (CommandEventReader.Toast(command) is { } toast) Say(toast);
+        SayFinished(command, CommandEventReader.Toast(command));
         Changed?.Invoke();
     }
 
