@@ -5,7 +5,7 @@ namespace Lcc.App;
 
 /// What the widget shows. Ports and containers are read off the window's thread, more
 /// often while the panel is open.
-sealed class Model : IDisposable
+sealed partial class Model : IDisposable
 {
     readonly Dispatcher dispatcher;
     readonly DispatcherTimer timer;
@@ -33,6 +33,10 @@ sealed class Model : IDisposable
     public string? Notice { get; set; }
     public HashSet<string> Busy { get; } = [];
     public event Action? Changed;
+    /// Something to say in a toast; shown only while the panel is closed.
+    public event Action<Toast>? Toasted;
+
+    public void Say(Toast toast) => Toasted?.Invoke(toast);
 
     public Model(Dispatcher dispatcher, string folder)
     {

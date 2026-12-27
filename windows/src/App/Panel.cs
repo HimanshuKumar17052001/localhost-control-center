@@ -10,7 +10,7 @@ namespace Lcc.App;
 /// The open panel: the header, the run box and the sections in one scrolling list. It is
 /// built again when what it shows has changed, and left alone otherwise, so a row keeps
 /// the pointer and the keyboard.
-sealed class Panel : Grid
+sealed partial class Panel : Grid
 {
     readonly Model model;
     readonly StackPanel sections = new() { Margin = new Thickness(8, 0, 8, 8), VerticalAlignment = VerticalAlignment.Top };
@@ -59,6 +59,22 @@ sealed class Panel : Grid
         forget.Tick += (_, _) => { forget.Stop(); asking = null; Update(); };
         model.Changed += Update;
         Update();
+    }
+
+    /// Opens a section, as a click on a toast about it asks, and scrolls to it.
+    public void Reveal(string title)
+    {
+        if (model.Settings.Value.Folded.Remove(title)) model.Settings.Save();
+        Update();
+        Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var section in sections.Children.OfType<StackPanel>())
+                if (section.Visibility == Visibility.Visible && section.Children.OfType<Button>().FirstOrDefault() is { } header && AutomationProperties.GetName(header).EndsWith(" " + title, StringComparison.Ordinal))
+                {
+                    section.BringIntoView();
+                    return;
+                }
+        }, DispatcherPriority.Loaded);
     }
 
     /// What all of it needs, without scrolling.

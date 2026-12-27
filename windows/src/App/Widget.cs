@@ -14,7 +14,7 @@ namespace Lcc.App;
 /// The widget: one transparent window of a fixed size, with one shape in it that is the
 /// pill at rest and the panel when open. Clicks on the transparent part go to whatever is
 /// below. It starts in the middle of the top edge and can be dragged to any other.
-sealed class Widget : Window
+sealed partial class Widget : Window
 {
     const double OpenAfter = 0.3, CloseAfter = 0.4, DragFrom = 5;
 
@@ -103,8 +103,10 @@ sealed class Widget : Window
             // Its output is there to be read.
             used = DateTime.UtcNow;
             // With the panel open, the command's row says it.
-            if (!isOpen && !hidden && !carried && Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took) is { } toast) Post(toast);
+            if (Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took) is { } toast) model.Say(toast);
         };
+        // With the panel open, the panel says it.
+        model.Toasted += toast => { if (!isOpen && !hidden && !carried) Post(toast); };
         Panel.Resized += () => Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
         DrawPill();
     }
@@ -197,7 +199,8 @@ sealed class Widget : Window
     {
         var grid = new Grid { Margin = new Thickness(12, 8, 12, 9) };
         foreach (var width in (GridLength[])[GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto]) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        var icon = Ui.Icon(toast.Failed ? "\uEA39" : "\uE73E", toast.Failed ? Ui.Red : Ui.Green, 14);
+        var (glyph, color) = toast.Kind switch { ToastKind.Failed => ("\uEA39", Ui.Red), ToastKind.Warning => ("\uE7BA", Ui.Amber), ToastKind.Info => ("\uE946", Ui.Blue), _ => ("\uE73E", Ui.Green) };
+        var icon = Ui.Icon(glyph, color, 14);
         (icon.VerticalAlignment, icon.Margin) = (VerticalAlignment.Top, new Thickness(0, 2, 10, 0));
         var lines = new StackPanel();
         lines.Children.Add(Ui.Text(toast.Title, 13, strong: true));
@@ -206,7 +209,7 @@ sealed class Widget : Window
         grid.Children.Add(lines.At(1));
         if (toast.Side is { } side)
         {
-            var words = Ui.Text(side, 12, toast.Failed ? Ui.Red : Ui.Quiet, strong: true);
+            var words = Ui.Text(side, 12, toast.Kind switch { ToastKind.Failed => Ui.Red, ToastKind.Warning => Ui.Amber, _ => Ui.Quiet }, strong: true);
             (words.VerticalAlignment, words.Margin) = (VerticalAlignment.Top, new Thickness(12, 0, 0, 0));
             grid.Children.Add(words.At(2));
         }
@@ -292,8 +295,10 @@ sealed class Widget : Window
         if (isOpen == open) return;
         if (open && showing is { } toast)
         {
-            // A toast opens the panel at its command, and the keyboard stays where it is.
-            Panel.RunView.Reveal(toast.Run);
+            // A toast opens the panel at its command or its section, and the keyboard stays
+            // where it is.
+            if (toast.Run is { } run) Panel.RunView.Reveal(run);
+            else if (toast.Section is { } section) Panel.Reveal(section);
             (showing, byHand) = (null, false);
         }
         isOpen = model.IsOpen = open;

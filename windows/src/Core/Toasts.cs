@@ -1,12 +1,16 @@
 namespace Lcc;
 
-/// A message below the bar about a command that ended while the panel was closed.
-public sealed record Toast(Guid Run, string Title, string? Side, string Detail, bool Failed)
+public enum ToastKind { Done, Failed, Warning, Info }
+
+/// A message below the bar about something that happened while the panel was closed. A
+/// click on it opens the panel at a command's output (`Run`) or at a section (`Section`).
+public sealed record Toast(string Title, string? Side, string Detail, ToastKind Kind, Guid? Run = null, string? Section = null)
 {
-    /// Long enough to read; a failure longer, since it asks for something.
-    public TimeSpan Duration => TimeSpan.FromSeconds(Failed ? 8 : 4);
+    public bool Failed => Kind == ToastKind.Failed;
+    /// Long enough to read; a failure or a warning longer, since it asks for something.
+    public TimeSpan Duration => TimeSpan.FromSeconds(Kind is ToastKind.Failed or ToastKind.Warning ? 8 : 4);
     /// What a screen reader says.
-    public string Spoken => $"{(Failed ? "Failed" : "Done")}: {Title}{(Side is null ? "" : $", {Side}")}. {Detail}";
+    public string Spoken => $"{Kind switch { ToastKind.Failed => "Failed: ", ToastKind.Done => "Done: ", ToastKind.Warning => "Warning: ", _ => "" }}{Title}{(Side is null ? "" : $", {Side}")}. {Detail}";
 }
 
 /// Which commands get a toast: the same rule as the Mac's. One that took 10 seconds or
@@ -23,8 +27,8 @@ public static class Toasts
         if (took < (failed ? FailedAfter : Long)) return null;
         var program = Program(command);
         return failed
-            ? new Toast(run, $"{program} failed", $"exit {code}", $"after {Words(took)}", true)
-            : new Toast(run, $"{program} is done", null, $"in {Words(took)}", false);
+            ? new Toast($"{program} failed", $"exit {code}", $"after {Words(took)}", ToastKind.Failed, run)
+            : new Toast($"{program} is done", null, $"in {Words(took)}", ToastKind.Done, run);
     }
 
     /// "npm" of `npm run build`, "pytest" of `& C:\tools\pytest.exe -q`. A variable set
