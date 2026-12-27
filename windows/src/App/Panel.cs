@@ -199,33 +199,6 @@ sealed partial class Panel : Grid
         Update();
     }
 
-    void DrawContainers()
-    {
-        var list = model.Containers;
-        containers.Visibility = list is null ? Visibility.Collapsed : Visibility.Visible;
-        if (list is null) return;
-        Draw(containers, $"{string.Join(',', model.Settings.Value.Folded)}|{asking}|{string.Join(',', model.Busy)}|{string.Join(';', list.Select(item => $"{item.Id},{item.State},{item.Status}"))}", () =>
-            Section(containers, "Containers", $"{list.Count(item => item.IsRunning)}/{list.Count}", () =>
-            {
-                if (list.Count == 0) Plain(containers, "\uE7B8", "No containers");
-                foreach (var item in list)
-                {
-                    var key = $"container {item.Id}";
-                    bool busy = model.Busy.Contains(item.Id);
-                    var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = item.IsRunning ? Ui.Green : item.NeedsAttention ? Ui.Red : Ui.Quiet };
-                    var actions = busy ? (UIElement[])[] : item.IsRunning
-                        ? asking == key + "restart"
-                            ? [Ui.Action("Restart it?", $"Restart {item.Name} now", () => { if (Confirmed) { asking = null; model.Do("restart", item); } }, "\uE72C", Ui.Amber)]
-                            : asking == key
-                            ? [Ui.Action("Stop it?", $"Stop {item.Name} now", () => { if (Confirmed) { asking = null; model.Do("stop", item); } }, "\uE71A", Ui.Red)]
-                            : [Ui.IconButton("\uE72C", $"Restart {item.Name}", () => Ask(key + "restart")), Ui.Action("Stop", $"Stop {item.Name}", () => Ask(key), "\uE71A", Ui.Red)]
-                        : [Ui.Action("Start", $"Start {item.Name}", () => model.Do("start", item), "\uE768", Ui.Green)];
-                    var portsText = item.Ports.Length == 0 ? "" : "  " + string.Join(" ", item.Ports.Select(port => $":{port}"));
-                    containers.Children.Add(Ui.Row(dot, 26, Ui.Text(item.Name), busy ? "Working…" : item.Status + portsText, null, actions));
-                }
-            }));
-    }
-
     /// Coding agents that run now, found by their processes.
     void DrawAgents()
     {
