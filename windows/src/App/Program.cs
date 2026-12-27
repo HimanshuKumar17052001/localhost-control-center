@@ -18,6 +18,8 @@ static class Program
 #endif
         // Another folder for its files, so a test does not touch the installed copy's.
         var folder = args is ["--data", var other, ..] ? System.IO.Path.GetFullPath(other) : System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalhostControlCenter");
+        // A report, and nothing else: also while the app runs.
+        if (Array.IndexOf(args, "--diagnose") >= 0) { Diagnose.Run(folder); return; }
         var lockName = "LocalhostControlCenter " + folder.ToLowerInvariant().Replace('\\', '/');
         var only = new System.Threading.Mutex(true, lockName, out bool first);
         if (!first) return;
@@ -70,7 +72,7 @@ static class Program
     static void Fill(Forms.ContextMenuStrip menu, Widget widget, Model model, Application app)
     {
         menu.Items.Clear();
-        menu.Items.Add("Open Panel", null, (_, _) => widget.SetOpen(true));
+        menu.Items.Add(new Forms.ToolStripMenuItem("Open Panel", null, (_, _) => widget.SetOpen(true)) { ShortcutKeyDisplayString = model.Settings.Value.PanelKey ? "Ctrl+Alt+Shift+L" : null });
         menu.Items.Add("Run Command…", null, (_, _) => { widget.SetOpen(true); widget.Panel.RunView.Open(); });
         var position = new Forms.ToolStripMenuItem("Position");
         foreach (var (edge, title) in ((Edge, string)[])[(Edge.Home, "Top Center"), (Edge.Left, "Left Edge"), (Edge.Right, "Right Edge"), (Edge.Bottom, "Bottom Edge"), (Edge.Top, "Top Edge")])
@@ -78,6 +80,12 @@ static class Program
         position.DropDownItems.Add(new Forms.ToolStripMenuItem("Or drag it there, along any edge") { Enabled = false });
         menu.Items.Add(position);
         menu.Items.Add(new Forms.ToolStripMenuItem("Start with Windows", null, (_, _) => ToggleStart()) { Checked = StartsWithWindows });
+        menu.Items.Add(new Forms.ToolStripMenuItem("Shortcut Ctrl+Alt+Shift+L", null, (_, _) =>
+        {
+            model.Settings.Value.PanelKey = !model.Settings.Value.PanelKey;
+            model.Settings.Save();
+            if (!widget.UsePanelKey(model.Settings.Value.PanelKey)) model.Notice = "Another program uses Ctrl+Alt+Shift+L.";
+        }) { Checked = model.Settings.Value.PanelKey });
         menu.Items.Add(new Forms.ToolStripMenuItem("Update Automatically", null, (_, _) => updates.ItsOwnWay = !updates.ItsOwnWay) { Checked = updates.ItsOwnWay });
         if (updates.Offered is { } offered) menu.Items.Add($"Update to {offered.Version}", null, async (_, _) => await updates.Install());
         menu.Items.Add(new Forms.ToolStripSeparator());

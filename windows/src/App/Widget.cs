@@ -84,14 +84,16 @@ sealed partial class Widget : Window
             handle = new WindowInteropHelper(this).Handle;
             Native.SetActivatable(handle, false);
             // WM_MOUSEACTIVATE: a click acts, but takes the keyboard only for the run box.
-            HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
+            HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint id, nint _, ref bool handled) =>
             {
-                if (message == 0x0312 && carried) { LetGo(false); ReleaseMouseCapture(); handled = true; }
+                if (message == 0x0312 && id == 1 && carried) { LetGo(false); ReleaseMouseCapture(); handled = true; }
+                if (message == 0x0312 && id == Native.PanelKey) { OpenByKeyboard(); handled = true; }
                 if (message != 0x21 || hasKeyboard) return 0;
                 handled = true;
                 return 3;
             });
             Settle(false);
+            UsePanelKey(model.Settings.Value.PanelKey);
         };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!carried) Settle(false); });
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(() => Settle(false));
@@ -285,7 +287,23 @@ sealed partial class Widget : Window
     public void StepAside(bool aside)
     {
         watch.IsEnabled = !aside;
+        // The next version needs the shortcut, too.
+        UsePanelKey(!aside && model.Settings.Value.PanelKey);
         if (aside) Hide(); else { Show(); Settle(false); }
+    }
+
+    /// Ctrl+Alt+Shift+L from any program. False when another program has it.
+    public bool UsePanelKey(bool on) => handle != 0 && Native.PanelShortcut(handle, on);
+
+    /// Opens the panel with the keyboard in it, at its first button; Esc gives it back. A
+    /// second press closes it.
+    void OpenByKeyboard()
+    {
+        if (hidden || carried) return;
+        if (isOpen) { SetOpen(false); return; }
+        SetOpen(true);
+        TakeKeyboard(true);
+        Dispatcher.BeginInvoke(() => Panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)), DispatcherPriority.Input);
     }
 
     /// `byHand`: a click or the menu, not the pointer alone.

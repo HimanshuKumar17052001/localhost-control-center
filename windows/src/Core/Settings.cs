@@ -25,6 +25,8 @@ public sealed class Settings
         /// Git's folders of the repositories commands ran in, the latest first.
         public List<string> Repos { get; set; } = [];
         public bool UpdatesItself { get; set; } = true;
+        /// Ctrl+Alt+Shift+L opens the panel from any program.
+        public bool PanelKey { get; set; } = true;
         /// A version that did not work here: it waits to be asked for.
         public string? SkippedVersion { get; set; }
         /// The welcome was closed, or this is not a new install: it doesn't come back. Null

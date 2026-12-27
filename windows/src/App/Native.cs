@@ -54,6 +54,17 @@ static partial class Native
     /// over for that long (WM_HOTKEY).
     public static void AskForEscape(nint window, bool on) { if (on) RegisterHotKey(window, 1, 0x4000, 27); else UnregisterHotKey(window, 1); }
 
+    public const int PanelKey = 2;
+
+    /// Ctrl+Alt+Shift+L, which opens the panel from any program. False when another program
+    /// has it.
+    public static bool PanelShortcut(nint window, bool on)
+    {
+        UnregisterHotKey(window, PanelKey);
+        // Control, Alt and Shift, and not again while it is held.
+        return !on || RegisterHotKey(window, PanelKey, 0x0001 | 0x0002 | 0x0004 | 0x4000, 0x4C);
+    }
+
     static string Kind(nint window)
     {
         var name = new char[64];
