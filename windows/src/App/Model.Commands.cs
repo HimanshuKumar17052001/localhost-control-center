@@ -46,7 +46,7 @@ sealed partial class Model
         ShellHook.Install(folder);
         shellEvents = new CommandEventServer(folder, item => dispatcher.BeginInvoke(() => Received(item)));
         CommandsProblem = shellEvents.Start();
-        _ = ReadHook(false);
+        dispatcher.BeginInvoke(() => _ = ReadHook(false));
     }
 
     void StopCommands() => shellEvents?.Dispose();

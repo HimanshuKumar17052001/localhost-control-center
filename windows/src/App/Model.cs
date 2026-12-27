@@ -36,7 +36,11 @@ sealed partial class Model : IDisposable
     /// Something to say in a toast; shown only while the panel is closed.
     public event Action<Toast>? Toasted;
 
-    public void Say(Toast toast) => Toasted?.Invoke(toast);
+    public void Say(Toast toast)
+    {
+        if (!dispatcher.CheckAccess()) { dispatcher.BeginInvoke(() => Say(toast)); return; }
+        Toasted?.Invoke(toast);
+    }
 
     public Model(Dispatcher dispatcher, string folder)
     {
@@ -57,7 +61,9 @@ sealed partial class Model : IDisposable
         RunBox.ClusterRefused += ClusterFound;
         StartCommands(folder);
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await Read(), dispatcher);
-        _ = Read();
+        // Once the window's thread runs: before, what a read finds would come back on another
+        // thread, where the panel can't be drawn and a toast is lost.
+        dispatcher.BeginInvoke(() => _ = Read());
     }
 
     public bool IsOpen
