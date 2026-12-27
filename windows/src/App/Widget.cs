@@ -78,7 +78,7 @@ sealed partial class Widget : Window
         PreviewMouseLeftButtonUp += Release;
         // The button's release never came (the screen locked, a dialog opened).
         LostMouseCapture += (_, _) => { if (carried) LetGo(false); pressed = false; };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !(Panel.RunView.IsTyping || Panel.IsTypingWorktree)) SetOpen(false); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !Panel.IsTyping) SetOpen(false); };
         SourceInitialized += (_, _) =>
         {
             handle = new WindowInteropHelper(this).Handle;
@@ -105,7 +105,7 @@ sealed partial class Widget : Window
             // Its output is there to be read.
             used = DateTime.UtcNow;
             // With the panel open, the command's row says it.
-            if (Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took) is { } toast) model.Say(toast);
+            model.SayFinished(run, Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took));
         };
         // With the panel open, the panel says it.
         model.Toasted += toast => { if (!isOpen && !hidden && !carried) Post(toast); };
@@ -239,7 +239,7 @@ sealed partial class Widget : Window
         bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
         bool production = model.Cluster is { } named && model.IsProduction(named.Name);
         // Built again only when it shows something else: a screen reader may be reading it.
-        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.ContainersNeedAttention}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}";
+        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.ContainersNeedAttention}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}|{(model.DiskShows ? model.Disk?.PercentLabel : null)}";
         if (now == drawn) return;
         drawn = now;
         pill.Children.Clear();
@@ -255,6 +255,7 @@ sealed partial class Widget : Window
         if (model.Containers is { } containers)
             parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", model.ContainersNeedAttention ? Ui.Red : Ui.Ink));
         parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
+        if (model.DiskShows && model.Disk is { } low) parts.Add(Counter("\uEDA2", low.PercentLabel, Ui.Amber));
         if (model.RunBox.Running > 0) parts.Add(Counter("\uE756", model.RunBox.Running.ToString(), Ui.Green));
         for (int i = 0; i < parts.Count; i++)
         {
@@ -415,7 +416,7 @@ sealed partial class Widget : Window
         if (over) { left = DateTime.MaxValue; return; }
         // Opened from the menu or the keyboard, it waits for the pointer to come first.
         if (left is null && !down) return;
-        if (menu || ((Panel.RunView.IsTyping || Panel.IsTypingWorktree) && !down)) { left = DateTime.MaxValue; return; }
+        if (menu || (Panel.IsTyping && !down)) { left = DateTime.MaxValue; return; }
         if (left == DateTime.MaxValue) left = DateTime.UtcNow;
         if (down || (DateTime.UtcNow - left!.Value).TotalSeconds >= CloseAfter) SetOpen(false);
     }

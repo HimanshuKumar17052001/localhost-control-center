@@ -87,6 +87,7 @@ static class Program
             model.Settings.Save();
             if (!widget.UsePanelKey(model.Settings.Value.PanelKey)) model.Notice = "Another program uses Ctrl+Alt+Shift+L.";
         }) { Checked = model.Settings.Value.PanelKey });
+        menu.Items.Add(new Forms.ToolStripMenuItem("Warn When Disk Is Almost Full", null, (_, _) => model.WarnsDisk = !model.WarnsDisk) { Checked = model.WarnsDisk });
         menu.Items.Add(new Forms.ToolStripMenuItem("Update Automatically", null, (_, _) => updates.ItsOwnWay = !updates.ItsOwnWay) { Checked = updates.ItsOwnWay });
         if (updates.Offered is { } offered) menu.Items.Add($"Update to {offered.Version}", null, async (_, _) => await updates.Install());
         menu.Items.Add(new Forms.ToolStripSeparator());

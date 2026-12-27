@@ -17,7 +17,7 @@ sealed partial class Panel
     /// Gives the panel the keyboard, and back: for typing a port's name.
     public Action<bool> Keyboard { get; set; } = _ => { };
     /// Text is being typed: the panel stays open meanwhile, and Esc is the field's.
-    public bool IsTyping => RunView.IsTyping || naming is not null;
+    public bool IsTyping => RunView.IsTyping || naming is not null || IsTypingWorktree;
 
     void DrawPorts()
     {

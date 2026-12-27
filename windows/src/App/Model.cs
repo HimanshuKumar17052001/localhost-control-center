@@ -44,6 +44,7 @@ sealed partial class Model : IDisposable
         dataFolder = folder;
         Settings = new Settings(folder);
         DecideWelcome();
+        StartPortsAndDisk(folder);
         var guard = System.IO.Path.Combine(folder, "guard");
         RunBox = new RunBox(action => dispatcher.BeginInvoke(action), guard) { Prepare = () => GuardInstaller.Install(() => typeof(Model).Assembly.GetManifestResourceStream("guard.exe"), guard) };
         RunBox.Changed += () =>
@@ -68,7 +69,7 @@ sealed partial class Model : IDisposable
     public async Task Read()
     {
         timer.Interval = TimeSpan.FromSeconds(isOpen ? 3 : 10);
-        await Task.WhenAll(ReadPorts(), ReadContainersAndAlerts(), ReadContext(), ReadAgents(), ReadRepos(false));
+        await Task.WhenAll(ReadPorts(), ReadContainersAndAlerts(), ReadContext(), ReadAgents(), ReadRepos(false), ReadDisk());
         TickAws();
     }
 
@@ -173,7 +174,7 @@ sealed partial class Model : IDisposable
     {
         if (readsPorts) return;
         readsPorts = true;
-        try { Ports = await Task.Run(PortTable.Scan); }
+        try { Ports = await Task.Run(PortTable.Scan); NotePorts(Ports); }
         catch (Exception error) { Notice = $"Could not read the ports: {error.Message}"; }
         finally { readsPorts = false; }
         Changed?.Invoke();

@@ -35,6 +35,7 @@ sealed partial class Panel : Grid
     public Panel(Model model, Action<bool> keyboard)
     {
         this.model = model;
+        Keyboard = keyboard;
         Width = DockLayout.PanelWidth;
         Focusable = false;
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -54,7 +55,7 @@ sealed partial class Panel : Grid
         Header = bar;
         Children.Add(bar);
 
-        foreach (var section in (UIElement[])[welcome, run, notice, agents, worktrees, context, ports, containers, bookmarks]) sections.Children.Add(section);
+        foreach (var section in (UIElement[])[welcome, run, notice, disk, agents, worktrees, context, ports, containers, bookmarks]) sections.Children.Add(section);
         scroller.Content = sections;
         sections.SizeChanged += (_, _) => Resized?.Invoke();
         SetRow(scroller, 1);
@@ -104,6 +105,7 @@ sealed partial class Panel : Grid
         DrawWorktrees();
         DrawContext();
         DrawPorts();
+        DrawDisk();
         DrawContainers();
         DrawBookmarks();
     }

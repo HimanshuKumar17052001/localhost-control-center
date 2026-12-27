@@ -237,7 +237,7 @@ sealed partial class Panel
         form.PreviewMouseLeftButtonDown += (_, _) => { if (!IsTypingWorktree) worktreeKeyboard(true); };
         Typed(draft);
         worktreeKeyboard(true);
-        Dispatcher.BeginInvoke(() => { if (branchField is not null) Keyboard.Focus(branchField); }, DispatcherPriority.Input);
+        Dispatcher.BeginInvoke(() => { if (branchField is not null) System.Windows.Input.Keyboard.Focus(branchField); }, DispatcherPriority.Input);
         return form;
     }
 
@@ -268,7 +268,7 @@ sealed partial class Panel
         if (problem is null) { Done(); return; }
         foreach (var field in (TextBox[])[branchField, folderField]) field.IsReadOnly = false;
         (formProblem.Text, formProblem.Foreground) = (problem, Ui.Red);
-        Keyboard.Focus(branchField);
+        System.Windows.Input.Keyboard.Focus(branchField);
     }
 
     void Cancel()
