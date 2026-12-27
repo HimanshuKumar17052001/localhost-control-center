@@ -79,20 +79,28 @@ public sealed class PortBook
             .OrderByDescending(item => item.Value.LastSeen).Take(limit).Select(item => (item.Key, item.Value)).ToList();
     }
 
-    public void Save()
+    public void Save() => Snapshot()();
+
+    /// What is to be written, taken now, on the thread that changes the book; the writing
+    /// can then go elsewhere, while the book changes on.
+    public Action Snapshot()
     {
-        if (!canSave) return;
-        try
+        if (!canSave) return () => { };
+        var bytes = JsonSerializer.SerializeToUtf8Bytes(Value, Format);
+        return () =>
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            // Written beside it and moved, so a crash leaves the old one whole.
-            using (var file = File.Create(path + ".new"))
+            try
             {
-                JsonSerializer.Serialize(file, Value, Format);
-                file.Flush(true);
+                Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                // Written beside it and moved, so a crash leaves the old one whole.
+                using (var file = File.Create(path + ".new"))
+                {
+                    file.Write(bytes);
+                    file.Flush(true);
+                }
+                File.Move(path + ".new", path, true);
             }
-            File.Move(path + ".new", path, true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        };
     }
 }

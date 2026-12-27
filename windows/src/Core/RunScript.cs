@@ -8,41 +8,43 @@ namespace Lcc;
 /// first on the PATH and check what is really called, also by scripts. Several lines run
 /// in order, each shown before its output, and the first that fails ends the run: what
 /// follows `cd build` must not run elsewhere.
-static class RunScript
+public static class RunScript
 {
     /// Text between these is for the app. The key is new for every run and only the shell
     /// has it, so nothing a command prints is taken for a mark.
     public const char Mark = '\x01';
 
-    public const string Text = """
-        $ErrorActionPreference = 'Continue'
-        $ProgressPreference = 'SilentlyContinue'
-        try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
-        if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }
-        $lcc = @{ command = $env:LCC_RUN_COMMAND; folder = $env:LCC_RUN_FOLDER; guard = $env:LCC_RUN_GUARD; key = $env:LCC_RUN_KEY; tools = $env:LCC_RUN_TOOLS -split ' '; code = 0 }
-        Remove-Item Env:LCC_RUN_* -ErrorAction Ignore
-        $lcc.mark = { param($text) [Console]::Out.Write("$([char]1)lcc:$($lcc.key):$text$([char]1)`n"); [Console]::Out.Flush() }
-        try { Set-Location -LiteralPath $lcc.folder -ErrorAction Stop } catch { & $lcc.mark 'folder'; exit 1 }
-
+    /// Reads the command, with the aliases of the profile, and says whether it is to run:
+    /// `$lcc.verdict` is 'cluster' or 'unchecked' when not. Needs `$lcc.command`, `.guard`
+    /// and `.tools`.
+    public const string Check = """
         $lcc.check = Join-Path $lcc.guard 'guard.exe'
-        if (-not (Test-Path -LiteralPath $lcc.check)) { & $lcc.mark 'unchecked'; exit 1 }
-        $lcc.tokens = $null; $lcc.errors = $null
-        $lcc.tree = [System.Management.Automation.Language.Parser]::ParseInput($lcc.command, [ref]$lcc.tokens, [ref]$lcc.errors)
-        # What Get-Command finds at a path is called without being looked up again.
-        if ($lcc.command -match 'get-command|gcm' -and $lcc.command -match "[\\/]($($lcc.tools -join '|'))") { & $lcc.mark 'cluster'; exit 1 }
-        foreach ($call in $lcc.tree.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
-            $words = @($call.CommandElements | ForEach-Object { if ($_ -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $_.Value } else { $_.Extent.Text } })
-            for ($i = 0; $i -lt 10 -and ($alias = Get-Alias -Name $words[0] -ErrorAction Ignore); $i++) { $words[0] = $alias.Definition }
-            # A path in a variable cannot be read here, and Start-Process asks nobody.
-            if ($words[0] -eq 'Start-Process' -and $lcc.command -match ($lcc.tools -join '|') -and @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] }).Count) { & $lcc.mark 'cluster'; exit 1 }
-            if (($words -join ' ') -match ($lcc.tools -join '|')) {
-                # Not a 0 left over from the profile, should the check not start.
-                $global:LASTEXITCODE = -1
-                & $lcc.check --check @words
-                if ($LASTEXITCODE -eq 3) { & $lcc.mark 'cluster'; exit 1 }
-                if ($LASTEXITCODE -ne 0) { & $lcc.mark 'unchecked'; exit 1 }
+        # 'cluster' or 'unchecked' when it is not to run, else nothing.
+        $lcc.verdict = & {
+            if (-not (Test-Path -LiteralPath $lcc.check)) { return 'unchecked' }
+            $lcc.tokens = $null; $lcc.errors = $null
+            $lcc.tree = [System.Management.Automation.Language.Parser]::ParseInput($lcc.command, [ref]$lcc.tokens, [ref]$lcc.errors)
+            # What Get-Command finds at a path is called without being looked up again.
+            if ($lcc.command -match 'get-command|gcm' -and $lcc.command -match "[\\/]($($lcc.tools -join '|'))") { return 'cluster' }
+            foreach ($call in $lcc.tree.FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+                $words = @($call.CommandElements | ForEach-Object { if ($_ -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $_.Value } else { $_.Extent.Text } })
+                for ($i = 0; $i -lt 10 -and ($alias = Get-Alias -Name $words[0] -ErrorAction Ignore); $i++) { $words[0] = $alias.Definition }
+                # A path in a variable cannot be read here, and Start-Process asks nobody.
+                if ($words[0] -eq 'Start-Process' -and $lcc.command -match ($lcc.tools -join '|') -and @($call.CommandElements | Where-Object { $_ -is [System.Management.Automation.Language.VariableExpressionAst] }).Count) { return 'cluster' }
+                if (($words -join ' ') -match ($lcc.tools -join '|')) {
+                    # Not a 0 left over from the profile, should the check not start.
+                    $global:LASTEXITCODE = -1
+                    & $lcc.check --check @words | Out-Null
+                    if ($LASTEXITCODE -eq 3) { return 'cluster' }
+                    if ($LASTEXITCODE -ne 0) { return 'unchecked' }
+                }
             }
         }
+        """;
+
+    /// The stand-ins first on the PATH, and in the way of a tool that is called by its full
+    /// path, for as long as the command runs. Needs `$lcc.guard` and `.tools`.
+    public const string Guard = """
         # The stand-ins first on the PATH as it is now: the profile, a line before or a tool
         # such as mise may have changed it. Only for what is installed, so nothing looks
         # installed that is not.
@@ -76,11 +78,10 @@ static class RunScript
             $found.Command = $lcc.standIns[$tool]
         }
 
-        & $lcc.mark 'start'
-        if ($lcc.errors.Count) {
-            $lcc.errors | ForEach-Object { [Console]::Error.WriteLine("Line $($_.Extent.StartLineNumber): $($_.Message)") }
-            & $lcc.mark "end:1:$($lcc.folder)"; exit 1
-        }
+        """;
+
+    /// The command in parts, one per line as typed at a prompt: `$lcc.parts`.
+    public const string Parts = """
         # Statements on one line are one part, as typed at a prompt.
         $lcc.parts = New-Object Collections.ArrayList
         $lcc.line = -1
@@ -88,6 +89,32 @@ static class RunScript
             $from = $statement.Extent.StartOffset; $to = $statement.Extent.EndOffset
             if ($statement.Extent.StartLineNumber -le $lcc.line) { $lcc.parts[$lcc.parts.Count - 1][1] = $to } else { [void]$lcc.parts.Add(@($from, $to)) }
             $lcc.line = $statement.Extent.EndLineNumber
+        }
+        """;
+
+    public const string Text = Prelude + "\n" + Check + "\n" + Refuse + "\n" + Guard + "\n" + Parts + "\n" + Run;
+
+    const string Prelude = """
+        $ErrorActionPreference = 'Continue'
+        $ProgressPreference = 'SilentlyContinue'
+        try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { }
+        if ($PSStyle) { $PSStyle.OutputRendering = 'PlainText' }
+        $lcc = @{ command = $env:LCC_RUN_COMMAND; folder = $env:LCC_RUN_FOLDER; guard = $env:LCC_RUN_GUARD; key = $env:LCC_RUN_KEY; tools = $env:LCC_RUN_TOOLS -split ' '; code = 0 }
+        Remove-Item Env:LCC_RUN_* -ErrorAction Ignore
+        $lcc.mark = { param($text) [Console]::Out.Write("$([char]1)lcc:$($lcc.key):$text$([char]1)`n"); [Console]::Out.Flush() }
+        try { Set-Location -LiteralPath $lcc.folder -ErrorAction Stop } catch { & $lcc.mark 'folder'; exit 1 }
+
+        """;
+
+    const string Refuse = """
+        if ($lcc.verdict) { & $lcc.mark $lcc.verdict; exit 1 }
+        """;
+
+    const string Run = """
+        & $lcc.mark 'start'
+        if ($lcc.errors.Count) {
+            $lcc.errors | ForEach-Object { [Console]::Error.WriteLine("Line $($_.Extent.StartLineNumber): $($_.Message)") }
+            & $lcc.mark "end:1:$($lcc.folder)"; exit 1
         }
         foreach ($part in $lcc.parts) {
             $lcc.text = $lcc.command.Substring($part[0], $part[1] - $part[0])

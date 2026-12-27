@@ -168,7 +168,7 @@ public static class Tunnels
 
     /// What runs the command line again in PowerShell: every word quoted, so nothing in it
     /// is read as PowerShell, and the program called with &.
-    public static string PowerShellCommand(string commandLine) => "& " + string.Join(' ', Argv(commandLine).Select(word => $"'{word.Replace("'", "''")}'"));
+    public static string PowerShellCommand(string commandLine) => "& " + string.Join(' ', Argv(commandLine).Select(PowerShellText.Quote));
 }
 
 /// Which tunnels ended by themselves, scan after scan. One the app stopped, or one the run

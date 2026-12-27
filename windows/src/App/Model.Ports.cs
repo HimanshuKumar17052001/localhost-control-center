@@ -47,7 +47,7 @@ sealed partial class Model
             {
                 bookSaved = now;
                 var saving = book;
-                _ = Task.Run(saving.Save);
+                _ = Task.Run(saving.Snapshot());
             }
             int before = tunnelWatch.Stopped.Count;
             var ended = tunnelWatch.Update(tunnels, pid => folders.GetValueOrDefault(pid).Folder, RunBox.Runs.Select(run => run.Command), now);
@@ -72,7 +72,7 @@ sealed partial class Model
     public void RestartTunnel(StoppedTunnel stopped)
     {
         var folder = stopped.Folder is { } old && Folders.Exists(old) ? old : Folders.Home;
-        if (Terminal.Open(Lcc.Tunnels.PowerShellCommand(stopped.Tunnel.CommandLine), folder) is { } problem) Notice = problem;
+        if (Terminal.Open(Lcc.Tunnels.PowerShellCommand(stopped.Tunnel.CommandLine), folder, System.IO.Path.Combine(dataFolder, "guard"), RunBox.Prepare) is { } problem) Notice = problem;
         else tunnelWatch.Dismiss(stopped);
         Changed?.Invoke();
     }
@@ -87,7 +87,7 @@ sealed partial class Model
     {
         if (book is null || !book.SetName(port, text)) return;
         var saving = book;
-        _ = Task.Run(saving.Save);
+        _ = Task.Run(saving.Snapshot());
         Changed?.Invoke();
     }
 

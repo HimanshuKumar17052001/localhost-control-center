@@ -2,10 +2,11 @@ namespace Lcc.App;
 
 /// A profile the hook's line can go in, what it says now, and why its shell would not run
 /// the hook (its execution policy), when it wouldn't.
-sealed record HookTarget(ProfileTarget Target, ProfileState State, string? Blocked)
+sealed record HookTarget(ProfileTarget Target, ProfileState State, string? Blocked, bool PolicyKnown)
 {
-    /// The line can go in, or a missing profile can be made with it.
-    public bool CanAdd => Blocked is null && State.Status is ProfileStatus.Missing or ProfileStatus.NotSetUp;
+    /// The line can go in, or a missing profile can be made with it: only once its shell
+    /// said that it runs scripts. A policy that could not be asked may be AllSigned.
+    public bool CanAdd => PolicyKnown && Blocked is null && State.Status is ProfileStatus.Missing or ProfileStatus.NotSetUp;
 }
 
 /// Commands typed in the user's own PowerShell windows, which the hook (lcc.ps1) reports:
@@ -16,7 +17,7 @@ sealed partial class Model
 
     CommandEventServer? shellEvents;
     string hookFolder = "";
-    bool readsHook;
+    bool readsHook, asksAgain;
     /// Execution policies, once asked: they rarely change, and asking takes a shell a moment.
     readonly Dictionary<string, string?> policies = new(StringComparer.OrdinalIgnoreCase);
 
@@ -49,6 +50,9 @@ sealed partial class Model
     }
 
     void StopCommands() => shellEvents?.Dispose();
+
+    /// Back after a new version that did not start: the hook finds this one's pipe again.
+    public void ResumeCommands() => shellEvents?.WriteName();
 
     void Received(object item)
     {
@@ -84,7 +88,8 @@ sealed partial class Model
     /// shell for its execution policy, which takes a moment.
     public async Task ReadHook(bool askPolicies)
     {
-        if (readsHook) return;
+        // Asked for policies while a read runs: after it, not never.
+        if (readsHook) { asksAgain |= askPolicies; return; }
         readsHook = true;
         if (askPolicies) { ChecksHook = true; Changed?.Invoke(); }
         var line = HookLine;
@@ -99,17 +104,20 @@ sealed partial class Model
                     string? policy = null;
                     if (askPolicies && !known.TryGetValue(target.Program, out policy)) asked[target.Program] = policy = ShellHook.Policy(target.Program);
                     else known.TryGetValue(target.Program, out policy);
-                    return new HookTarget(target, ProfileEditor.State(target.Path, line), ShellHook.Blocks(target.Shell, policy));
+                    var blocked = ShellHook.Blocks(target.Shell, policy) ?? (askPolicies && policy is null ? $"It could not be asked which scripts {target.Shell} runs here, so it is left out." : null);
+                    return new HookTarget(target, ProfileEditor.State(target.Path, line), blocked, policy is not null);
                 }).ToList();
                 return (list, asked);
             });
-            foreach (var (program, policy) in asked) policies[program] = policy;
+            // One that could not be asked is asked again next time.
+            foreach (var (program, policy) in asked) if (policy is not null) policies[program] = policy;
             Hook = targets;
         }
         // Only something more to show: the rest of the panel must not fail for it.
         catch (Exception) { }
         finally { (readsHook, ChecksHook) = (false, false); }
         Changed?.Invoke();
+        if (asksAgain) { asksAgain = false; await ReadHook(true); }
     }
 
     /// Adds the line to every profile it can go in, after a copy of each was saved. With
@@ -120,7 +128,7 @@ sealed partial class Model
         var done = new List<string>();
         foreach (var item in Hook)
         {
-            bool other = item.State.Status == ProfileStatus.OtherLine && replacing && item.Blocked is null;
+            bool other = item.State.Status == ProfileStatus.OtherLine && replacing && item.Blocked is null && item.PolicyKnown;
             if (!item.CanAdd && !other) continue;
             try
             {

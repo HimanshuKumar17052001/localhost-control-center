@@ -195,13 +195,12 @@ public sealed partial class CommandRun
     {
         lock (Consoles)
         {
-            if (!AttachConsole(pid)) return 0;
             // A Ctrl-C in that console meanwhile is not for the app.
             SetConsoleCtrlHandler(0, true);
-            var window = GetConsoleWindow();
-            FreeConsole();
-            SetConsoleCtrlHandler(0, false);
-            return window;
+            bool attached = false;
+            try { return (attached = AttachConsole(pid)) ? GetConsoleWindow() : 0; }
+            // Only a console it took: one of its own (a test's) stays.
+            finally { if (attached) FreeConsole(); SetConsoleCtrlHandler(0, false); }
         }
     }
 

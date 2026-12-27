@@ -27,23 +27,25 @@ public static class ShellHook
             var path = "$env:LOCALAPPDATA" + script[localAppData.TrimEnd('\\').Length..];
             return $"if (Test-Path -LiteralPath \"{path}\") {{ . \"{path}\" }}";
         }
-        var quoted = "'" + script.Replace("'", "''") + "'";
+        var quoted = PowerShellText.Quote(script);
         return $"if (Test-Path -LiteralPath {quoted}) {{ . {quoted} }}";
     }
 
-    /// The profiles of the shells that are installed, the ones for every host
-    /// (profile.ps1): they run in Windows Terminal, the console and VS Code's terminal
-    /// alike, where Microsoft.PowerShell_profile.ps1 runs in the console host only. Both
-    /// shells have their own. Documents is where Windows says it is, which may be in
-    /// OneDrive: PowerShell looks there too.
+    /// The profiles of the shells that are installed, the ones `$PROFILE` names
+    /// (Microsoft.PowerShell_profile.ps1), which Windows Terminal, the console and VS Code's
+    /// terminal all run. They run last, after profile.ps1: the line at their end comes
+    /// after a prompt that starship, oh-my-posh or posh-git set up there, as their guides
+    /// say, and posh-git still finds the prompt it expects. Both shells have their own.
+    /// Documents is where Windows says it is, which may be in OneDrive: PowerShell looks
+    /// there too.
     public static List<ProfileTarget> Targets(string? documents = null, string? pwsh = null, string? windowsPowerShell = null)
     {
         documents ??= Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
         windowsPowerShell ??= Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
         pwsh ??= CommandRun.FindShell() is var shell && Path.GetFileName(shell).Equals("pwsh.exe", StringComparison.OrdinalIgnoreCase) ? shell : null;
         var list = new List<ProfileTarget>();
-        if (pwsh is not null) list.Add(new ProfileTarget("PowerShell 7", Path.Combine(documents, "PowerShell", "profile.ps1"), pwsh));
-        list.Add(new ProfileTarget("Windows PowerShell", Path.Combine(documents, "WindowsPowerShell", "profile.ps1"), windowsPowerShell));
+        if (pwsh is not null) list.Add(new ProfileTarget("PowerShell 7", Path.Combine(documents, "PowerShell", "Microsoft.PowerShell_profile.ps1"), pwsh));
+        list.Add(new ProfileTarget("Windows PowerShell", Path.Combine(documents, "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"), windowsPowerShell));
         return list;
     }
 
@@ -135,11 +137,16 @@ public static class ShellHook
             $global:__lcc.send = {
                 param($line)
                 $name = $null
+                # Gone while the app isn't running; asked first, so $Error stays as it was.
+                if (-not [IO.File]::Exists($global:__lcc.file)) { return }
                 try { $name = [IO.File]::ReadAllText($global:__lcc.file).Trim() } catch { return }
                 if ($name -cnotmatch '^LocalhostControlCenter-[0-9a-f]{32}$') { return }
                 $pipe = $null
                 try {
-                    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::Out)
+                    # PowerShell 7 makes sure the pipe is the user's own, not one another user
+                    # made under that name after the app had gone.
+                    $pipe = if ($PSVersionTable.PSEdition -eq 'Core') { New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::Out, [System.IO.Pipes.PipeOptions]::CurrentUserOnly) }
+                        else { New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::Out) }
                     $pipe.Connect(50)
                     $bytes = [Text.Encoding]::UTF8.GetBytes($line + "`n")
                     $pipe.Write($bytes, 0, $bytes.Length)
@@ -229,10 +236,10 @@ public static class ShellHook
                 if ($resolved) { $event += ',"resolved":' + (& $state.json $resolved) }
                 & $state.send ($event + '}')
             }
-            $current = Get-Item function:prompt -ErrorAction Ignore
-            # Sourced again: the prompt is wrapped already, around the one it had.
-            if ($current -and $current.Definition -match 'lcc-prompt-wrapper') { $global:__lcc.inner = if ($old) { $old.inner } else { { 'PS> ' } } }
-            else {
+            # Wraps the prompt there is now, unless it is wrapped already.
+            $global:__lcc.wrap = {
+                $current = Get-Item function:prompt -ErrorAction Ignore
+                if ($current -and $current.Definition -match 'lcc-prompt-wrapper') { return }
                 $global:__lcc.inner = if ($current) { $current.ScriptBlock } else { { "PS $($executionContext.SessionState.Path.CurrentLocation)$('>' * ($nestedPromptLevel + 1)) " } }
                 function global:prompt {
                     # lcc-prompt-wrapper: Localhost Control Center (lcc.ps1)
@@ -250,6 +257,13 @@ public static class ShellHook
                     if ($lccOk) { $null = 0 } else { Write-Error 'lcc' -ErrorAction Ignore }
                 }
             }
+            $current = Get-Item function:prompt -ErrorAction Ignore
+            # Sourced again: the prompt is wrapped already, around the one it had.
+            if ($current -and $current.Definition -match 'lcc-prompt-wrapper') { $global:__lcc.inner = if ($old) { $old.inner } else { { 'PS> ' } } }
+            else { & $global:__lcc.wrap }
+            # Once the shell waits for its first command, the profiles are done: a prompt one
+            # of them set after this line (starship, oh-my-posh) is wrapped then.
+            try { $null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { try { & $global:__lcc.wrap } catch { } } } catch { }
         } catch { } }
-        """.Replace("<name file>", nameFile.Replace("'", "''"));
+        """.Replace("'<name file>'", PowerShellText.Quote(nameFile));
 }

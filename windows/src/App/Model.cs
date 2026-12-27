@@ -63,7 +63,7 @@ sealed partial class Model : IDisposable
     public bool IsOpen
     {
         get => isOpen;
-        set { isOpen = value; timer.Interval = TimeSpan.FromSeconds(value ? 3 : 10); if (value) _ = Read(); }
+        set { isOpen = value; timer.Interval = TimeSpan.FromSeconds(value ? 3 : 10); if (value) _ = Read(); else PanelClosed(); }
     }
 
     /// Each on its own: a Docker that does not answer must not hold up the ports.
@@ -130,7 +130,8 @@ sealed partial class Model : IDisposable
                 // With the panel closed, what was known of each worktree stays until it opens.
                 return details || repo is null ? repo : repo with { Worktrees = repo.Worktrees.Select(item => Last()?.Worktrees.FirstOrDefault(old => old.Path == item.Path && old.Head == item.Head) is { } old ? item with { Changed = old.Changed, MergedInto = old.MergedInto } : item).ToList() };
             }).OfType<Repo>().Where(repo => repo.HasLinked).ToList());
-            static string Key(List<Repo> list) => string.Join('\n', list.SelectMany(repo => repo.Worktrees.Select(item => $"{repo.CommonFolder}|{item}")));
+            // A lock without a reason is "", which a record writes as it writes null.
+            static string Key(List<Repo> list) => string.Join('\n', list.SelectMany(repo => repo.Worktrees.Select(item => $"{repo.CommonFolder}|{item}|{item.LockReason is not null}")));
             if (Key(repos) == Key(Repos)) return;
             Repos = repos;
         }
@@ -206,7 +207,8 @@ sealed partial class Model : IDisposable
     /// A new terminal window that runs the command in its folder, and stays open.
     public void RunInTerminal(string? command, string folder)
     {
-        if (Terminal.Open(command, folder) is { } problem) { Notice = problem; Changed?.Invoke(); }
+        // Checked there as in the run box, with the same stand-ins.
+        if (Terminal.Open(command, folder, System.IO.Path.Combine(dataFolder, "guard"), RunBox.Prepare) is { } problem) { Notice = problem; Changed?.Invoke(); }
     }
 
     public void Dispose()

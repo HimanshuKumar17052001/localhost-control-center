@@ -141,20 +141,29 @@ public sealed class CommandEventServer : IDisposable
         try { first = Create(candidate, true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or PlatformNotSupportedException) { return $"Could not listen for commands from PowerShell: {error.Message}"; }
         name = candidate;
-        try
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(nameFile)!);
-            File.WriteAllText(nameFile + ".new", candidate);
-            File.Move(nameFile + ".new", nameFile, true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        if (WriteName() is { } problem)
         {
             first.Dispose();
             name = null;
-            return $"Could not write {nameFile}: {error.Message}";
+            return problem;
         }
         _ = Task.Run(() => Listen(first));
         return null;
+    }
+
+    /// Writes the pipe's name where the hook reads it. Again after a new version that did
+    /// not work went away: it had written its own name there.
+    public string? WriteName()
+    {
+        if (name is null) return null;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(nameFile)!);
+            File.WriteAllText(nameFile + ".new", name);
+            File.Move(nameFile + ".new", nameFile, true);
+            return null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return $"Could not write {nameFile}: {error.Message}"; }
     }
 
     /// Only this user, for reading, writing and making the next instance.

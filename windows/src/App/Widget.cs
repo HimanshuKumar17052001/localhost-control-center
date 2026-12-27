@@ -94,6 +94,7 @@ sealed partial class Widget : Window
             });
             Settle(false);
             UsePanelKey(model.Settings.Value.PanelKey);
+            WorktreeRemoval.DialogOwner = handle;
         };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!carried) Settle(false); });
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(() => Settle(false));

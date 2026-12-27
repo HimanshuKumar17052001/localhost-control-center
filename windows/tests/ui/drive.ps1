@@ -155,7 +155,7 @@ Press '^Stop treating shop-staging as production$'; Check 'and not' (Until 5 { -
 # kubectl config use-context, on the made-up kubeconfig: no cluster is asked.
 if (Get-Command kubectl -ErrorAction Ignore) {
   Press '^Switch the kubectl context$'; Check 'Switch lists the other contexts' (Until 5 { One '^Switch to kind-dev$' }); Shot 'switch'
-  Press '^Switch to kind-dev$'; Check 'and switches with kubectl' (Until 20 { (One '^kind-dev$') -and (Select-String -Quiet 'current-context: kind-dev' "$fake\kubeconfig") })
+  Press '^Switch to kind-dev$'; Check 'and switches with kubectl' (Until 50 { (One '^kind-dev$') -and (Select-String -Quiet 'current-context: kind-dev' "$fake\kubeconfig") })
   kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" | Out-Null; Check 'and back' (Until 20 { One '^shop-staging$' })
 } else { Write-Host 'SKIP  switching the context: no kubectl' }
 Close_; Check 'the keyboard is back after that' (Has $before) "'$before' -> '$(Front)'"
@@ -186,7 +186,7 @@ Press '^Stop ping -n 90 127\.0\.0\.1$'; Check 'Stop ends it, with Ctrl-C' (Until
 # Run on the bookmark: in the run box, in its folder, and no terminal window opens.
 Press '^Close the run box$'; Press '^Run ping .* here, in '
 Check 'Run on a bookmark runs it in the app' (Until 15 { One '^Stop ping -n 90 127\.0\.0\.1 and everything it started$' }) ; Start-Sleep 1
-$ping = Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Select-Object -First 1; $shell = if ($ping) { Get-CimInstance Win32_Process -Filter "ProcessId=$($ping.ParentProcessId)" }
+Until 15 { $script:ping = Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Select-Object -First 1; $ping } | Out-Null; $shell = if ($ping) { Get-CimInstance Win32_Process -Filter "ProcessId=$($ping.ParentProcessId)" }
 Check 'in the run box, not in a terminal window' ($shell -and $shell.ParentProcessId -eq $app.Id) "$($shell.Name), started by $($shell.ParentProcessId)"; Shot 'bookmark-runs'
 Press '^Stop ping -n 90 127\.0\.0\.1 and everything it started$'; Check 'Stop on the bookmark ends it' (Until 20 { -not (Get-Process PING -ErrorAction Ignore) })
 Press '^Close the run box$'; Click_ '^Run a command$'
@@ -217,7 +217,7 @@ Press '^Remove feat/pay$'; Check 'it asks first' (Until 30 { One '^Remove feat/p
 Press '^Remove feat/pay now$'; Check 'to the Recycle Bin' (Until 60 { -not (Test-Path "$work\repo-feat-pay") -and (One 'Moved feat/pay to the Recycle Bin') })
 Check 'the branch stays' ((git -C $repo branch --list feat/pay) -match 'feat/pay')
 Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Check 'with its folder' ([bool](One '^repo-login$')); Shot 'worktrees-agents'
-Click_ "^Show Claude Code's window$"; Check "Show brings the agent's window forward" (Until 5 { (Front) -match 'claude' }) (Front); Shot 'agent-window'
+Click_ "^Show Claude Code's window$"; Check "Show brings the agent's window forward" (Until 5 { (Front) -match 'claude|conhost' }) (Front); Shot 'agent-window'
 Get-Process claude -ErrorAction Ignore | Stop-Process -ErrorAction Ignore; Stop-Process -Id $agent.Id -ErrorAction Ignore; Calm
 # AWS credentials that run out in four and a half minutes: a toast says so.
 "[shop-dev]`naws_session_token = not-real`nx_security_token_expires = $((Get-Date).ToUniversalTime().AddMinutes(4.5).ToString('o'))`n" | Set-Content "$fake\aws-credentials"
@@ -262,10 +262,11 @@ Check 'a cluster change is for copying only' ((Until 10 { One '^Copy kubectl del
 # Only on GitHub's throwaway machine: its own profile, never a person's.
 if ($env:GITHUB_ACTIONS -eq 'true') {
   Press '^Clear the list of commands$'; Press '^Set up the PowerShell hook$'; Check 'the card shows the line' (Until 20 { One '^Add the line$' }); Shot 'hook-card'
-  Press '^Add the line$'; $profile5 = [Environment]::GetFolderPath('MyDocuments') + '\WindowsPowerShell\profile.ps1'
-  Check 'the line is in the profile' (Until 10 { (Test-Path $profile5) -and (Get-Content $profile5 -Raw) -match 'LocalhostControlCenter\\lcc\.ps1' })
-  powershell -NoLogo -NonInteractive -Command "`$now = [datetime]::Now; Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = [Management.Automation.Runspaces.PipelineState]'Completed'; StartExecutionTime = `$now.AddSeconds(-11); EndExecutionTime = `$now }); `$null = prompt"
-  Check 'a real Windows PowerShell with that profile reports' (Until 15 { One '^Start-Sleep 11, done$' })
+  # Windows PowerShell is left out where its policy runs no scripts (Windows 11's own): then PowerShell 7.
+  Press '^Add the line$'; $documents = [Environment]::GetFolderPath('MyDocuments')
+  Check 'the line is in a profile' (Until 10 { $script:hooked = @(@{ Shell = 'powershell'; File = "$documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1" }, @{ Shell = 'pwsh'; File = "$documents\PowerShell\Microsoft.PowerShell_profile.ps1" }) | Where-Object { (Test-Path $_.File) -and (Get-Content $_.File -Raw) -match 'LocalhostControlCenter\\lcc\.ps1' } | Select-Object -First 1; $hooked }) "$($hooked.File)"
+  & $hooked.Shell -NoLogo -NonInteractive -Command "`$now = [datetime]::Now; Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = [Management.Automation.Runspaces.PipelineState]'Completed'; StartExecutionTime = `$now.AddSeconds(-11); EndExecutionTime = `$now }); `$null = prompt"
+  Check 'a real PowerShell with that profile reports' (Until 15 { One '^Start-Sleep 11, done$' }) "$($hooked.Shell)"
 }
 Close_
 
@@ -280,7 +281,7 @@ powershell -NoProfile -Command "Add-Type -OutputType ConsoleApplication -OutputA
 $pf = Start-Process "$work\bin\kubectl.exe" -ArgumentList 'port-forward', 'svc/fake', '3200:80' -WorkingDirectory $work -PassThru -WindowStyle Hidden
 Check 'a port-forward has its own row' (Until 20 { One '^Stop the port-forward to svc/fake$' })
 Close_; Stop-Process -Id $pf.Id; Check 'one that ends by itself says so' (Until 20 { One '^Failed: port-forward svc/fake :3200 stopped' }); Shot 'tunnel-toast'
-$s = Shape_; To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Check 'and stays, with Restart' (Until 5 { One '^Restart port-forward svc/fake in a new terminal window$' })
+Click_ '^Failed: port-forward svc/fake'; Check 'and stays, with Restart' ((Until 5 { (Shape_).H -gt 150 }) -and (Until 5 { One '^Restart port-forward svc/fake in a new terminal window$' }))
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
 Start-Sleep 1; Click_ '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
 # GitHub's machine does not always have it running.

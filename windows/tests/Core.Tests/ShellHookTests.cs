@@ -63,7 +63,7 @@ public class ShellHookTests
         Assert.AreEqual("""if (Test-Path -LiteralPath 'D:\it''s\lcc.ps1') { . 'D:\it''s\lcc.ps1' }""", ShellHook.ProfileLine(@"D:\it's", @"C:\Users\me\AppData\Local"));
         Assert.IsTrue(Line.All(char.IsAscii), "the same in every encoding a profile has");
         var targets = ShellHook.Targets("docs", @"C:\pwsh\pwsh.exe", @"C:\ps\powershell.exe");
-        CollectionAssert.AreEqual((string[])[Path.Combine("docs", "PowerShell", "profile.ps1"), Path.Combine("docs", "WindowsPowerShell", "profile.ps1")], targets.Select(item => item.Path).ToList());
+        CollectionAssert.AreEqual((string[])[Path.Combine("docs", "PowerShell", "Microsoft.PowerShell_profile.ps1"), Path.Combine("docs", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1")], targets.Select(item => item.Path).ToList());
         Assert.AreEqual("PowerShell 7", targets[0].Shell);
         Assert.IsNull(ShellHook.Blocks("pwsh", "RemoteSigned"));
         Assert.IsNotNull(ShellHook.Blocks("Windows PowerShell", "Restricted"));
@@ -259,7 +259,12 @@ public class ShellHookTests
                 Ran 'next dev --port 3000' 0.5; cmd /c exit 1; $null = prompt
                 . '{{Path.Combine(data, ShellHook.FileName).Replace("'", "''")}}'
                 $again = prompt
-                "[$first][$failed][$after][$again]"
+                # A prompt that a profile set after the hook's line, as starship does: wrapped
+                # once the shell is idle (here at once).
+                function global:prompt { 'starship> ' }
+                & $global:__lcc.wrap
+                $wrapped = prompt
+                "[$first][$failed][$after][$again][$wrapped][$((Get-Item function:prompt).Definition -match 'lcc-prompt-wrapper')]"
                 """;
             var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = data };
             foreach (var argument in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script]) start.ArgumentList.Add(argument);
@@ -268,7 +273,7 @@ public class ShellHookTests
             var errors = process.StandardError.ReadToEndAsync();
             Assert.IsTrue(process.WaitForExit(120_000), shell);
             Assert.AreEqual("", errors.Result.Trim(), $"{shell} printed nothing of its own");
-            Assert.AreEqual("[ok=True code=> ][ok=False code=4> ][4][ok=True code=1> ]", output.Result.Trim(), $"{shell}: the prompt it wraps, $? and $LASTEXITCODE are as they were, and sourcing it again changes nothing");
+            Assert.AreEqual("[ok=True code=> ][ok=False code=4> ][4][ok=True code=1> ][starship> ][True]", output.Result.Trim(), $"{shell}: the prompt it wraps, $? and $LASTEXITCODE are as they were, and sourcing it again changes nothing");
 
             var events = new List<object>();
             while (got.TryTake(out var item, events.Count < 6 ? 20_000 : 500)) events.Add(item);

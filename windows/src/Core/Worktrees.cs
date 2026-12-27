@@ -225,8 +225,9 @@ public static class Worktrees
                 return new(null, "Git took too long.", -1, true);
             }
             // Something it started may hold the pipes a moment longer.
-            Task.WaitAll([output, error], 2000);
-            return new(output.IsCompletedSuccessfully ? output.Result : "", error.IsCompletedSuccessfully ? error.Result : "", process.ExitCode, false);
+            try { Task.WaitAll([output, error], 2000); } catch (AggregateException) { }
+            // Output not read to its end is not known: empty would say "clean" or "merged".
+            return new(output.IsCompletedSuccessfully ? output.Result : null, error.IsCompletedSuccessfully ? error.Result : "", process.ExitCode, false);
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return new(null, error.Message, -1, false); }
     }

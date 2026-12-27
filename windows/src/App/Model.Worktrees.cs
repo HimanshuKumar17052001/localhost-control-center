@@ -23,7 +23,30 @@ sealed partial class Model
     /// "Creating feat/login…": one change at a time.
     public string? WorktreeBusy { get; private set; }
     /// VS Code and Cursor, where they are installed.
-    public List<(string Name, string Program)> EditorList => editors ??= Editors.Find();
+    /// Found off the window's thread, once: a folder of the PATH on a network drive that is
+    /// gone answers only after a long while.
+    public List<(string Name, string Program)> EditorList
+    {
+        get
+        {
+            if (editors is null && !findsEditors)
+            {
+                findsEditors = true;
+                Task.Run(() => Editors.Find()).ContinueWith(found => dispatcher.BeginInvoke(() => { editors = found.IsCompletedSuccessfully ? found.Result : []; Changed?.Invoke(); }), TaskScheduler.Default);
+            }
+            return editors ?? [];
+        }
+    }
+    bool findsEditors;
+
+    /// The panel closed: a question or a form left open there would wait unseen, and keep
+    /// the app from updating itself.
+    void PanelClosed()
+    {
+        if (RemovalAsked is null && WorktreeForm is null) return;
+        (RemovalAsked, WorktreeForm) = (null, null);
+        Changed?.Invoke();
+    }
 
     /// Opens the form for a repository; `start` is the branch it begins at, or else the one
     /// its own folder is on.

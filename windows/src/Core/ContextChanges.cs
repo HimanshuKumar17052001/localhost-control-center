@@ -20,9 +20,11 @@ public static class KubeSwitch
     /// Returns what went wrong.
     public static async Task<string?> To(string context, string? kubeconfig, string? standIns)
     {
-        if (FindKubectl(Environment.GetEnvironmentVariable("PATH") + ";" + UserVariables.Get("PATH"), standIns) is not { } kubectl) return "kubectl was not found on the PATH.";
+        // Off the window's thread: a folder of the PATH may be on a network drive.
+        if (await Task.Run(() => FindKubectl(Environment.GetEnvironmentVariable("PATH") + ";" + UserVariables.Get("PATH"), standIns)) is not { } kubectl) return "kubectl was not found on the PATH.";
         var start = new ProcessStartInfo(kubectl) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true, RedirectStandardInput = true, StandardErrorEncoding = new UTF8Encoding(false) };
-        foreach (var argument in (string[])["config", "use-context", context]) start.ArgumentList.Add(argument);
+        // After --, a name that starts with a dash is still a name.
+        foreach (var argument in (string[])["config", "use-context", "--", context]) start.ArgumentList.Add(argument);
         // The same files the panel reads.
         if (kubeconfig is not null) start.Environment["KUBECONFIG"] = kubeconfig; else start.Environment.Remove("KUBECONFIG");
         try
@@ -31,7 +33,8 @@ public static class KubeSwitch
             process.StandardInput.Close();
             var errors = process.StandardError.ReadToEndAsync();
             _ = process.StandardOutput.ReadToEndAsync();
-            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            // kubectl takes a while to start the first time on some PCs (on Arm, say).
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             try { await process.WaitForExitAsync(limit.Token); }
             catch (OperationCanceledException) { try { process.Kill(true); } catch (Exception) { } return "kubectl took too long."; }
             var message = (await errors).Trim();

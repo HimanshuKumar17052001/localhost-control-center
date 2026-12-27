@@ -296,7 +296,7 @@ sealed class RunView : Border
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(-4, 2, 0, 0) };
         if (no.Command.Length > 0) buttons.Children.Add(Ui.Quietly("Copy Command", "Copy the command", () => Panel.Copy(no.Command)));
         if (no.InTerminal) buttons.Children.Add(no.Command.Length > 0 && !ClusterRule.TextChanges(no.Command)
-            ? Ui.Quietly("Run in Terminal", "Run it in a new terminal window", () => { model.RunInTerminal(no.Command, Box.Folder); Box.Dismiss(); })
+            ? Ui.Quietly("Run in Terminal", "Run it in a new terminal window", () => { model.RunInTerminal(no.Command, no.Folder ?? Box.Folder); Box.Dismiss(); })
             : Ui.Quietly("Open Terminal Here", "Open a terminal in this folder", () => model.OpenTerminal(Box.Folder)));
         buttons.Children.Add(Ui.Quietly("Dismiss", "Dismiss", Box.Dismiss));
         var all = new StackPanel();

@@ -53,7 +53,7 @@ static class Program
             IsQuiet = asked => !menu.Visible && widget.IsQuiet(Updates.Quiet, asked),
             // One copy at a time: the next one needs the lock and the place on the screen.
             Leave = () => { tray.Visible = false; widget.StepAside(true); only.ReleaseMutex(); only.Dispose(); },
-            Return = () => { only = new System.Threading.Mutex(true, lockName); widget.StepAside(false); tray.Visible = true; },
+            Return = () => { only = new System.Threading.Mutex(true, lockName); widget.StepAside(false); model.ResumeCommands(); tray.Visible = true; },
             Quit = app.Shutdown,
         };
         widget.Show();

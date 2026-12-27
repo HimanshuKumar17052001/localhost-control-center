@@ -297,6 +297,8 @@ public sealed record Removal(Worktree Worktree)
     public bool HasOpenShell { get; init; }
     /// Why the folder could not go to the Recycle Bin, such as a network drive.
     public string? NoRecycleBin { get; init; }
+    /// Git's own folder for it (.git\worktrees\<name>) was not found.
+    public bool NoGitFolder { get; init; }
 
     /// Why it stays, with what to do about it. Null when it may be removed.
     public string? Refusal
@@ -305,6 +307,7 @@ public sealed record Removal(Worktree Worktree)
         {
             var name = Worktree.Title;
             if (Worktree.IsMain || Worktree.IsBare) return "This is the repository's own folder, not an extra worktree.";
+            if (NoGitFolder) return $"Git's own folder for {name} was not found, so nothing about it could be checked. Remove it with git.";
             if (Worktree.LockReason is { } reason) return $"{name} is locked{(reason.Length == 0 ? "" : $" ({reason})")}. Unlock it first.";
             if (Running.Count > 0) return $"{string.Join(" and ", Running)} {(Running.Count == 1 ? "is" : "are")} running in {name}. Stop {(Running.Count == 1 ? "it" : "them")} first.";
             if (HasOpenShell) return $"A terminal is open in {name}, and Windows can't move a folder that one is in. Close it, or go to another folder there, first.";
@@ -390,7 +393,9 @@ public static partial class WorktreeRemoval
         if (Worktrees.ParseList(listed.Output!).FirstOrDefault(item => item.Path.Equals(path, StringComparison.OrdinalIgnoreCase)) is not { } worktree) return (null, "Git no longer lists this worktree.");
         var (programs, shell) = Processes(path, known);
         var removal = new Removal(worktree) { Running = running.Concat(programs).Distinct().Take(3).ToList(), HasOpenShell = shell, NoRecycleBin = WhyNoRecycleBin(path) };
-        if (worktree.IsMain || worktree.IsBare || !AdminFolders(commonFolder).TryGetValue(path, out var admin)) return (removal, null);
+        if (worktree.IsMain || worktree.IsBare) return (removal, null);
+        // Without it nothing can be checked: not its commits, not a merge under way.
+        if (!AdminFolders(commonFolder).TryGetValue(path, out var admin)) return (removal with { NoGitFolder = true }, null);
         removal = removal with { Unfinished = UnfinishedWork(admin), HasSubmodules = Directory.Exists(Path.Combine(admin, "modules")) };
         if (!worktree.IsGone && Directory.Exists(path))
         {
@@ -499,6 +504,9 @@ public static partial class WorktreeRemoval
         catch (Exception error) when (error is ArgumentException or IOException) { return null; }
     }
 
+    /// The app's window, which owns what Windows may ask while it moves a folder.
+    public static nint DialogOwner { get; set; }
+
     /// Moves a folder to the Recycle Bin, quietly. Should Windows find it too big for the
     /// Recycle Bin, it asks before deleting it for good. Returns what went wrong. On a
     /// thread of its own, as the shell wants it (STA).
@@ -520,7 +528,8 @@ public static partial class WorktreeRemoval
         var from = Marshal.StringToHGlobalUni(Path.GetFullPath(folder) + "\0");
         try
         {
-            var operation = new FileOperation { Function = 3, From = from, Flags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000 };
+            // Its question, should it ask one, comes above the panel.
+            var operation = new FileOperation { Window = DialogOwner, Function = 3, From = from, Flags = 0x0040 | 0x0010 | 0x0004 | 0x0400 | 0x4000 };
             int code = SHFileOperationW(ref operation);
             if (Directory.Exists(folder))
                 return code == 0 && operation.Aborted == 0 ? "Windows left the folder where it is." : $"Windows could not move it to the Recycle Bin (0x{code:X}). A program may have a file open in it: close it and try again.";
