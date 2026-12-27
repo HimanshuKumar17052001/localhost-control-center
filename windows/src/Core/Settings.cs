@@ -3,7 +3,12 @@ using System.Text.Json;
 namespace Lcc;
 
 /// A command saved to run again, with its folder.
-public sealed record Bookmark(string Command, string Folder, string? Name = null);
+public sealed record Bookmark(string Command, string Folder, string? Name = null)
+{
+    /// The run box's shell found that it may change a cluster (behind an alias, say): from
+    /// then on it is for copying only.
+    public bool CopyOnly { get; init; }
+}
 
 /// What the app remembers, in one file that only holds what the user chose.
 public sealed class Settings
@@ -20,19 +25,26 @@ public sealed class Settings
         /// Git's folders of the repositories commands ran in, the latest first.
         public List<string> Repos { get; set; } = [];
         public bool UpdatesItself { get; set; } = true;
+        /// Ctrl+Alt+Shift+L opens the panel from any program.
+        public bool PanelKey { get; set; } = true;
         /// A version that did not work here: it waits to be asked for.
         public string? SkippedVersion { get; set; }
+        /// The welcome was closed, or this is not a new install: it doesn't come back. Null
+        /// until the first start decided it.
+        public bool? Welcomed { get; set; }
     }
 
     readonly string path;
     /// False while the file could not be read: saving would replace it.
     readonly bool canSave = true;
     public Data Value { get; } = new();
+    /// Nothing of the app's was here: a new install, or a test's own folder.
+    public bool IsNew { get; }
 
     public Settings(string folder)
     {
         path = Path.Combine(folder, "settings.json");
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) { IsNew = true; return; }
         try { Value = JsonSerializer.Deserialize<Data>(File.ReadAllText(path)) ?? new(); }
         catch (JsonException) { File.Copy(path, path + ".unreadable", true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { canSave = false; }

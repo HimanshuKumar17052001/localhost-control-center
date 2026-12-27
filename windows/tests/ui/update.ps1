@@ -4,7 +4,30 @@
 param([string]$Arch, [string]$Out)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-Add-Type 'using System; using System.Text; using System.Runtime.InteropServices; public static class F { [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder s, int n); }'
+Add-Type @'
+using System; using System.Text; using System.Runtime.InteropServices;
+public static class F {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
+  // On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer
+  // to update takes the keyboard (as in drive.ps1). Its window is hidden as it comes, and
+  // who had the keyboard has it again.
+  public static void HideTerminals() {
+    var thread = new System.Threading.Thread(() => {
+      IntPtr last = IntPtr.Zero; var kind = new StringBuilder(200);
+      for (;; System.Threading.Thread.Sleep(20)) {
+        var front = GetForegroundWindow(); kind.Clear(); GetClassName(front, kind, 200);
+        if (kind.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") { if (front != IntPtr.Zero) last = front; continue; }
+        ShowWindow(front, 0); SetForegroundWindow(last);
+      }
+    });
+    thread.IsBackground = true; thread.Start();
+  }
+}
+'@
 $work = Join-Path ([IO.Path]::GetTempPath()) 'lcc-update'; Remove-Item $work -Recurse -Force -ErrorAction Ignore
 $app = "$work\app\LocalhostControlCenter.exe"; $data = "$work\data"; $feed = "$work\feed"
 $null = New-Item -ItemType Directory -Force "$work\app", $feed, $Out
@@ -30,6 +53,7 @@ function Start_($settings = '{}') {
 }
 $env:LCC_UPDATE_FEED = $feed
 Build 'one' '0.0.1' 'yes'; Build 'two' '0.0.2' 'yes'; Build 'broken' '0.0.2' 'broken'; Build 'hangs' '0.0.2' 'hangs'
+[F]::HideTerminals()
 $notepad = Start-Process notepad -PassThru; Until 15 { (Front) -match 'Notepad' } | Out-Null; $before = Front
 
 Release 'two'; Start_

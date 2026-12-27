@@ -8,7 +8,7 @@ Every change keeps the same rules: nothing destructive runs without a deliberate
 
 **Mac, 0.9.0.** Ports, containers, coding agents (with approvals from the notch), git worktrees, commands and their toasts, bookmarks that run in the app, a run box, kubectl and AWS context, and a disk warning. The widget sits in the notch or at any edge of any screen; on a screen without a notch the app draws one. The app updates itself when nobody is using it. A new install opens with a short welcome.
 
-**Windows, preview 0.2.0.** The bar, ports, containers, the run box with toasts, kubectl and AWS context, worktrees and coding agents (status only), at any edge of any screen. It updates itself too.
+**Windows, preview 0.3.0.** What the Mac does, but approving an agent's requests: the bar at any edge of any screen, ports with tunnels and names, containers with alerts, the run box and bookmarks that run in it, commands from PowerShell with toasts, kubectl and AWS context with Switch, worktrees to make and remove, coding agents (status only), a disk warning and a welcome. It updates itself too.
 
 ## Next
 
@@ -31,6 +31,15 @@ Next:
 
 ### Windows
 
+Done in preview 0.3.0:
+
+- [x] Bookmarks that run in the app, with Stop on the bookmark, as on the Mac.
+- [x] Commands from PowerShell windows, with toasts, through a line in the profile that the app adds after a click.
+- [x] Creating, removing (to the Recycle Bin), locking and cleaning up worktrees; squash merges count as merged.
+- [x] Containers with Compose, CPU and memory, details and alerts.
+- [x] Ports grouped by program, tunnels with Restart, named ports, recently freed, port taken.
+- [x] Switch for the kubectl context, AWS expiry toasts, Show for agents, the disk warning, a welcome, Ctrl+Alt+Shift+L and `--diagnose`.
+
 Done in preview 0.2.0:
 
 - [x] kubectl and AWS context, read from their files.
@@ -41,9 +50,8 @@ Done in preview 0.2.0:
 Next:
 
 - [ ] Tests with several screens and with scaling above 100%.
-- [ ] Approving an agent's request from the bar.
-- [ ] Creating and removing worktrees.
-- [ ] Bookmarks that run from their row, with Stop on the bookmark, as on the Mac (today they fill the run box).
+- [ ] Approving an agent's request from the bar, and its state, through hooks as on the Mac.
+- [ ] The production check in PowerShell.
 
 ## Later
 

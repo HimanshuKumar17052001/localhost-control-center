@@ -14,7 +14,7 @@ namespace Lcc.App;
 /// The widget: one transparent window of a fixed size, with one shape in it that is the
 /// pill at rest and the panel when open. Clicks on the transparent part go to whatever is
 /// below. It starts in the middle of the top edge and can be dragged to any other.
-sealed class Widget : Window
+sealed partial class Widget : Window
 {
     const double OpenAfter = 0.3, CloseAfter = 0.4, DragFrom = 5;
 
@@ -78,20 +78,23 @@ sealed class Widget : Window
         PreviewMouseLeftButtonUp += Release;
         // The button's release never came (the screen locked, a dialog opened).
         LostMouseCapture += (_, _) => { if (carried) LetGo(false); pressed = false; };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !Panel.RunView.IsTyping) SetOpen(false); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && carried) { LetGo(false); e.Handled = true; } else if (e.Key == Key.Escape && isOpen && !e.Handled && !Panel.IsTyping) SetOpen(false); };
         SourceInitialized += (_, _) =>
         {
             handle = new WindowInteropHelper(this).Handle;
             Native.SetActivatable(handle, false);
             // WM_MOUSEACTIVATE: a click acts, but takes the keyboard only for the run box.
-            HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint _, nint _, ref bool handled) =>
+            HwndSource.FromHwnd(handle).AddHook((nint _, int message, nint id, nint _, ref bool handled) =>
             {
-                if (message == 0x0312 && carried) { LetGo(false); ReleaseMouseCapture(); handled = true; }
+                if (message == 0x0312 && id == 1 && carried) { LetGo(false); ReleaseMouseCapture(); handled = true; }
+                if (message == 0x0312 && id == Native.PanelKey) { OpenByKeyboard(); handled = true; }
                 if (message != 0x21 || hasKeyboard) return 0;
                 handled = true;
                 return 3;
             });
             Settle(false);
+            UsePanelKey(model.Settings.Value.PanelKey);
+            WorktreeRemoval.DialogOwner = handle;
         };
         DpiChanged += (_, _) => Dispatcher.BeginInvoke(() => { if (!carried) Settle(false); });
         Microsoft.Win32.SystemEvents.DisplaySettingsChanged += (_, _) => Dispatcher.BeginInvoke(() => Settle(false));
@@ -103,8 +106,10 @@ sealed class Widget : Window
             // Its output is there to be read.
             used = DateTime.UtcNow;
             // With the panel open, the command's row says it.
-            if (!isOpen && !hidden && !carried && Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took) is { } toast) Post(toast);
+            model.SayFinished(run, Toasts.For(run.Id, run.Command, run.State, run.Code, run.Took));
         };
+        // With the panel open, the panel says it.
+        model.Toasted += toast => { if (!isOpen && !hidden && !carried) Post(toast); };
         Panel.Resized += () => Dispatcher.BeginInvoke(Fit, DispatcherPriority.Loaded);
         DrawPill();
     }
@@ -197,7 +202,8 @@ sealed class Widget : Window
     {
         var grid = new Grid { Margin = new Thickness(12, 8, 12, 9) };
         foreach (var width in (GridLength[])[GridLength.Auto, new GridLength(1, GridUnitType.Star), GridLength.Auto]) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        var icon = Ui.Icon(toast.Failed ? "\uEA39" : "\uE73E", toast.Failed ? Ui.Red : Ui.Green, 14);
+        var (glyph, color) = toast.Kind switch { ToastKind.Failed => ("\uEA39", Ui.Red), ToastKind.Warning => ("\uE7BA", Ui.Amber), ToastKind.Info => ("\uE946", Ui.Blue), _ => ("\uE73E", Ui.Green) };
+        var icon = Ui.Icon(glyph, color, 14);
         (icon.VerticalAlignment, icon.Margin) = (VerticalAlignment.Top, new Thickness(0, 2, 10, 0));
         var lines = new StackPanel();
         lines.Children.Add(Ui.Text(toast.Title, 13, strong: true));
@@ -206,7 +212,7 @@ sealed class Widget : Window
         grid.Children.Add(lines.At(1));
         if (toast.Side is { } side)
         {
-            var words = Ui.Text(side, 12, toast.Failed ? Ui.Red : Ui.Quiet, strong: true);
+            var words = Ui.Text(side, 12, toast.Kind switch { ToastKind.Failed => Ui.Red, ToastKind.Warning => Ui.Amber, _ => Ui.Quiet }, strong: true);
             (words.VerticalAlignment, words.Margin) = (VerticalAlignment.Top, new Thickness(12, 0, 0, 0));
             grid.Children.Add(words.At(2));
         }
@@ -234,7 +240,7 @@ sealed class Widget : Window
         bool upright = layout.Edge is Edge.Left or Edge.Right && !carried;
         bool production = model.Cluster is { } named && model.IsProduction(named.Name);
         // Built again only when it shows something else: a screen reader may be reading it.
-        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.Containers?.Any(item => item.NeedsAttention)}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}";
+        var now = $"{slim && layout.Edge == Edge.Home && !carried}|{upright}|{production}|{model.Cluster?.ShortName}|{model.Containers?.Count(item => item.IsRunning)}/{model.Containers?.Count}|{model.ContainersNeedAttention}|{model.Ports?.Count(item => item.Owner != Lcc.Owner.System)}|{model.RunBox.Running}|{(model.DiskShows ? model.Disk?.PercentLabel : null)}";
         if (now == drawn) return;
         drawn = now;
         pill.Children.Clear();
@@ -248,8 +254,9 @@ sealed class Widget : Window
             parts.Add(dot);
         }
         if (model.Containers is { } containers)
-            parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", containers.Any(item => item.NeedsAttention) ? Ui.Red : Ui.Ink));
+            parts.Add(Counter("\uE7B8", $"{containers.Count(item => item.IsRunning)}/{containers.Count}", model.ContainersNeedAttention ? Ui.Red : Ui.Ink));
         parts.Add(Counter("\uEC05", model.Ports is { } ports ? ports.Count(item => item.Owner != Lcc.Owner.System).ToString() : "–", Ui.Ink));
+        if (model.DiskShows && model.Disk is { } low) parts.Add(Counter("\uEDA2", low.PercentLabel, Ui.Amber));
         if (model.RunBox.Running > 0) parts.Add(Counter("\uE756", model.RunBox.Running.ToString(), Ui.Green));
         for (int i = 0; i < parts.Count; i++)
         {
@@ -276,13 +283,31 @@ sealed class Widget : Window
     /// Nobody has used it for a while, and nothing would be lost if it started again: output
     /// in the run box is left for half an hour.
     public bool IsQuiet(TimeSpan quiet, bool asked) => !isOpen && !pressed && !carried && showing is null && waiting.Count == 0 && model.RunBox.Running == 0 && !Panel.RunView.HasText
-        && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 ? quiet : TimeSpan.FromMinutes(30)));
+        && model.WorktreeBusy is null
+        // A form or a question left in the panel waits half an hour, as output does.
+        && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 && model.WorktreeForm is null && model.RemovalAsked is null ? quiet : TimeSpan.FromMinutes(30)));
 
     /// Out of sight while the next version starts.
     public void StepAside(bool aside)
     {
         watch.IsEnabled = !aside;
+        // The next version needs the shortcut, too.
+        UsePanelKey(!aside && model.Settings.Value.PanelKey);
         if (aside) Hide(); else { Show(); Settle(false); }
+    }
+
+    /// Ctrl+Alt+Shift+L from any program. False when another program has it.
+    public bool UsePanelKey(bool on) => handle != 0 && Native.PanelShortcut(handle, on);
+
+    /// Opens the panel with the keyboard in it, at its first button; Esc gives it back. A
+    /// second press closes it.
+    void OpenByKeyboard()
+    {
+        if (hidden || carried) return;
+        if (isOpen) { SetOpen(false); return; }
+        SetOpen(true);
+        TakeKeyboard(true);
+        Dispatcher.BeginInvoke(() => Panel.MoveFocus(new TraversalRequest(FocusNavigationDirection.First)), DispatcherPriority.Input);
     }
 
     /// `byHand`: a click or the menu, not the pointer alone.
@@ -292,12 +317,19 @@ sealed class Widget : Window
         if (isOpen == open) return;
         if (open && showing is { } toast)
         {
-            // A toast opens the panel at its command, and the keyboard stays where it is.
-            Panel.RunView.Reveal(toast.Run);
+            // A toast opens the panel at its command or its section, and the keyboard stays
+            // where it is.
+            if (toast.Run is { } run) Panel.RunView.Reveal(run);
+            else if (toast.Section is { } section) Panel.Reveal(section);
+            model.AcknowledgeToast(toast);
             (showing, byHand) = (null, false);
         }
         isOpen = model.IsOpen = open;
         used = DateTime.UtcNow;
+        // A quick click elsewhere closes it, and one comes and goes in 60 ms. The press that
+        // opened it (the tray icon, a menu) is not one.
+        watch.Interval = TimeSpan.FromMilliseconds(open ? 40 : 100);
+        if (open) Native.Buttons();
         if (!open) TakeKeyboard(false);
         if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
         Shape(true);
@@ -388,11 +420,13 @@ sealed class Widget : Window
         }
         bool menu = HasMenu(clicked);
         if (over) { left = DateTime.MaxValue; return; }
-        // Opened from the menu or the keyboard, it waits for the pointer to come first.
-        if (left is null && !down) return;
-        if (menu || (Panel.RunView.IsTyping && !down)) { left = DateTime.MaxValue; return; }
+        // Opened from the menu, the keyboard or the welcome, it waits for the pointer to come
+        // first, or for a click elsewhere: a quick one comes and goes between two looks.
+        if (left is null && !down && !clicked) return;
+        if (menu || (Panel.IsTyping && !down)) { left = DateTime.MaxValue; return; }
+        if (left is null) { SetOpen(false); return; }
         if (left == DateTime.MaxValue) left = DateTime.UtcNow;
-        if (down || (DateTime.UtcNow - left!.Value).TotalSeconds >= CloseAfter) SetOpen(false);
+        if (down || (DateTime.UtcNow - left.Value).TotalSeconds >= CloseAfter) SetOpen(false);
     }
 
     // Moving

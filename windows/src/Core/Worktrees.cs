@@ -13,6 +13,9 @@ public sealed record Worktree(string Path, string? Head = null, string? Branch =
     public int? Changed { get; init; }
     /// The main branch it is merged into ("main", "origin/main"), or null.
     public string? MergedInto { get; init; }
+    /// Why it is locked ("" without a reason); null when it is not. A lock keeps it from
+    /// every cleanup, git's own included.
+    public string? LockReason { get; init; }
 }
 
 /// A repository with its worktrees.
@@ -55,7 +58,7 @@ public static class Worktrees
         if (list.Count == 0) return null;
         // Only a repository with worktrees is shown, so only then is more asked.
         if (!details || !list.Any(item => !item.IsMain && !item.IsBare)) return new Repo(commonFolder, list);
-        var targets = MainBranches(commonFolder, Ask);
+        var check = new MergeCheck(commonFolder, Ask);
         var read = list.Select((item, index) =>
         {
             // Each takes git a moment: a repository with very many is not read whole.
@@ -63,8 +66,7 @@ public static class Worktrees
             if (item.IsBare || item.IsGone || !Directory.Exists(item.Path)) return item with { IsGone = item.IsGone || (!item.IsBare && !Directory.Exists(item.Path)) };
             var changed = Ask(item.Path, "status", "--porcelain=v1", "-z", "--untracked-files=normal") is { } status ? CountChanges(status) : (int?)null;
             string? merged = null;
-            if (item.Branch is { } branch && item.Head is { } head && !targets.Any(target => target.Name == branch || target.Name == "origin/" + branch) && !IsUntouched(commonFolder, branch, head))
-                merged = targets.FirstOrDefault(target => Ask(commonFolder, "rev-list", "--max-count=1", head, "--not", target.Commit) is { } missing && missing.Trim().Length == 0).Name;
+            if (item.Branch is { } branch && item.Head is { } head && !check.IsMain(branch) && !IsUntouched(commonFolder, branch, head)) merged = Merged(check, head, () => slow);
             return item with { Changed = changed, MergedInto = merged };
         }).ToList();
         return new Repo(commonFolder, read) { Slow = slow };
@@ -86,6 +88,7 @@ public static class Worktrees
                 "HEAD" => last with { Head = value },
                 "branch" => last with { Branch = value.StartsWith("refs/heads/", StringComparison.Ordinal) ? value["refs/heads/".Length..] : value },
                 "bare" => last with { IsBare = true },
+                "locked" => last with { LockReason = value },
                 "prunable" => last with { IsGone = true },
                 _ => last,
             };
@@ -108,8 +111,24 @@ public static class Worktrees
         return count;
     }
 
+    /// Answers of the merge check, which never change for the same commits: a squash merge
+    /// takes git a few calls to find, so each is asked once.
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> Answers = new(StringComparer.OrdinalIgnoreCase);
+
+    static string? Merged(MergeCheck check, string head, Func<bool> slow)
+    {
+        var key = $"{check.CommonFolder}|{head}|{string.Join(',', check.Targets.Select(target => target.Commit))}";
+        if (Answers.TryGetValue(key, out var known)) return known.Length == 0 ? null : known;
+        var answer = check.Merged(head, thorough: false);
+        // A git that took too long said nothing: asked again next time.
+        if (check.WasSlow || slow()) return answer;
+        if (Answers.Count > 2000) Answers.Clear();
+        Answers[key] = answer ?? "";
+        return answer;
+    }
+
     /// The branches work is merged into, the remote's first.
-    static List<(string Name, string Commit)> MainBranches(string commonFolder, Func<string, string[], string?> git)
+    internal static List<(string Name, string Commit)> MainBranches(string commonFolder, Func<string, string[], string?> git)
     {
         var names = new List<string> { "main", "master", "develop" };
         if (git(commonFolder, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"])?.Trim() is { Length: > 0 } noted && noted.StartsWith("refs/remotes/origin/", StringComparison.Ordinal) && noted["refs/remotes/origin/".Length..] is var name && !names.Contains(name)) names.Add(name);
@@ -121,11 +140,11 @@ public static class Worktrees
 
     /// Still where it was made: nothing was committed on it, so a worktree made a minute ago
     /// is not "merged".
-    static bool IsUntouched(string commonFolder, string branch, string commit)
+    internal static bool IsUntouched(string commonFolder, string branch, string commit)
     {
         try
         {
-            var log = System.IO.Path.Combine(commonFolder, "logs", "refs", "heads", branch.Replace('/', '\\'));
+            var log = System.IO.Path.Combine(commonFolder, "logs", "refs", "heads", branch.Replace('/', System.IO.Path.DirectorySeparatorChar));
             if (!File.Exists(log)) return false;
             using var reader = new StreamReader(log);
             // "<old> <new> name <mail> time\tbranch: Created from main"
@@ -135,9 +154,12 @@ public static class Worktrees
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    static string Normal(string path)
+    /// Git writes C:/code/shop; Windows' own form is C:\code\shop. (On a Mac, where the
+    /// tests run too, a path stays as it is.)
+    internal static string Normal(string path)
     {
-        try { return System.IO.Path.GetFullPath(path.Trim().Replace('/', '\\')).TrimEnd('\\'); }
+        var separator = System.IO.Path.DirectorySeparatorChar;
+        try { var full = System.IO.Path.GetFullPath(path.Trim().Replace('/', separator)); return full.Length > 1 ? full.TrimEnd(separator) : full; }
         catch { return path.Trim(); }
     }
 
@@ -160,8 +182,21 @@ public static class Worktrees
 
     static string? Run(string folder, string[] arguments, out bool timedOut)
     {
-        timedOut = false;
-        if ((git ??= FindGit(Environment.GetEnvironmentVariable("PATH"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))) is not { } program) return null;
+        var result = Exec(folder, arguments);
+        timedOut = result.TimedOut;
+        return result.Ok ? result.Output : null;
+    }
+
+    /// git on a Mac, where the tests run as well: Windows' rules above are for Windows.
+    static string? FindOnPath(string name) => (Environment.GetEnvironmentVariable("PATH") ?? "").Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries)
+        .Where(System.IO.Path.IsPathFullyQualified).Select(folder => System.IO.Path.Combine(folder, name)).FirstOrDefault(File.Exists);
+
+    /// Runs git and gives everything it said. `timeout` in milliseconds; `extra` adds to its
+    /// environment; `mayFetch` lets a partial clone fetch what a checkout needs. It never
+    /// asks for anything: no terminal prompt, no credential window.
+    internal static GitResult Exec(string folder, string[] arguments, int timeout = 5000, IReadOnlyDictionary<string, string>? extra = null, bool mayFetch = false)
+    {
+        if ((git ??= OperatingSystem.IsWindows() ? FindGit(Environment.GetEnvironmentVariable("PATH"), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles)) : FindOnPath("git")) is not { } program) return new(null, "Git is not installed.", -1, false);
         var start = new ProcessStartInfo(program)
         {
             WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, RedirectStandardInput = true,
@@ -173,22 +208,45 @@ public static class Worktrees
         foreach (var name in start.Environment.Keys.Where(name => name.StartsWith("GIT_", StringComparison.OrdinalIgnoreCase)).ToList()) start.Environment.Remove(name);
         start.Environment["GIT_OPTIONAL_LOCKS"] = "0";
         start.Environment["GIT_TERMINAL_PROMPT"] = "0";
-        start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        // Git Credential Manager would open a sign-in window of its own.
+        start.Environment["GCM_INTERACTIVE"] = "never";
+        if (!mayFetch) start.Environment["GIT_NO_LAZY_FETCH"] = "1";
+        foreach (var (name, value) in extra ?? new Dictionary<string, string>()) start.Environment[name] = value;
         try
         {
             using var process = Process.Start(start);
-            if (process is null) return null;
+            if (process is null) return new(null, "Git did not start.", -1, false);
             process.StandardInput.Close();
             var output = process.StandardOutput.ReadToEndAsync();
-            _ = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(5000))
+            var error = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(timeout))
             {
                 try { process.Kill(true); } catch (Exception) { }
-                timedOut = true;
-                return null;
+                return new(null, "Git took too long.", -1, true);
             }
-            return process.ExitCode == 0 ? output.Result : null;
+            // Something it started may hold the pipes a moment longer.
+            try { Task.WaitAll([output, error], 2000); } catch (AggregateException) { }
+            // Output not read to its end is not known: empty would say "clean" or "merged".
+            return new(output.IsCompletedSuccessfully ? output.Result : null, error.IsCompletedSuccessfully ? error.Result : "", process.ExitCode, false);
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return null; }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { return new(null, error.Message, -1, false); }
+    }
+}
+
+/// What git said: its output, its errors and how it ended.
+internal sealed record GitResult(string? Output, string Error, int Code, bool TimedOut)
+{
+    public bool Ok => Code == 0 && Output is not null;
+
+    /// Git's own words, without "fatal:", for a sentence in the panel.
+    public string Problem
+    {
+        get
+        {
+            var line = Error.Replace("\r\n", "\n").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .FirstOrDefault(text => !text.StartsWith("hint:", StringComparison.Ordinal) && !text.StartsWith("Preparing worktree", StringComparison.Ordinal)) ?? "";
+            foreach (var prefix in (string[])["fatal: ", "error: ", "warning: "]) if (line.StartsWith(prefix, StringComparison.Ordinal)) line = line[prefix.Length..];
+            return line.Length == 0 ? (TimedOut ? "Git took too long." : $"Git ended with {Code}.") : char.ToUpperInvariant(line[0]) + line[1..].TrimEnd('.') + ".";
+        }
     }
 }

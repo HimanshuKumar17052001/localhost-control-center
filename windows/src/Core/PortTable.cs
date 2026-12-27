@@ -17,8 +17,13 @@ public enum Owner
     Other,
 }
 
-public sealed record Listener(int Port, int Pid, string Program, bool OnNetwork, Owner Owner, DateTime? Started, string? CommandLine)
+/// `Loopback`: bound only to 127.0.0.1 or ::1, so only this PC reaches it.
+public sealed record Listener(int Port, int Pid, string Program, bool OnNetwork, Owner Owner, DateTime? Started, string? CommandLine, bool Loopback = false)
 {
+    /// Where Windows hands out ports for a moment's use (49152 and up): listed last.
+    public const int EphemeralStart = 49152;
+    public bool IsEphemeral => Port >= EphemeralStart;
+
     /// What the program was started with, after its own name.
     public string? Arguments
     {
@@ -41,18 +46,20 @@ public static partial class PortTable
 
     public static List<Listener> Scan()
     {
-        var found = new Dictionary<(int Port, int Pid), bool>();
-        // Addresses and ports are in network order; 0 is every address.
-        Read(2, 24, row => (Marshal.ReadInt32(row, 8), Marshal.ReadInt32(row, 20), Marshal.ReadInt32(row, 4) == 0));
-        Read(23, 56, row => (Marshal.ReadInt32(row, 20), Marshal.ReadInt32(row, 52), Marshal.ReadInt64(row, 0) == 0 && Marshal.ReadInt64(row, 8) == 0));
+        var found = new Dictionary<(int Port, int Pid), (bool OnNetwork, bool Loopback)>();
+        // Addresses and ports are in network order; 0 is every address. 127.x.x.x has 127 in
+        // its first byte, ::1 is fifteen zeros and a one.
+        Read(2, 24, row => (Marshal.ReadInt32(row, 8), Marshal.ReadInt32(row, 20), Marshal.ReadInt32(row, 4) == 0, Marshal.ReadByte(row, 4) == 127));
+        Read(23, 56, row => (Marshal.ReadInt32(row, 20), Marshal.ReadInt32(row, 52), Marshal.ReadInt64(row, 0) == 0 && Marshal.ReadInt64(row, 8) == 0,
+            Marshal.ReadInt64(row, 0) == 0 && Marshal.ReadInt32(row, 8) == 0 && Marshal.ReadInt32(row, 12) == 0x01000000));
         var programs = found.Keys.Select(key => key.Pid).Distinct().ToDictionary(pid => pid, Describe);
         return found.Select(item =>
         {
             var (name, owner, started, line) = programs[item.Key.Pid];
-            return new Listener(item.Key.Port, item.Key.Pid, name, item.Value, owner, started, line);
+            return new Listener(item.Key.Port, item.Key.Pid, name, item.Value.OnNetwork, owner, started, line, item.Value.Loopback);
         }).OrderBy(item => item.Port).ThenBy(item => item.Pid).ToList();
 
-        void Read(int family, int rowSize, Func<nint, (int Port, int Pid, bool OnNetwork)> read)
+        void Read(int family, int rowSize, Func<nint, (int Port, int Pid, bool OnNetwork, bool Loopback)> read)
         {
             // The table may grow between the two calls.
             for (int attempt = 0, size = 0; attempt < 5; attempt++)
@@ -64,9 +71,10 @@ public static partial class PortTable
                     if (GetExtendedTcpTable(table, ref size, false, family, 3, 0) != 0) continue;
                     for (int i = 0, count = Marshal.ReadInt32(table); i < count; i++)
                     {
-                        var (port, pid, onNetwork) = read(table + 4 + i * rowSize);
+                        var (port, pid, onNetwork, loopback) = read(table + 4 + i * rowSize);
                         var key = ((int)(ushort)IPAddress.NetworkToHostOrder((short)port), pid);
-                        found[key] = found.GetValueOrDefault(key) || onNetwork;
+                        // Loopback only while every address it listens on is.
+                        found[key] = found.TryGetValue(key, out var seen) ? (seen.OnNetwork || onNetwork, seen.Loopback && loopback) : (onNetwork, loopback);
                     }
                     return;
                 }

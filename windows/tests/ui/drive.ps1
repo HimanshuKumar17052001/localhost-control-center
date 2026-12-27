@@ -112,7 +112,7 @@ trap { if (Test-Path "$data\errors.txt") { Write-Host '--- errors.txt'; Get-Cont
 $work = Join-Path $env:TEMP 'lcc work'; New-Item -ItemType Directory -Force (Join-Path $work 'api') | Out-Null
 # Made-up context: a kubeconfig and AWS files of its own, which the variables name.
 $fake = Join-Path $env:TEMP 'lcc context'; New-Item -ItemType Directory -Force $fake | Out-Null
-"apiVersion: v1`ncontexts:`n- context:`n    cluster: shop-staging`n    namespace: payments`n  name: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`ncurrent-context: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`n" | Set-Content "$fake\kubeconfig"
+"apiVersion: v1`ncontexts:`n- context:`n    cluster: shop-staging`n    namespace: payments`n  name: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`n- context:`n    cluster: kind-dev`n  name: kind-dev`ncurrent-context: arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging`nkind: Config`n" | Set-Content "$fake\kubeconfig"
 "[profile shop-dev]`nregion = eu-west-1`n" | Set-Content "$fake\aws-config"
 "[shop-dev]`naws_session_token = not-real`nx_security_token_expires = $((Get-Date).ToUniversalTime().AddMinutes(30).ToString('o'))`n" | Set-Content "$fake\aws-credentials"
 $env:KUBECONFIG = "$fake\kubeconfig"; $env:AWS_CONFIG_FILE = "$fake\aws-config"; $env:AWS_SHARED_CREDENTIALS_FILE = "$fake\aws-credentials"; $env:AWS_PROFILE = 'shop-dev'
@@ -129,6 +129,10 @@ To 500 600
 function Launch { $script:app = Start-Process $Exe -ArgumentList '--data', "`"$data`"" -PassThru; Until 30 { Window_ } | Out-Null; Start-Sleep 3 }
 $clock = [Diagnostics.Stopwatch]::StartNew(); Launch
 Check 'it starts' ([bool](Window_)) "$([int]$clock.Elapsed.TotalSeconds) s"
+# A new install opens the panel once, at its welcome.
+Check 'a new install opens at its welcome' (Until 10 { (Shape_).H -gt 150 -and (One '^Close the welcome for good') }); Check 'with its steps' ([bool](One '^Start with Windows: Back after a restart$')); Shot 'welcome'
+Press '^Close the welcome for good'; Check 'Skip closes it for good' (Until 5 { -not (One '^Close the welcome for good') })
+Calm; Until 3 { Small } | Out-Null
 Shot 'home'; $s = Shape_
 Check 'a pill at the top center' ($s.T -le 1 -and $s.H -lt 40 -and [Math]::Abs($s.X - $bounds.Width / 2) -le 3) "$($s.L),$($s.T) $($s.W)x$($s.H)"
 
@@ -148,6 +152,12 @@ Check 'the kubectl context is listed by its cluster' (Until 15 { One '^shop-stag
 Check 'the AWS profile, with its time' ([bool](One '^shop-dev$') -and [bool](One '^\d+m left$')) "$(One 'm left$' | ForEach-Object { $_.Current.Name })"
 Press '^Mark shop-staging as production$'; Check 'a context can be marked as production' (Until 5 { One '^Prod$' }); Shot 'context'
 Press '^Stop treating shop-staging as production$'; Check 'and not' (Until 5 { -not (One '^Prod$') })
+# kubectl config use-context, on the made-up kubeconfig: no cluster is asked.
+if (Get-Command kubectl -ErrorAction Ignore) {
+  Press '^Switch the kubectl context$'; Check 'Switch lists the other contexts' (Until 5 { One '^Switch to kind-dev$' }); Shot 'switch'
+  Press '^Switch to kind-dev$'; Check 'and switches with kubectl' (Until 50 { (One '^kind-dev$') -and (Select-String -Quiet 'current-context: kind-dev' "$fake\kubeconfig") })
+  kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" | Out-Null; Check 'and back' (Until 20 { One '^shop-staging$' })
+} else { Write-Host 'SKIP  switching the context: no kubectl' }
 Close_; Check 'the keyboard is back after that' (Has $before) "'$before' -> '$(Front)'"
 
 # Running commands
@@ -165,17 +175,29 @@ Check 'and the first still runs' (Until 10 { One '^Stop ping' })
 Shot 'run-box'
 Run_ "cd api; 'x'"; Check 'the folder follows' (Until 60 { One 'lcc work.api$' })
 Press '^Save ping .* to Bookmarks$'; Check 'a bookmark' (Until 10 { One '^Remove ping .* from Bookmarks$' })
+Press '^Close the run box$'; Check 'the bookmark says it runs' (Until 5 { One '^Stop ping -n 90 127\.0\.0\.1 and everything it started$' }); Shot 'bookmark-running'
+Click_ '^Run a command$'
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
-Press '^Stop ping'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
+# Windows lets a second python server share the port: this one wants it alone.
+Run_ '$env:PORT=3000; [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int]$env:PORT).Start()'; Check 'a taken port says who has it' (Until 60 { One '^Port 3000 is in use: python, running' }); Shot 'port-taken'; Press '^Dismiss$'
+Press '^Stop ping -n 90 127\.0\.0\.1$'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
+# Run on the bookmark: in the run box, in its folder, and no terminal window opens.
+Press '^Close the run box$'; Press '^Run ping .* here, in '
+Check 'Run on a bookmark runs it in the app' (Until 15 { One '^Stop ping -n 90 127\.0\.0\.1 and everything it started$' }) ; Start-Sleep 1
+Until 15 { $script:ping = Get-CimInstance Win32_Process -Filter "Name='PING.EXE'" | Select-Object -First 1; $ping } | Out-Null; $shell = if ($ping) { Get-CimInstance Win32_Process -Filter "ProcessId=$($ping.ParentProcessId)" }
+Check 'in the run box, not in a terminal window' ($shell -and $shell.ParentProcessId -eq $app.Id) "$($shell.Name), started by $($shell.ParentProcessId)"; Shot 'bookmark-runs'
+Press '^Stop ping -n 90 127\.0\.0\.1 and everything it started$'; Check 'Stop on the bookmark ends it' (Until 20 { -not (Get-Process PING -ErrorAction Ignore) })
+Press '^Close the run box$'; Click_ '^Run a command$'
 Run_ 'mkdir shop | Out-Null'; Check 'a folder is made' (Until 60 { One 'mkdir shop.*, Done' })
 Click_ '^Command$'; Keys 'cd sh{TAB}'; Check 'Tab knows the new folder' (Until 5 { (Value '^Command$') -eq 'cd shop\' }) (Value '^Command$')
 Type_ 'Command' ''; Click_ '^Command$'; Keys 'cd zz{TAB}x'; Check 'Tab stays in the field' ((Value '^Command$') -eq 'cd zzx') (Value '^Command$')
 
 # A toast, worktrees and an agent
 Type_ 'Command' ''
-$agent = Start-Process "$work\bin\claude.exe" -ArgumentList '-n', '600', '127.0.0.1' -WorkingDirectory "$work\repo-login" -PassThru -WindowStyle Hidden
+# In a console window of its own, minimized: Show brings it forward.
+$agent = Start-Process conhost.exe -ArgumentList "`"$work\bin\claude.exe`" -n 600 127.0.0.1" -WorkingDirectory "$work\repo-login" -PassThru -WindowStyle Minimized
 Run_ "cd '$repo'"; Check 'cd into a repository' (Until 10 { One 'lcc work.repo$' })
 Run_ 'Start-Sleep 6; exit 4'; Press '^Close the run box$'; Close_; $typing = Front
 Check 'a failure after the panel closed shows a toast' (Until 15 { One '^Failed: Start-Sleep failed, exit 4' }); Start-Sleep -m 600; Shot 'toast'
@@ -185,8 +207,23 @@ Click_ '^Failed: Start-Sleep failed'; Check 'a click on it opens the panel at th
 Check 'without the keyboard' (Has $typing) "'$typing' -> '$(Front)'"
 Press '^Close the run box$'
 Check 'the worktrees of that repository are listed' (Until 60 { One '^feat/login$' }); Check 'with their changes, read once the panel is open' (Until 30 { One '^1 changed$' })
+# Making and removing worktrees
+Press '^New worktree$'; Check 'the + opens a form' (Until 10 { One '^Branch name$' })
+Type_ 'Branch name' 'feat/pay'; Check 'the folder follows the branch' (Until 5 { (Value '^Folder$') -match 'repo-feat-pay$' }) (Value '^Folder$')
+Press '^Create the worktree$'; Check 'a worktree is made' (Until 60 { One '^feat/pay$' }); Check 'beside the others' (Test-Path "$work\repo-feat-pay"); Shot 'new-worktree'
+Press '^Remove feat/login$'; Check 'one with changes stays' (Until 30 { One 'has 1 uncommitted file' }); Press '^Dismiss$'
+Press '^Lock feat/pay'; Check 'a lock' (Until 15 { One '^Locked$' }); Press '^Remove feat/pay$'; Check 'a locked one stays' (Until 30 { One 'is locked' }); Press '^Dismiss$'; Press '^Unlock feat/pay$'
+Press '^Remove feat/pay$'; Check 'it asks first' (Until 30 { One '^Remove feat/pay now$' }); Shot 'remove-worktree'; Start-Sleep 1
+Press '^Remove feat/pay now$'; Check 'to the Recycle Bin' (Until 60 { -not (Test-Path "$work\repo-feat-pay") -and (One 'Moved feat/pay to the Recycle Bin') })
+Check 'the branch stays' ((git -C $repo branch --list feat/pay) -match 'feat/pay')
 Check 'a coding agent is found' (Until 20 { One '^Claude Code$' }); Check 'with its folder' ([bool](One '^repo-login$')); Shot 'worktrees-agents'
-Stop-Process -Id $agent.Id -ErrorAction Ignore
+Click_ "^Show Claude Code's window$"; Check "Show brings the agent's window forward" (Until 5 { (Front) -match 'claude|conhost' }) (Front); Shot 'agent-window'
+Get-Process claude -ErrorAction Ignore | Stop-Process -ErrorAction Ignore; Stop-Process -Id $agent.Id -ErrorAction Ignore; Calm
+# AWS credentials that run out in four and a half minutes: a toast says so.
+"[shop-dev]`naws_session_token = not-real`nx_security_token_expires = $((Get-Date).ToUniversalTime().AddMinutes(4.5).ToString('o'))`n" | Set-Content "$fake\aws-credentials"
+Close_; Check 'a toast before AWS credentials run out' (Until 45 { One '^Warning: AWS session: \dm left' }); Shot 'aws-toast'
+Click_ '^Warning: AWS session'; Check 'a click opens the panel at Context' (Until 5 { One '^Copy aws sso login|^shop-dev$' })
+$s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
 Click_ '^Run a command$'; Run_ "cd '$work'"; Check 'and back' (Until 10 { One 'lcc work$' })
 
 # The keys everyone knows
@@ -214,7 +251,37 @@ $other = Start-Process notepad -PassThru; Until 15 { $script:w = Get-Process -Id
 $s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }; Click_ '^Run a command$'; Stop-Process -Id $other.Id; Start-Sleep 1; Press '^Close the run box$'
 Check 'closed meanwhile, the next program gets the keyboard' (Has $typing) (Front)
 
+# Commands from PowerShell: an event sent as the hook sends it.
+$name = (Get-Content "$data\events.pipe" -Raw).Trim()
+function Send($json) { $p = New-Object IO.Pipes.NamedPipeClientStream('.', $name, [IO.Pipes.PipeDirection]::Out); $p.Connect(2000); $b = [Text.Encoding]::UTF8.GetBytes("$json`n"); $p.Write($b, 0, $b.Length); $p.Dispose() }
+Close_; Send ('{"type":"command_finished","command":"npm test","exit_code":1,"duration":12,"cwd":' + (ConvertTo-Json $work) + '}')
+Check 'a command from PowerShell shows a toast' (Until 10 { One '^Failed: npm failed, exit 1' }); Shot 'shell-toast'
+Click_ '^Failed: npm failed'; Check 'which opens Commands' (Until 5 { One '^Run npm test again in a new terminal window$' })
+Send '{"type":"command_finished","command":"kubectl delete pod web-1","exit_code":0,"duration":30}'
+Check 'a cluster change is for copying only' ((Until 10 { One '^Copy kubectl delete pod web-1$' }) -and -not (One '^Run kubectl delete pod web-1 again'))
+# Only on GitHub's throwaway machine: its own profile, never a person's.
+if ($env:GITHUB_ACTIONS -eq 'true') {
+  Press '^Clear the list of commands$'; Press '^Set up the PowerShell hook$'; Check 'the card shows the line' (Until 20 { One '^Add the line$' }); Shot 'hook-card'
+  # Windows PowerShell is left out where its policy runs no scripts (Windows 11's own): then PowerShell 7.
+  Press '^Add the line$'; $documents = [Environment]::GetFolderPath('MyDocuments')
+  Check 'the line is in a profile' (Until 10 { $script:hooked = @(@{ Shell = 'powershell'; File = "$documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1" }, @{ Shell = 'pwsh'; File = "$documents\PowerShell\Microsoft.PowerShell_profile.ps1" }) | Where-Object { (Test-Path $_.File) -and (Get-Content $_.File -Raw) -match 'lcc\.ps1' } | Select-Object -First 1; $hooked }) "$($hooked.File)"
+  & $hooked.Shell -NoLogo -NonInteractive -Command "`$now = [datetime]::Now; Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = [Management.Automation.Runspaces.PipelineState]'Completed'; StartExecutionTime = `$now.AddSeconds(-11); EndExecutionTime = `$now }); `$null = prompt"
+  Check 'a real PowerShell with that profile reports' (Until 15 { One '^Start-Sleep 11$' }) "$($hooked.Shell)"
+}
+Close_
+
 # Ports and containers
+$s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
+$two = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '$a=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3101);$a.Start();$b=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3102);$b.Start();Start-Sleep 600'
+Check 'a program with two ports is one row' (Until 20 { One '^Show the ports of powershell$' }); Press '^Show the ports of powershell$'
+Check 'which opens to list them' (Until 5 { One '^Stop powershell on port 3102$' })
+Press '^Name port 3101$'; Type_ 'Name for port 3101' 'shop web'; Key 13; Check 'a port can be named' (Until 5 { One '^shop web$' }); Stop-Process -Id $two.Id
+# A stand-in kubectl that only listens, as a port-forward would.
+powershell -NoProfile -Command "Add-Type -OutputType ConsoleApplication -OutputAssembly '$work\bin\kubectl.exe' -TypeDefinition 'public static class P { public static void Main(string[] a) { var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, int.Parse(a[2].Split(new[]{'':''})[0])); l.Start(); System.Threading.Thread.Sleep(600000); } }'"
+$pf = Start-Process "$work\bin\kubectl.exe" -ArgumentList 'port-forward', 'svc/fake', '3200:80' -WorkingDirectory $work -PassThru -WindowStyle Hidden
+Check 'a port-forward has its own row' (Until 20 { One '^Stop the port-forward to svc/fake$' })
+Close_; Stop-Process -Id $pf.Id; Check 'one that ends by itself says so' (Until 20 { One '^Failed: port-forward svc/fake :3200 stopped' }); Shot 'tunnel-toast'
+Click_ '^Failed: port-forward svc/fake'; Check 'and stays, with Restart' ((Until 5 { (Shape_).H -gt 150 }) -and (Until 5 { One '^Restart port-forward svc/fake in a new terminal window$' }))
 Click_ '^Stop python on port 3000$' 2; Check 'a double-click does not end it' (-not $server.HasExited); Check 'it asks' (Until 3 { One '^End python on port 3000 now$' }); Shot 'asks'
 Start-Sleep 1; Click_ '^End python on port 3000 now$'; Check 'and then ends the server' (Until 8 { $server.HasExited })
 # GitHub's machine does not always have it running.
@@ -224,17 +291,35 @@ if ($image) {
   docker create --name lcc-test $image ping -t localhost | Out-Null
   Check 'a container is listed' (Until 15 { One '^Start lcc-test$' }); Press '^Start lcc-test$'
   Check 'it starts' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'true' -and (One '^Stop lcc-test$') }); Shot 'containers'
+  Press '^Details of lcc-test$'; Check 'the details of a container open' (Until 10 { One '^Running, up ' }); Check 'with what it uses' (Until 20 { One '^\d+(\.\d)?%$' }); Shot 'container-details'
+  Press '^Hide the details of lcc-test$'
+  docker create --name lcc-exits --label com.docker.compose.project=shop --label com.docker.compose.service=job $image cmd /c "ping -n 25 localhost > nul & exit 3" | Out-Null
+  Check 'a Compose service is shown' (Until 15 { One '^shop/job$' })
+  Close_; docker start lcc-exits | Out-Null
+  Check 'a container that stops says so in a toast' (Until 90 { One '^Failed: lcc-exits stopped, 3\. Exited with code 3' }); Shot 'container-toast'
+  Click_ '^Failed: lcc-exits stopped'; Check 'a click opens the panel at Containers' (Until 5 { One '^Collapse Containers$' }); Check 'and mutes its alerts' (Until 5 { One '^alerts muted$' })
+  docker rm -f lcc-exits | Out-Null
   Press '^Stop lcc-test$'; Start-Sleep 1; Press '^Stop lcc-test now$'; Check 'it stops' (Until 60 { (docker inspect -f '{{.State.Running}}' lcc-test) -eq 'false' }); docker rm -f lcc-test | Out-Null
 } elseif ($env:PROCESSOR_ARCHITECTURE -ne 'ARM64') { Check 'containers could be tested' $false
 } else { Write-Host "SKIP  containers: $(if (Get-Command docker -ErrorAction Ignore) { 'no image on this machine' } else { 'no Docker' })" }
 Close_
+
+# The shortcut, from the program that has the keyboard.
+function Shortcut { foreach ($k in 0x11, 0x12, 0x10, 0x4C) { [U]::keybd_event($k, 0, 0, [UIntPtr]::Zero) }; foreach ($k in 0x4C, 0x10, 0x12, 0x11) { [U]::keybd_event($k, 0, 2, [UIntPtr]::Zero) }; Start-Sleep -m 600 }
+Calm; $typing = Front; Shortcut
+Check 'Ctrl+Alt+Shift+L opens the panel' (Until 3 { (Shape_).H -gt 150 }); Check 'with the keyboard in it' ((Front) -eq 'Localhost Control Center') (Front)
+Key 27; Check 'Esc closes it' (Until 3 { Small }); Check 'and gives the keyboard back' (Has $typing) "'$typing' <- '$(Front)'"
 
 # Moving
 Drag ($bounds.Width - 40) 400 'dragging'; $s = Shape_; Shot 'right'
 Check 'it snaps to the right edge' ([Math]::Abs($area.Right - 6 - $s.R) -le 3 -and $s.H -gt $s.W) "right at $($s.R) of $($area.Right), $($s.W)x$($s.H)"
 To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 400; $s = Shape_; Shot 'right-panel'
 Check 'the panel stays on the screen there' ($s.R -le $area.Right -and $s.B -le $area.Bottom -and $s.T -ge 0 -and $s.W -gt 300) "$($s.L),$($s.T) $($s.W)x$($s.H)"; Close_
-Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
+# Again, as if the disk were almost full.
+$env:LCC_DISK_WARN_BELOW = '0.99'; Stop-Process -Id $app.Id; Launch; $s = Shape_; Check 'it remembers its place' ([Math]::Abs($area.Right - 6 - $s.R) -le 3)
+Check 'a toast when the disk is almost full' (Until 90 { One '^Warning: Disk is almost full' }); Shot 'disk-toast'; Remove-Item Env:LCC_DISK_WARN_BELOW
+Click_ '^Warning: Disk is almost full'; Check 'with what to clean up, in its own section' (Until 10 { One '^Hide the disk warning until tomorrow$' }); Shot 'disk'
+Press '^Hide the disk warning until tomorrow$'; Close_; $s = Shape_
 Drag 300 ($area.Bottom - 20); $s = Shape_; Shot 'bottom'; Check 'it stays above the taskbar' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "bottom at $($s.B) of $($area.Bottom)"
 $s = Shape_; To $s.X $s.Y; Button $true; To 600 300; To 620 320; Until 3 { $script:m = Shape_; [Math]::Abs($m.X - 620) -le 8 } | Out-Null; Check 'a drag carries it' ([Math]::Abs($m.X - 620) -le 8 -and [Math]::Abs($m.Y - 320) -le 8) "$($m.X),$($m.Y)"; Key 27; Button $false; Away; $s = Shape_; Check 'Esc puts it back' ([Math]::Abs($area.Bottom - 6 - $s.B) -le 3) "$($s.X),$($s.Y)"
 Drag 30 300; $s = Shape_; Check 'it snaps to the left edge' ([Math]::Abs($s.L - 6) -le 3) "left at $($s.L)"

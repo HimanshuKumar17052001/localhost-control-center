@@ -183,6 +183,94 @@ public class RunTests
         }
     }
 
+    /// Run on a bookmark: here, in its folder, once at a time, until it is stopped. The run
+    /// box stays in its own folder.
+    [TestMethod]
+    public void ABookmarkRunsHereOnceAndGoesOnUntilStopped()
+    {
+        var box = Box(Shells[1]);
+        var api = Path.Combine(root, "api");
+        var bookmark = new Bookmark("ping -n 60 127.0.0.1 | Out-Null", api);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way);
+        var run = box.RunHere(bookmark.Command, bookmark.Folder)!;
+        Assert.AreEqual((api, root), (run.Folder, box.Folder));
+        Assert.AreSame(run, box.RunHere(bookmark.Command, bookmark.Folder), "not a second copy");
+        Assert.AreEqual(1, box.Running);
+        var offer = BookmarkRuns.Offer(bookmark, box);
+        Assert.AreEqual((BookmarkWay.Running, run), (offer.Way, offer.Run));
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark with { Folder = root }, box).Way, "the same command in another folder is another bookmark");
+        box.Stop(run);
+        Until(() => run.State != RunState.Running, 20);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way);
+        var again = box.RunHere(bookmark.Command, bookmark.Folder)!;
+        Assert.AreNotSame(run, again);
+        box.StopAll();
+        Until(() => box.Running == 0, 10);
+    }
+
+    /// Found only by the shell, as behind an alias of the profile or a program in a
+    /// variable: the bookmark is for copying from then on.
+    [TestMethod]
+    public void ABookmarkThatTheShellFindsChangingAClusterIsCopyOnlyFromThenOn()
+    {
+        var box = Box(Shells[1]);
+        string? found = null;
+        box.ClusterRefused += (command, _) => found = command;
+        var bookmark = new Bookmark("$k = 'kubectl'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", root);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way, "nothing in the text says so");
+        var run = box.RunHere(bookmark.Command, bookmark.Folder);
+        Until(() => found is not null || run is null || run.State != RunState.Running);
+        Assert.AreEqual(bookmark.Command, found);
+        var marked = BookmarkRuns.MarkCopyOnly([bookmark, new Bookmark("dir", root)], found!, root)!;
+        Assert.AreEqual(BookmarkWay.CopyOnly, BookmarkRuns.Offer(marked[0], box).Way);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(marked[1], box).Way);
+    }
+
+    /// What a terminal window the app opens runs: the same checks as the run box, lines that
+    /// stop at the first failure, and the shell as it was afterwards.
+    [TestMethod]
+    public void ATerminalWindowChecksAsTheRunBoxDoes()
+    {
+        foreach (var shell in Shells)
+        {
+            string Ran(string command, string? file = null)
+            {
+                // As the window runs it, then one more line, as the user would type next.
+                // PowerShell 7 puts its own folder first on the PATH: the stand-ins are counted.
+                var script = Terminal.Script(command, guard, file) + $"\n'after: ' + @($env:PATH -split ';' | Where-Object {{ $_ -like {PowerShellText.Quote(guard + "*")} }}).Count + ' ' + ($env:PATH -split ';' -contains 'C:\\venv') + ' ' + [bool](Get-Variable lcc -ErrorAction Ignore) + ' ' + [bool]$ExecutionContext.InvokeCommand.PostCommandLookupAction";
+                var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root };
+                foreach (var argument in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Terminal.Encode(script)]) start.ArgumentList.Add(argument);
+                using var process = Process.Start(start)!;
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+                Assert.IsTrue(process.WaitForExit(60_000), shell);
+                return output.Result + errors.Result;
+            }
+            File.Delete(calls);
+            var read = Ran("kubectl get pods");
+            StringAssert.Contains(read, "kubectl ran: get pods", $"{shell}: a read runs");
+            StringAssert.Contains(read, "after: 0 False False False", $"{shell}: the PATH and the lookup are the user's again, and nothing is left behind");
+            foreach (var command in (string[])["kubectl delete pod x", "$k = 'kubectl'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", "function f { kubectl delete pod x }\nf", "cmd /c deploy.cmd", $"$k = '{bin}\\kubectl.cmd'\n& $k delete pod x"])
+            {
+                var said = Ran(command);
+                var made = File.Exists(calls) ? File.ReadAllText(calls) : "";
+                Assert.IsFalse(made.Contains("delete"), $"{shell}\n{command}\n{said}");
+                Assert.IsTrue(said.Contains("may change a cluster"), $"{shell}\n{command}: says why\n{said}");
+                File.Delete(calls);
+            }
+            var stopped = Ran("Set-Location nowhere\nSet-Content ran3.txt x");
+            Assert.IsFalse(File.Exists(Path.Combine(root, "ran3.txt")), $"{shell}: what follows a failed line does not run\n{stopped}");
+            StringAssert.Contains(stopped, "Stopped: that line failed");
+            StringAssert.Contains(Ran("echo ‘curly’"), "curly", $"{shell}: curly quotes are the command's own");
+            // A long one comes in a file, which is gone once it was read.
+            var longOne = $"'long: ' + '{new string('x', 3000)}'.Length";
+            var file = Terminal.WriteCommand(longOne, Path.Combine(root, "run"));
+            StringAssert.Contains(Ran(longOne, file), "long: 3000", shell);
+            Assert.IsFalse(File.Exists(file), $"{shell}: the file is gone");
+            StringAssert.Contains(Ran("$env:PATH = 'C:\\venv;' + $env:PATH; 'x'"), "after: 0 True False False", $"{shell}: what the command did to the PATH stays");
+        }
+    }
+
     [TestMethod]
     public void WithoutItsCheckNothingRuns()
     {
