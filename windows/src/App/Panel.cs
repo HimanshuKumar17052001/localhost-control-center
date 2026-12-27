@@ -20,6 +20,8 @@ sealed partial class Panel : Grid
     readonly Border notice = new();
     readonly Dictionary<object, string> drawn = [];
     string? asking;
+    /// The list of kubectl contexts to switch to is open.
+    bool switching;
     DateTime asked;
     readonly DispatcherTimer forget = new() { Interval = TimeSpan.FromSeconds(4) };
 
@@ -51,7 +53,7 @@ sealed partial class Panel : Grid
         Header = bar;
         Children.Add(bar);
 
-        foreach (var section in (UIElement[])[run, notice, agents, worktrees, context, ports, containers, bookmarks]) sections.Children.Add(section);
+        foreach (var section in (UIElement[])[welcome, run, notice, agents, worktrees, context, ports, containers, bookmarks]) sections.Children.Add(section);
         scroller.Content = sections;
         sections.SizeChanged += (_, _) => Resized?.Invoke();
         SetRow(scroller, 1);
@@ -89,6 +91,7 @@ sealed partial class Panel : Grid
 
     void Update()
     {
+        DrawWelcome();
         run.Update();
         Draw(notice, model.Notice ?? "", () =>
         {
@@ -236,8 +239,9 @@ sealed partial class Panel : Grid
             {
                 // The folder's name: a long path would be cut where the name is.
                 var place = item.Folder is null ? null : FolderName(item.Folder);
-                var actions = item.Folder is { } folder ? new UIElement[] { Ui.IconButton("\uE756", $"Open a terminal in {place}", () => model.OpenTerminal(folder)) } : Array.Empty<UIElement>();
-                var row = Ui.Row(Ui.Icon("\uE99A", Ui.Green, 12), 26, Ui.Text(item.Name), place, Ui.Text(Since(item.Started, now), 11, Ui.Quiet), actions);
+                var actions = new List<UIElement> { Ui.IconButton("\uE8A7", $"Show {item.Name}'s window", () => model.ShowAgent(item)) };
+                if (item.Folder is { } folder) actions.Add(Ui.IconButton("\uE756", $"Open a terminal in {place}", () => model.OpenTerminal(folder)));
+                var row = Ui.Row(Ui.Icon("\uE99A", Ui.Green, 12), 26, Ui.Text(item.Name), place, Ui.Text(Since(item.Started, now), 11, Ui.Quiet), [.. actions]);
                 if (item.Folder is not null) row.ToolTip = Folders.Short(item.Folder);
                 agents.Children.Add(row);
             }
@@ -283,7 +287,7 @@ sealed partial class Panel : Grid
         if (kube is null && aws is null) return;
         var now = DateTime.UtcNow;
         bool production = kube is not null && model.IsProduction(kube.Name);
-        Draw(context, $"{Folds}|{kube}|{production}|{aws}|{aws?.Remaining(now)}", () => Section(context, "Context", null, () =>
+        Draw(context, $"{Folds}|{kube}|{production}|{aws}|{aws?.Remaining(now)}|{switching}|{model.IsSwitching}|{string.Join(',', model.Contexts.Select(item => $"{item.Name}/{model.IsProduction(item.Name)}"))}", () => Section(context, "Context", null, () =>
         {
             if (kube is { } current)
             {
@@ -293,9 +297,24 @@ sealed partial class Panel : Grid
                 var mark = production
                     ? Ui.Action("Not prod", $"Stop treating {current.ShortName} as production", () => model.ToggleProduction(current.Name), "\uE7C1")
                     : Ui.Action("Mark prod", $"Mark {current.ShortName} as production", () => model.ToggleProduction(current.Name), "\uE7C1", Ui.Red);
-                var row = Ui.Row(Ui.Icon("\uE968", production ? Ui.Red : Ui.Quiet, 12), 26, title, $"namespace {current.EffectiveNamespace}", null, mark);
+                var change = model.IsSwitching ? Ui.Text("Switching…", 11, Ui.Quiet)
+                    : (UIElement)Ui.Action(switching ? "Close" : "Switch", switching ? "Close the list of contexts" : "Switch the kubectl context", () => { switching = !switching; if (switching) _ = model.ReadContexts(); Update(); }, switching ? null : "\uE8AB");
+                var row = Ui.Row(Ui.Icon("\uE968", production ? Ui.Red : Ui.Quiet, 12), 26, title, $"namespace {current.EffectiveNamespace}", null, mark, change);
                 row.ToolTip = $"kubectl context {current.Name}";
                 context.Children.Add(row);
+                // kubectl config use-context: kubectl changes its own file; no cluster is asked.
+                if (switching && !model.IsSwitching)
+                    foreach (var other in model.Contexts.Where(item => item.Name != current.Name).Take(12))
+                    {
+                        bool prod = model.IsProduction(other.Name);
+                        var face = new DockPanel { Width = 330 };
+                        var badge = prod ? Ui.Badge("Prod", Ui.Red, "You marked this context as production") : null;
+                        if (badge is not null) { DockPanel.SetDock(badge, Dock.Right); face.Children.Add(badge); }
+                        face.Children.Add(Ui.Text($"{other.ShortName}  ·  {other.EffectiveNamespace}", 12));
+                        var pick = Ui.Button(face, $"Switch to {other.ShortName}{(prod ? " (production)" : "")}", () => { switching = false; model.SwitchContext(other.Name); });
+                        (pick.HorizontalContentAlignment, pick.Margin, pick.ToolTip) = (HorizontalAlignment.Left, new Thickness(34, 0, 8, 0), other.Name);
+                        context.Children.Add(pick);
+                    }
             }
             if (aws is not null)
             {

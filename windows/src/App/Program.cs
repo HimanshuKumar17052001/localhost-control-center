@@ -28,7 +28,7 @@ static class Program
         };
 
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
-        using var model = new Model(app.Dispatcher, folder);
+        using var model = new Model(app.Dispatcher, folder) { StartsWithWindows = () => StartsWithWindows, ToggleStartWithWindows = ToggleStart };
         var widget = new Widget(model);
         using var tray = new Forms.NotifyIcon { Text = Name, Visible = true };
         using (var icon = Application.GetResourceStream(new Uri("pack://application:,,,/app.ico")).Stream) tray.Icon = new System.Drawing.Icon(icon, Forms.SystemInformation.SmallIconSize);
@@ -53,6 +53,8 @@ static class Program
             Quit = app.Shutdown,
         };
         widget.Show();
+        // A new install opens the panel once, at its welcome.
+        if (model.ShowsWelcome && model.Settings.IsNew) app.Dispatcher.BeginInvoke(() => widget.SetOpen(true, byHand: false), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         if (Array.IndexOf(args, "--works") is >= 0 and var at && at + 1 < args.Length) updates.Confirm(args[at + 1]);
         else updates.CleanUp();
         app.Run();

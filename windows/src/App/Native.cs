@@ -87,6 +87,33 @@ static partial class Native
         SetForegroundWindow(GetShellWindow());
     }
 
+    /// Brings forward the window of the nearest of these processes that has one: the
+    /// terminal or editor an agent runs in. Minimized, it is restored; on another desktop it
+    /// is left alone. False when none has a window.
+    public static bool ShowWindowOf(IReadOnlyList<int> pids)
+    {
+        (nint Window, int Rank) best = (0, int.MaxValue);
+        int left = Most;
+        for (nint window = GetWindow(GetForegroundWindow(), 0); window != 0 && left-- > 0; window = GetWindow(window, 2))
+        {
+            if (!IsWindowVisible(window) || (DwmGetWindowAttribute(window, 14, out int cloaked, 4) == 0 && cloaked != 0) || !IsProgram(window)) continue;
+            // Tool windows and those that never take the keyboard are not the program's own.
+            if ((GetWindowLongPtrW(window, ExtendedStyle) & 0x08000080) != 0 || GetWindow(window, 4) != 0) continue;
+            GetWindowThreadProcessId(window, out int pid);
+            int rank = pids.IndexOf(pid);
+            if (rank >= 0 && rank < best.Rank) best = (window, rank);
+        }
+        if (best.Window == 0) return false;
+        if (IsIconic(best.Window)) ShowWindow(best.Window, 9);
+        return SetForegroundWindow(best.Window);
+    }
+
+    static int IndexOf(this IReadOnlyList<int> list, int value)
+    {
+        for (int i = 0; i < list.Count; i++) if (list[i] == value) return i;
+        return -1;
+    }
+
     /// How much of its display the topmost program at a point takes: all of it (a film, a
     /// game), or all but the taskbar, with its title bar or its tabs at the top.
     public static (bool FullScreen, bool Maximized) Below(nint widget, Point at, System.Drawing.Rectangle display)
@@ -126,6 +153,7 @@ static partial class Native
     [LibraryImport("user32.dll")] public static partial nint GetShellWindow();
     [LibraryImport("user32.dll")] private static partial nint GetWindow(nint window, uint which);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsWindowVisible(nint window);
+    [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool ShowWindow(nint window, int how);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool IsIconic(nint window);
     [LibraryImport("dwmapi.dll")] private static partial int DwmGetWindowAttribute(nint window, int attribute, out int value, int size);
     [LibraryImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool GetWindowRect(nint window, out Rect rect);

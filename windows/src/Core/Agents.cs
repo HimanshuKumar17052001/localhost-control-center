@@ -69,6 +69,32 @@ public static partial class Agents
         found.Where(item => !found.Any(other => other.Agent.Pid == item.Parent && other.Agent.Kind == item.Agent.Kind))
             .Select(item => item.Agent).OrderBy(item => item.Started).ToList();
 
+    /// The process itself and those above it, nearest first: the terminal or editor an agent
+    /// runs in is among them. A parent's number that a later process got again is not its
+    /// parent, so each must have started before the one below it.
+    public static List<int> Ancestors(int pid, int most = 12)
+    {
+        var list = new List<int> { pid };
+        var started = StartOf(pid);
+        while (list.Count < most && started is not null)
+        {
+            var handle = OpenProcess(QueryLimited, false, list[^1]);
+            if (handle == 0) break;
+            int parent;
+            try { parent = Parent(handle); } finally { CloseHandle(handle); }
+            if (parent <= 4 || list.Contains(parent) || StartOf(parent) is not { } before || before > started) break;
+            started = before;
+            list.Add(parent);
+        }
+        return list;
+    }
+
+    static DateTime? StartOf(int pid)
+    {
+        try { using var process = Process.GetProcessById(pid); return process.StartTime; }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { return null; }
+    }
+
     /// The folder a process works in, read from its own memory: Windows has no other way.
     /// Null when it can't be read.
     public static string? Folder(int pid)

@@ -14,6 +14,7 @@ sealed partial class Model : IDisposable
     /// Repositories whose git took too long, until when they are left alone.
     readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> slow = new(StringComparer.OrdinalIgnoreCase);
     string lastFolder = "";
+    readonly string dataFolder;
 
     public Settings Settings { get; }
     public RunBox RunBox { get; }
@@ -40,7 +41,9 @@ sealed partial class Model : IDisposable
     public Model(Dispatcher dispatcher, string folder)
     {
         this.dispatcher = dispatcher;
+        dataFolder = folder;
         Settings = new Settings(folder);
+        DecideWelcome();
         var guard = System.IO.Path.Combine(folder, "guard");
         RunBox = new RunBox(action => dispatcher.BeginInvoke(action), guard) { Prepare = () => GuardInstaller.Install(() => typeof(Model).Assembly.GetManifestResourceStream("guard.exe"), guard) };
         RunBox.Changed += () =>
@@ -66,6 +69,7 @@ sealed partial class Model : IDisposable
     {
         timer.Interval = TimeSpan.FromSeconds(isOpen ? 3 : 10);
         await Task.WhenAll(ReadPorts(), ReadContainers(), ReadContext(), ReadAgents(), ReadRepos(false));
+        TickAws();
     }
 
     async Task ReadContext()

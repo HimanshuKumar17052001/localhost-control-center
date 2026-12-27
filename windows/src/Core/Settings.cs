@@ -36,11 +36,13 @@ public sealed class Settings
     /// False while the file could not be read: saving would replace it.
     readonly bool canSave = true;
     public Data Value { get; } = new();
+    /// Nothing of the app's was here: a new install, or a test's own folder.
+    public bool IsNew { get; }
 
     public Settings(string folder)
     {
         path = Path.Combine(folder, "settings.json");
-        if (!File.Exists(path)) return;
+        if (!File.Exists(path)) { IsNew = true; return; }
         try { Value = JsonSerializer.Deserialize<Data>(File.ReadAllText(path)) ?? new(); }
         catch (JsonException) { File.Copy(path, path + ".unreadable", true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { canSave = false; }
