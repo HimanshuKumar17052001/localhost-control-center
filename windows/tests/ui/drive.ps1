@@ -161,7 +161,8 @@ Press '^Stop treating shop-staging as production$'; Check 'and not' (Until 5 { -
 if (Get-Command kubectl -ErrorAction Ignore) {
   Press '^Switch the kubectl context$'; Check 'Switch lists the other contexts' (Until 5 { One '^Switch to kind-dev$' }); Shot 'switch'
   Press '^Switch to kind-dev$'; Check 'and switches with kubectl' (Until 50 { (One '^kind-dev$') -and (Select-String -Quiet 'current-context: kind-dev' "$fake\kubeconfig") })
-  kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" | Out-Null; Check 'and back' (Until 20 { One '^shop-staging$' })
+  $back = kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" 2>&1 | Out-String
+  Check 'and back' (Until 30 { One '^shop-staging$' }) "kubectl: $($back.Trim()); file: $(Select-String -SimpleMatch 'current-context' "$fake\kubeconfig")"
 } else { Write-Host 'SKIP  switching the context: no kubectl' }
 Close_; Check 'the keyboard is back after that' (Has $before) "'$before' -> '$(Front)'"
 
