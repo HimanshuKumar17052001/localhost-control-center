@@ -28,7 +28,8 @@ public static class Terminal
     /// A long command comes in a file (`commandFile`), which the script reads and deletes: a
     /// command line holds only 32,767 characters.
     public static string Script(string command, string guardFolder, string? commandFile = null) => $$"""
-        $lcc = @{ command = {{(commandFile is null ? $"[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{Encode(command)}'))" : $"[IO.File]::ReadAllText({PowerShellText.Quote(commandFile)}, [Text.Encoding]::UTF8); Remove-Item -LiteralPath {PowerShellText.Quote(commandFile)} -ErrorAction Ignore")}}; guard = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{{Encode(guardFolder)}}')); tools = '{{string.Join(' ', ClusterRule.Tools)}}' -split ' ' }
+        $lcc = @{ command = {{(commandFile is null ? $"[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{Encode(command)}'))" : $"[IO.File]::ReadAllText({PowerShellText.Quote(commandFile)}, [Text.Encoding]::UTF8)")}}; guard = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{{Encode(guardFolder)}}')); tools = '{{string.Join(' ', ClusterRule.Tools)}}' -split ' ' }
+        {{(commandFile is null ? "" : $"Remove-Item -LiteralPath {PowerShellText.Quote(commandFile)} -ErrorAction Ignore")}}
         try {
         {{RunScript.Check}}
             if ($lcc.verdict -eq 'cluster') { Write-Host "PS> $($lcc.command)" -ForegroundColor DarkGray; Write-Host 'Not run: this may change a cluster. Check the context here, then run it yourself.' -ForegroundColor Yellow }

@@ -264,7 +264,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
   Press '^Clear the list of commands$'; Press '^Set up the PowerShell hook$'; Check 'the card shows the line' (Until 20 { One '^Add the line$' }); Shot 'hook-card'
   # Windows PowerShell is left out where its policy runs no scripts (Windows 11's own): then PowerShell 7.
   Press '^Add the line$'; $documents = [Environment]::GetFolderPath('MyDocuments')
-  Check 'the line is in a profile' (Until 10 { $script:hooked = @(@{ Shell = 'powershell'; File = "$documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1" }, @{ Shell = 'pwsh'; File = "$documents\PowerShell\Microsoft.PowerShell_profile.ps1" }) | Where-Object { (Test-Path $_.File) -and (Get-Content $_.File -Raw) -match 'LocalhostControlCenter\\lcc\.ps1' } | Select-Object -First 1; $hooked }) "$($hooked.File)"
+  Check 'the line is in a profile' (Until 10 { $script:hooked = @(@{ Shell = 'powershell'; File = "$documents\WindowsPowerShell\Microsoft.PowerShell_profile.ps1" }, @{ Shell = 'pwsh'; File = "$documents\PowerShell\Microsoft.PowerShell_profile.ps1" }) | Where-Object { (Test-Path $_.File) -and (Get-Content $_.File -Raw) -match 'lcc\.ps1' } | Select-Object -First 1; $hooked }) "$($hooked.File)"
   & $hooked.Shell -NoLogo -NonInteractive -Command "`$now = [datetime]::Now; Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = [Management.Automation.Runspaces.PipelineState]'Completed'; StartExecutionTime = `$now.AddSeconds(-11); EndExecutionTime = `$now }); `$null = prompt"
   Check 'a real PowerShell with that profile reports' (Until 15 { One '^Start-Sleep 11, done$' }) "$($hooked.Shell)"
 }

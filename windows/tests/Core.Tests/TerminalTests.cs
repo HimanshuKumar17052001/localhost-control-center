@@ -38,7 +38,8 @@ public class TerminalTests
     {
         var script = Terminal.Script("npm run dev", @"C:\lcc\guard", @"C:\lcc\run\command-1.txt");
         Assert.IsFalse(script.Contains(Terminal.Encode("npm run dev")));
-        StringAssert.Contains(script, @"[IO.File]::ReadAllText('C:\lcc\run\command-1.txt', [Text.Encoding]::UTF8); Remove-Item -LiteralPath 'C:\lcc\run\command-1.txt'");
+        StringAssert.Contains(script, @"[IO.File]::ReadAllText('C:\lcc\run\command-1.txt', [Text.Encoding]::UTF8)");
+        StringAssert.Contains(script, @"Remove-Item -LiteralPath 'C:\lcc\run\command-1.txt'");
         var folder = Directory.CreateTempSubdirectory("lcc run ").FullName;
         try
         {
