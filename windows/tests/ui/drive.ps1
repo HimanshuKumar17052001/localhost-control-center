@@ -180,7 +180,8 @@ Click_ '^Run a command$'
 Run_ 'kubectl delete pod web-1'; Check 'a cluster change is refused' (Until 10 { One 'may change a cluster' })
 Shot 'refused'; Press '^Dismiss$'
 Run_ "cmd /c exit 7"; Check 'a failure says so' (Until 60 { One 'cmd /c exit 7, Failed, exit 7' })
-Run_ 'python -m http.server 3000 --bind 127.0.0.1'; Check 'a taken port says who has it' (Until 60 { One '^Port 3000 is in use: python, running' }); Shot 'port-taken'; Press '^Dismiss$'
+# Windows lets a second python server share the port: this one wants it alone.
+Run_ '$env:PORT=3000; [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, [int]$env:PORT).Start()'; Check 'a taken port says who has it' (Until 60 { One '^Port 3000 is in use: python, running' }); Shot 'port-taken'; Press '^Dismiss$'
 Press '^Stop ping -n 90 127\.0\.0\.1$'; Check 'Stop ends it, with Ctrl-C' (Until 3 { -not (Get-Process PING -ErrorAction Ignore) })
 # Run on the bookmark: in the run box, in its folder, and no terminal window opens.
 Press '^Close the run box$'; Press '^Run ping .* here, in '
@@ -263,7 +264,7 @@ if ($env:GITHUB_ACTIONS -eq 'true') {
   Press '^Clear the list of commands$'; Press '^Set up the PowerShell hook$'; Check 'the card shows the line' (Until 20 { One '^Add the line$' }); Shot 'hook-card'
   Press '^Add the line$'; $profile5 = [Environment]::GetFolderPath('MyDocuments') + '\WindowsPowerShell\profile.ps1'
   Check 'the line is in the profile' (Until 10 { (Test-Path $profile5) -and (Get-Content $profile5 -Raw) -match 'LocalhostControlCenter\\lcc\.ps1' })
-  powershell -NoLogo -NonInteractive -Command "Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = 'Completed'; StartExecutionTime = (Get-Date).AddSeconds(-11); EndExecutionTime = (Get-Date) }); `$null = prompt"
+  powershell -NoLogo -NonInteractive -Command "`$now = [datetime]::Now; Add-History -InputObject ([pscustomobject]@{ CommandLine = 'Start-Sleep 11'; ExecutionStatus = [Management.Automation.Runspaces.PipelineState]'Completed'; StartExecutionTime = `$now.AddSeconds(-11); EndExecutionTime = `$now }); `$null = prompt"
   Check 'a real Windows PowerShell with that profile reports' (Until 15 { One '^Start-Sleep 11, done$' })
 }
 Close_

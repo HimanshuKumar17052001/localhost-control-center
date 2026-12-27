@@ -414,11 +414,13 @@ sealed partial class Widget : Window
         }
         bool menu = HasMenu(clicked);
         if (over) { left = DateTime.MaxValue; return; }
-        // Opened from the menu or the keyboard, it waits for the pointer to come first.
-        if (left is null && !down) return;
+        // Opened from the menu, the keyboard or the welcome, it waits for the pointer to come
+        // first, or for a click elsewhere: a quick one comes and goes between two looks.
+        if (left is null && !down && !clicked) return;
         if (menu || (Panel.IsTyping && !down)) { left = DateTime.MaxValue; return; }
+        if (left is null) { SetOpen(false); return; }
         if (left == DateTime.MaxValue) left = DateTime.UtcNow;
-        if (down || (DateTime.UtcNow - left!.Value).TotalSeconds >= CloseAfter) SetOpen(false);
+        if (down || (DateTime.UtcNow - left.Value).TotalSeconds >= CloseAfter) SetOpen(false);
     }
 
     // Moving

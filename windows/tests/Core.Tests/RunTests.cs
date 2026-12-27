@@ -208,15 +208,15 @@ public class RunTests
         Until(() => box.Running == 0, 10);
     }
 
-    /// Behind an alias, the change is found only by the shell: the bookmark is for copying
-    /// from then on.
+    /// Found only by the shell, as behind an alias of the profile or a program in a
+    /// variable: the bookmark is for copying from then on.
     [TestMethod]
-    public void ABookmarkThatChangesAClusterBehindAnAliasIsCopyOnlyFromThenOn()
+    public void ABookmarkThatTheShellFindsChangingAClusterIsCopyOnlyFromThenOn()
     {
         var box = Box(Shells[1]);
         string? found = null;
         box.ClusterRefused += (command, _) => found = command;
-        var bookmark = new Bookmark("Set-Alias k kubectl\nk delete pod x", root);
+        var bookmark = new Bookmark("$k = 'kubectl'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", root);
         Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way, "nothing in the text says so");
         var run = box.RunHere(bookmark.Command, bookmark.Folder);
         Until(() => found is not null || run is null || run.State != RunState.Running);

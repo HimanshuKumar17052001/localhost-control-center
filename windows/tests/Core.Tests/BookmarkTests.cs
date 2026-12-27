@@ -23,6 +23,7 @@ public class BookmarkTests
             Assert.AreEqual((BookmarkWay.InTerminal, $"{program} needs a real terminal window."), (offer.Way, offer.Why), command);
         }
         Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(new Bookmark("python manage.py runserver", "C:\\code"), box).Way, "python with a script needs no terminal");
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(new Bookmark("$k = 'kubectl'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", "C:\\code"), box).Way, "only the shell finds this one (RunTests)");
     }
 
     [TestMethod]

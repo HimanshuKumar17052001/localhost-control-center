@@ -243,7 +243,8 @@ public class ShellHookTests
             var script = $$"""
                 function prompt { "ok=$($global:?) code=$global:LASTEXITCODE> " }
                 . '{{Path.Combine(data, ShellHook.FileName).Replace("'", "''")}}'
-                function Ran($line, $seconds, $status = 'Completed') { Add-History -InputObject ([pscustomobject]@{ CommandLine = $line; ExecutionStatus = $status; StartExecutionTime = (Get-Date).AddSeconds(-$seconds); EndExecutionTime = (Get-Date) }) }
+                # Plain values: Windows PowerShell's Add-History takes no wrapped ones (Get-Date's).
+                function Ran($line, $seconds, $status = 'Completed') { $now = [datetime]::Now; Add-History -InputObject ([pscustomobject]@{ CommandLine = [string]$line; ExecutionStatus = [Management.Automation.Runspaces.PipelineState]$status; StartExecutionTime = $now.AddSeconds(-$seconds); EndExecutionTime = $now }) }
                 $first = prompt
                 Ran 'npm test' 3; $null = prompt
                 $global:LCC_MIN_SECONDS = 1
