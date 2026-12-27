@@ -39,14 +39,6 @@ sealed partial class Model
     }
     bool findsEditors;
 
-    /// The panel closed: a question or a form left open there would wait unseen, and keep
-    /// the app from updating itself.
-    void PanelClosed()
-    {
-        if (RemovalAsked is null && WorktreeForm is null) return;
-        (RemovalAsked, WorktreeForm) = (null, null);
-        Changed?.Invoke();
-    }
 
     /// Opens the form for a repository; `start` is the branch it begins at, or else the one
     /// its own folder is on.

@@ -120,6 +120,10 @@ public static class ShellHook
                 seen = $(try { (Get-History -Count 1).Id } catch { $null })
                 code = $(if (Test-Path variable:global:LASTEXITCODE) { $global:LASTEXITCODE } else { $null })
                 env = $null
+                # PowerShell 7 can make sure the pipe is the user's own, by the owner of this
+                # shell's token: in a window run as administrator that is Administrators,
+                # never the app, so it is left to the pipe's own access list there.
+                only = $(try { $me = [Security.Principal.WindowsIdentity]::GetCurrent(); $me.Owner -eq $me.User } catch { $false })
                 ignore = @('vim', 'nvim', 'vi', 'nano', 'edit', 'less', 'more', 'man', 'top', 'htop', 'btop', 'ssh', 'mosh', 'tmux', 'screen', 'watch', 'tail', 'fzf', 'lazygit', 'lazydocker', 'k9s', 'wsl', 'bash', 'cmd', 'pwsh', 'powershell')
             }
             $global:__lcc.number = {
@@ -143,9 +147,8 @@ public static class ShellHook
                 if ($name -cnotmatch '^LocalhostControlCenter-[0-9a-f]{32}$') { return }
                 $pipe = $null
                 try {
-                    # PowerShell 7 makes sure the pipe is the user's own, not one another user
-                    # made under that name after the app had gone.
-                    $pipe = if ($PSVersionTable.PSEdition -eq 'Core') { New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::Out, [System.IO.Pipes.PipeOptions]::CurrentUserOnly) }
+                    # Not one another user made under that name after the app had gone.
+                    $pipe = if ($PSVersionTable.PSEdition -eq 'Core' -and $global:__lcc.only) { New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::Out, [System.IO.Pipes.PipeOptions]::CurrentUserOnly) }
                         else { New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::Out) }
                     $pipe.Connect(50)
                     $bytes = [Text.Encoding]::UTF8.GetBytes($line + "`n")
@@ -247,6 +250,7 @@ public static class ShellHook
                     $lccHad = Test-Path variable:global:LASTEXITCODE
                     $lccCode = if ($lccHad) { $global:LASTEXITCODE } else { $null }
                     try { & $global:__lcc.report $lccOk $lccCode } catch { }
+                    if ($global:__lcc.idled -and $global:__lcc.idle) { try { Remove-Job -Job $global:__lcc.idle -Force -ErrorAction Ignore } catch { }; $global:__lcc.idle = $null }
                     if ($lccHad) { $global:LASTEXITCODE = $lccCode }
                     # The prompt it wraps sees $? as the command left it.
                     if ($lccOk) { $null = 0 } else { Write-Error 'lcc' -ErrorAction Ignore }
@@ -263,7 +267,8 @@ public static class ShellHook
             else { & $global:__lcc.wrap }
             # Once the shell waits for its first command, the profiles are done: a prompt one
             # of them set after this line (starship, oh-my-posh) is wrapped then.
-            try { $null = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { try { & $global:__lcc.wrap } catch { } } } catch { }
+            # Its job goes at the next prompt, so a prompt that counts jobs doesn't count it.
+            try { $global:__lcc.idle = Register-EngineEvent -SourceIdentifier PowerShell.OnIdle -MaxTriggerCount 1 -Action { try { & $global:__lcc.wrap } catch { }; $global:__lcc.idled = $true } } catch { }
         } catch { } }
         """.Replace("'<name file>'", PowerShellText.Quote(nameFile));
 }

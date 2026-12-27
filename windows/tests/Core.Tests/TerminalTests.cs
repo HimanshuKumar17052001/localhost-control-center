@@ -34,6 +34,25 @@ public class TerminalTests
     }
 
     [TestMethod]
+    public void ALongCommandComesInAFile()
+    {
+        var script = Terminal.Script("npm run dev", @"C:\lcc\guard", @"C:\lcc\run\command-1.txt");
+        Assert.IsFalse(script.Contains(Terminal.Encode("npm run dev")));
+        StringAssert.Contains(script, @"[IO.File]::ReadAllText('C:\lcc\run\command-1.txt', [Text.Encoding]::UTF8); Remove-Item -LiteralPath 'C:\lcc\run\command-1.txt'");
+        var folder = Directory.CreateTempSubdirectory("lcc run ").FullName;
+        try
+        {
+            var path = Terminal.WriteCommand("é ‘x’", folder);
+            Assert.AreEqual("é ‘x’", File.ReadAllText(path));
+            File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddHours(-2));
+            var next = Terminal.WriteCommand("y", folder);
+            Assert.IsFalse(File.Exists(path), "one that waited an hour is cleared");
+            Assert.IsTrue(File.Exists(next));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
+    [TestMethod]
     public void WithoutWindowsTerminalAPowerShellWindow()
     {
         var (program, arguments) = Terminal.For(null, @"C:\code", Shell, false, @"C:\lcc\guard");

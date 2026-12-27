@@ -81,16 +81,24 @@ public sealed class PortBook
 
     public void Save() => Snapshot()();
 
+    readonly object gate = new();
+    long taken, written;
+
     /// What is to be written, taken now, on the thread that changes the book; the writing
     /// can then go elsewhere, while the book changes on.
     public Action Snapshot()
     {
         if (!canSave) return () => { };
         var bytes = JsonSerializer.SerializeToUtf8Bytes(Value, Format);
+        long number = Interlocked.Increment(ref taken);
         return () =>
         {
+            // Writers may finish in any order: an older copy never replaces a newer one.
+            lock (gate)
             try
             {
+                if (number < written) return;
+                written = number;
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 // Written beside it and moved, so a crash leaves the old one whole.
                 using (var file = File.Create(path + ".new"))

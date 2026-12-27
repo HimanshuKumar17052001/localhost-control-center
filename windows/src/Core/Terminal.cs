@@ -11,10 +11,10 @@ public static class Terminal
     /// The program and its arguments for a window in `folder`; with a command, it runs
     /// there first, checked as in the run box. Everything goes in encoded, so no quote in
     /// it can change what runs.
-    public static (string Program, List<string> Arguments) For(string? command, string folder, string shell, bool windowsTerminal, string guardFolder)
+    public static (string Program, List<string> Arguments) For(string? command, string folder, string shell, bool windowsTerminal, string guardFolder, string? commandFile = null)
     {
         List<string> inShell = ["-NoLogo"];
-        if (command is not null) inShell.AddRange(["-NoExit", "-EncodedCommand", Encode(Script(command, guardFolder))]);
+        if (command is not null) inShell.AddRange(["-NoExit", "-EncodedCommand", Encode(Script(command, guardFolder, commandFile))]);
         // A window of its own (-w new), never a tab in one the user has open somewhere.
         // Windows Terminal reads a ; as the start of another tab.
         return windowsTerminal ? ("wt.exe", ["-w", "new", "-d", folder.Replace(";", "\\;"), shell, .. inShell]) : (shell, inShell);
@@ -25,15 +25,17 @@ public static class Terminal
     /// checked. Then it runs with the stand-ins in the way of kubectl and the like, one line
     /// after the other, and stops at the first that fails: what follows `cd build` must not
     /// run elsewhere. Afterwards the shell is as it was, the user's own.
-    public static string Script(string command, string guardFolder) => $$"""
-        $lcc = @{ command = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{{Encode(command)}}')); guard = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{{Encode(guardFolder)}}')); tools = '{{string.Join(' ', ClusterRule.Tools)}}' -split ' ' }
+    /// A long command comes in a file (`commandFile`), which the script reads and deletes: a
+    /// command line holds only 32,767 characters.
+    public static string Script(string command, string guardFolder, string? commandFile = null) => $$"""
+        $lcc = @{ command = {{(commandFile is null ? $"[Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{Encode(command)}'))" : $"[IO.File]::ReadAllText({PowerShellText.Quote(commandFile)}, [Text.Encoding]::UTF8); Remove-Item -LiteralPath {PowerShellText.Quote(commandFile)} -ErrorAction Ignore")}}; guard = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String('{{Encode(guardFolder)}}')); tools = '{{string.Join(' ', ClusterRule.Tools)}}' -split ' ' }
         try {
         {{RunScript.Check}}
             if ($lcc.verdict -eq 'cluster') { Write-Host "PS> $($lcc.command)" -ForegroundColor DarkGray; Write-Host 'Not run: this may change a cluster. Check the context here, then run it yourself.' -ForegroundColor Yellow }
             elseif ($lcc.verdict) { Write-Host "PS> $($lcc.command)" -ForegroundColor DarkGray; Write-Host 'Not run: it could not be checked whether this changes a cluster. Run it yourself here.' -ForegroundColor Yellow }
             elseif ($lcc.errors.Count) { Write-Host "PS> $($lcc.command)" -ForegroundColor DarkGray; $lcc.errors | ForEach-Object { Write-Host "Line $($_.Extent.StartLineNumber): $($_.Message)" -ForegroundColor Red } }
             else {
-                $lcc.path = $env:PATH; $lcc.lookup = $ExecutionContext.InvokeCommand.PostCommandLookupAction
+                $lcc.lookup = $ExecutionContext.InvokeCommand.PostCommandLookupAction
                 try {
         {{RunScript.Guard}}
         {{RunScript.Parts}}
@@ -47,7 +49,8 @@ public static class Terminal
                         if ($LASTEXITCODE -ne 0 -or -not $lcc.ok) { if ($lcc.at -lt $lcc.parts.Count - 1) { Write-Host 'Stopped: that line failed, so the next ones did not run.' -ForegroundColor Yellow }; break }
                     }
                 }
-                finally { $env:PATH = $lcc.path; $ExecutionContext.InvokeCommand.PostCommandLookupAction = $lcc.lookup; Remove-Item Env:LCC_GUARD_REAL -ErrorAction Ignore }
+                # The stand-ins go; what the command did to the PATH (an activated .venv) stays.
+                finally { $env:PATH = @($env:PATH -split ';' | Where-Object { $_ -and -not $_.StartsWith($lcc.guard, 'OrdinalIgnoreCase') }) -join ';'; $ExecutionContext.InvokeCommand.PostCommandLookupAction = $lcc.lookup; Remove-Item Env:LCC_GUARD_REAL -ErrorAction Ignore }
             }
         }
         finally { Remove-Variable lcc -Scope Global -ErrorAction Ignore }
@@ -66,14 +69,39 @@ public static class Terminal
             try { prepare?.Invoke(); }
             catch (Exception error) { return $"Not run: the check for cluster changes could not be put in place ({error.Message})."; }
         shell ??= CommandRun.FindShell();
+        string? file = null;
+        if (command is not null && command.Length > LongCommand)
+            try { file = WriteCommand(command, Path.Combine(Path.GetDirectoryName(guardFolder.TrimEnd('\\', '/'))!, "run")); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return $"Could not open a terminal: {error.Message}"; }
         foreach (bool windowsTerminal in (bool[])[true, false])
         {
-            var (program, arguments) = For(command, folder, shell, windowsTerminal, guardFolder);
+            var (program, arguments) = For(command, folder, shell, windowsTerminal, guardFolder, file);
             var start = new ProcessStartInfo(program) { UseShellExecute = true, WorkingDirectory = folder };
             foreach (var argument in arguments) start.ArgumentList.Add(argument);
             try { Process.Start(start)?.Dispose(); return null; }
-            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException) { if (!windowsTerminal) return $"Could not open a terminal: {error.Message}"; }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+            {
+                if (windowsTerminal) continue;
+                if (file is not null) File.Delete(file);
+                return $"Could not open a terminal: {error.Message}";
+            }
         }
         return null;
+    }
+
+    /// Longer than this, a command goes in a file: encoded twice it takes seven times its
+    /// length on the command line.
+    public const int LongCommand = 1500;
+
+    /// The command in a file of its own, in the app's folder, which only the user can read.
+    /// Files a window never took are cleared after an hour.
+    public static string WriteCommand(string command, string folder)
+    {
+        Directory.CreateDirectory(folder);
+        foreach (var old in Directory.EnumerateFiles(folder, "command-*.txt"))
+            try { if (DateTime.UtcNow - File.GetLastWriteTimeUtc(old) > TimeSpan.FromHours(1)) File.Delete(old); } catch (IOException) { }
+        var path = Path.Combine(folder, $"command-{Guid.NewGuid():N}.txt");
+        File.WriteAllText(path, command, new UTF8Encoding(false));
+        return path;
     }
 }

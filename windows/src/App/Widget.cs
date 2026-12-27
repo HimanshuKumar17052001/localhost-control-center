@@ -283,8 +283,9 @@ sealed partial class Widget : Window
     /// Nobody has used it for a while, and nothing would be lost if it started again: output
     /// in the run box is left for half an hour.
     public bool IsQuiet(TimeSpan quiet, bool asked) => !isOpen && !pressed && !carried && showing is null && waiting.Count == 0 && model.RunBox.Running == 0 && !Panel.RunView.HasText
-        && model.WorktreeBusy is null && model.WorktreeForm is null && model.RemovalAsked is null
-        && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 ? quiet : TimeSpan.FromMinutes(30)));
+        && model.WorktreeBusy is null
+        // A form or a question left in the panel waits half an hour, as output does.
+        && (asked || DateTime.UtcNow - used >= (model.RunBox.Runs.Count == 0 && model.WorktreeForm is null && model.RemovalAsked is null ? quiet : TimeSpan.FromMinutes(30)));
 
     /// Out of sight while the next version starts.
     public void StepAside(bool aside)
@@ -325,8 +326,10 @@ sealed partial class Widget : Window
         }
         isOpen = model.IsOpen = open;
         used = DateTime.UtcNow;
-        // A quick click elsewhere closes it, and one comes and goes in 60 ms.
+        // A quick click elsewhere closes it, and one comes and goes in 60 ms. The press that
+        // opened it (the tray icon, a menu) is not one.
         watch.Interval = TimeSpan.FromMilliseconds(open ? 40 : 100);
+        if (open) Native.Buttons();
         if (!open) TakeKeyboard(false);
         if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
         Shape(true);

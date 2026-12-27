@@ -34,7 +34,7 @@ sealed partial class Panel
         worktrees.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         if (!shown) { formFor = null; form = null; return; }
         // While the form is open nothing else is drawn again: the user is typing in it.
-        var rows = draft is not null ? $"form {draft.Token}" : $"{busy}|{choosingRepo}|{string.Join(';', items.Select(entry => $"{entry.Item.Path},{entry.Item.Branch},{entry.Item.Changed},{entry.Item.MergedInto},{entry.Item.LockReason is not null}:{entry.Item.LockReason}"))}|{gone}";
+        var rows = draft is not null ? $"form {draft.Token}" : $"{busy}|{choosingRepo}|{model.EditorList.Count}|{string.Join(';', items.Select(entry => $"{entry.Item.Path},{entry.Item.Branch},{entry.Item.Changed},{entry.Item.MergedInto},{entry.Item.LockReason is not null}:{entry.Item.LockReason}"))}|{gone}";
         Draw(worktrees, $"{Folds}|{asking}|{notice}|{asked?.Removal.Worktree.Path}|{rows}", () =>
         {
             Section(worktrees, "Worktrees", items.Count == 0 ? null : items.Count.ToString(), () =>

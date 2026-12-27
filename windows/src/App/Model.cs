@@ -63,7 +63,7 @@ sealed partial class Model : IDisposable
     public bool IsOpen
     {
         get => isOpen;
-        set { isOpen = value; timer.Interval = TimeSpan.FromSeconds(value ? 3 : 10); if (value) _ = Read(); else PanelClosed(); }
+        set { isOpen = value; timer.Interval = TimeSpan.FromSeconds(value ? 3 : 10); if (value) _ = Read(); }
     }
 
     /// Each on its own: a Docker that does not answer must not hold up the ports.

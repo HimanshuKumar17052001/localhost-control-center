@@ -233,10 +233,10 @@ public class RunTests
     {
         foreach (var shell in Shells)
         {
-            string Ran(string command)
+            string Ran(string command, string? file = null)
             {
                 // As the window runs it, then one more line, as the user would type next.
-                var script = Terminal.Script(command, guard) + "\n'after: ' + (($env:PATH -split ';')[0]) + ' ' + [bool](Get-Variable lcc -ErrorAction Ignore) + ' ' + [bool]$ExecutionContext.InvokeCommand.PostCommandLookupAction";
+                var script = Terminal.Script(command, guard, file) + "\n'after: ' + (($env:PATH -split ';')[0]) + ' ' + [bool](Get-Variable lcc -ErrorAction Ignore) + ' ' + [bool]$ExecutionContext.InvokeCommand.PostCommandLookupAction";
                 var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root };
                 foreach (var argument in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Terminal.Encode(script)]) start.ArgumentList.Add(argument);
                 using var process = Process.Start(start)!;
@@ -261,6 +261,12 @@ public class RunTests
             Assert.IsFalse(File.Exists(Path.Combine(root, "ran3.txt")), $"{shell}: what follows a failed line does not run\n{stopped}");
             StringAssert.Contains(stopped, "Stopped: that line failed");
             StringAssert.Contains(Ran("echo ‘curly’"), "curly", $"{shell}: curly quotes are the command's own");
+            // A long one comes in a file, which is gone once it was read.
+            var longOne = $"'long: ' + '{new string('x', 3000)}'.Length";
+            var file = Terminal.WriteCommand(longOne, Path.Combine(root, "run"));
+            StringAssert.Contains(Ran(longOne, file), "long: 3000", shell);
+            Assert.IsFalse(File.Exists(file), $"{shell}: the file is gone");
+            StringAssert.Contains(Ran("$env:PATH = 'C:\\venv;' + $env:PATH; 'x'"), "after: C:\\venv ", $"{shell}: what the command did to the PATH stays");
         }
     }
 
