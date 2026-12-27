@@ -172,6 +172,12 @@ sealed partial class Model
         {
             if (await Task.Run(() => WorktreeRemoval.SetLocked(locked, worktree.Path, repo.CommonFolder)) is { } problem)
                 WorktreeNotice = ($"Not {(locked ? "locked" : "unlocked")}: {problem}", true);
+            else
+            {
+                // Shown at once: a read of the list that is under way may take a while.
+                Repos = Repos.Select(item => item.CommonFolder != repo.CommonFolder ? item : item with { Worktrees = item.Worktrees.Select(tree => tree.Path == worktree.Path ? tree with { LockReason = locked ? "" : null } : tree).ToList() }).ToList();
+                Changed?.Invoke();
+            }
         }
         catch (Exception error) { WorktreeNotice = ($"Not {(locked ? "locked" : "unlocked")}: {error.Message}", true); }
         await ReadReposAfterChange();
@@ -212,7 +218,8 @@ sealed partial class Model
     /// The list right after a change, even when a read is under way.
     async Task ReadReposAfterChange()
     {
-        for (int i = 0; readsRepos && i < 200; i++) await Task.Delay(50);
+        // A read that started before the change would show what was there before it.
+        for (int i = 0; readsRepos && i < 600; i++) await Task.Delay(50);
         foreach (var repo in Repos) slow.TryRemove(repo.CommonFolder, out _);
         await ReadRepos(true);
     }
