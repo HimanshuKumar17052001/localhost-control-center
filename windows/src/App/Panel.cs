@@ -229,29 +229,6 @@ sealed partial class Panel : Grid
         return time.TotalMinutes < 1 ? "just now" : time.TotalHours < 1 ? $"{(int)time.TotalMinutes} min" : time.TotalDays < 1 ? $"{(int)time.TotalHours} h {time.Minutes} min" : $"{(int)time.TotalDays} d";
     }
 
-    /// The worktrees of the repositories commands ran in. Nothing here changes them.
-    void DrawWorktrees()
-    {
-        var items = model.Repos.SelectMany(repo => repo.Worktrees.Where(item => !item.IsBare && !item.IsGone).Select(item => (Repo: repo, Item: item))).ToList();
-        worktrees.Visibility = items.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        if (items.Count == 0) return;
-        Draw(worktrees, $"{Folds}|{string.Join(';', items.Select(entry => $"{entry.Item.Path},{entry.Item.Branch},{entry.Item.Changed},{entry.Item.MergedInto}"))}", () => Section(worktrees, "Worktrees", items.Count.ToString(), () =>
-        {
-            foreach (var (repo, item) in items)
-            {
-                var title = new StackPanel { Orientation = Orientation.Horizontal };
-                title.Children.Add(Ui.Text(item.Title));
-                if (item.MergedInto is { } into) title.Children.Add(Ui.Badge("Merged", Ui.Green, $"Its commits are in {into}"));
-                var changes = item.Changed is { } count ? Ui.Text(count == 0 ? "clean" : $"{count} changed", 11, count == 0 ? Ui.Quiet : Ui.Amber) : null;
-                var row = Ui.Row(Ui.Icon(item.IsMain ? "\uE80F" : "\uE8B7", Ui.Quiet, 12), 26, title, item.IsMain ? repo.Name : $"{repo.Name} · {FolderName(item.Path)}", changes,
-                    Ui.IconButton("\uE768", $"Run commands in {item.Title}", () => run.Open(null, item.Path), Ui.Green),
-                    Ui.IconButton("\uE756", $"Open a terminal in {item.Title}", () => model.OpenTerminal(item.Path)));
-                row.ToolTip = Folders.Short(item.Path);
-                worktrees.Children.Add(row);
-            }
-        }));
-    }
-
     /// The kubectl context and the AWS profile the next command will use.
     void DrawContext()
     {
