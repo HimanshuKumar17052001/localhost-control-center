@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Windows.Threading;
 
 namespace Lcc.App;
@@ -213,10 +212,12 @@ sealed partial class Model : IDisposable
     }
 
     /// A terminal window in the folder, with nothing run in it.
-    public void OpenTerminal(string folder)
+    public void OpenTerminal(string folder) => RunInTerminal(null, folder);
+
+    /// A new terminal window that runs the command in its folder, and stays open.
+    public void RunInTerminal(string? command, string folder)
     {
-        try { Process.Start(new ProcessStartInfo("wt.exe", ["-d", folder]) { UseShellExecute = true }); }
-        catch { try { Process.Start(new ProcessStartInfo(CommandRun.FindShell()) { WorkingDirectory = folder, UseShellExecute = true }); } catch (Exception error) { Notice = error.Message; } }
+        if (Terminal.Open(command, folder) is { } problem) { Notice = problem; Changed?.Invoke(); }
     }
 
     public void Dispose()
