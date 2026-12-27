@@ -236,7 +236,8 @@ public class RunTests
             string Ran(string command, string? file = null)
             {
                 // As the window runs it, then one more line, as the user would type next.
-                var script = Terminal.Script(command, guard, file) + "\n'after: ' + (($env:PATH -split ';')[0]) + ' ' + [bool](Get-Variable lcc -ErrorAction Ignore) + ' ' + [bool]$ExecutionContext.InvokeCommand.PostCommandLookupAction";
+                // PowerShell 7 puts its own folder first on the PATH: the stand-ins are counted.
+                var script = Terminal.Script(command, guard, file) + $"\n'after: ' + @($env:PATH -split ';' | Where-Object {{ $_ -like {PowerShellText.Quote(guard + "*")} }}).Count + ' ' + ($env:PATH -split ';' -contains 'C:\\venv') + ' ' + [bool](Get-Variable lcc -ErrorAction Ignore) + ' ' + [bool]$ExecutionContext.InvokeCommand.PostCommandLookupAction";
                 var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root };
                 foreach (var argument in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Terminal.Encode(script)]) start.ArgumentList.Add(argument);
                 using var process = Process.Start(start)!;
@@ -248,7 +249,7 @@ public class RunTests
             File.Delete(calls);
             var read = Ran("kubectl get pods");
             StringAssert.Contains(read, "kubectl ran: get pods", $"{shell}: a read runs");
-            StringAssert.Contains(read, $"after: {bin} False False", $"{shell}: the PATH and the lookup are the user's again, and nothing is left behind");
+            StringAssert.Contains(read, "after: 0 False False False", $"{shell}: the PATH and the lookup are the user's again, and nothing is left behind");
             foreach (var command in (string[])["kubectl delete pod x", "$k = 'kubectl'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", "function f { kubectl delete pod x }\nf", "cmd /c deploy.cmd", $"$k = '{bin}\\kubectl.cmd'\n& $k delete pod x"])
             {
                 var said = Ran(command);
@@ -266,7 +267,7 @@ public class RunTests
             var file = Terminal.WriteCommand(longOne, Path.Combine(root, "run"));
             StringAssert.Contains(Ran(longOne, file), "long: 3000", shell);
             Assert.IsFalse(File.Exists(file), $"{shell}: the file is gone");
-            StringAssert.Contains(Ran("$env:PATH = 'C:\\venv;' + $env:PATH; 'x'"), "after: C:\\venv ", $"{shell}: what the command did to the PATH stays");
+            StringAssert.Contains(Ran("$env:PATH = 'C:\\venv;' + $env:PATH; 'x'"), "after: 0 True False False", $"{shell}: what the command did to the PATH stays");
         }
     }
 
