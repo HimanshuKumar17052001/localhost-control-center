@@ -16,14 +16,19 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int width, int height, bool draw);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder s, int n);
   // On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer
-  // to update takes the keyboard. Its window is hidden as it comes, and who had the keyboard
-  // has it again.
+  // to update takes the keyboard. Its window is hidden as it comes, and the program that had
+  // the keyboard before has it again: never the app, which gives the keyboard back by
+  // itself, and would keep it when handed it at the wrong moment.
   public static void HideTerminals() {
     var thread = new System.Threading.Thread(() => {
-      IntPtr last = IntPtr.Zero; var kind = new StringBuilder(200);
+      IntPtr last = IntPtr.Zero; var kind = new StringBuilder(200); var title = new StringBuilder(200);
       for (;; System.Threading.Thread.Sleep(20)) {
         var front = GetForegroundWindow(); kind.Clear(); GetClassName(front, kind, 200);
-        if (kind.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") { if (front != IntPtr.Zero) last = front; continue; }
+        if (kind.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") {
+          title.Clear(); GetWindowText(front, title, 200);
+          if (front != IntPtr.Zero && title.ToString() != "Localhost Control Center") last = front;
+          continue;
+        }
         ShowWindow(front, 0); SetForegroundWindow(last); Console.WriteLine("  (hid a terminal)");
       }
     });
