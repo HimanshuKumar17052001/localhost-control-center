@@ -130,7 +130,7 @@ function Launch { $script:app = Start-Process $Exe -ArgumentList '--data', "`"$d
 $clock = [Diagnostics.Stopwatch]::StartNew(); Launch
 Check 'it starts' ([bool](Window_)) "$([int]$clock.Elapsed.TotalSeconds) s"
 # A new install opens the panel once, at its welcome.
-Check 'a new install opens at its welcome' (Until 10 { One '^Close the welcome for good' }); Check 'with its steps' ([bool](One '^Start with Windows: Back after a restart$')); Shot 'welcome'
+Check 'a new install opens at its welcome' (Until 10 { (Shape_).H -gt 150 -and (One '^Close the welcome for good') }); Check 'with its steps' ([bool](One '^Start with Windows: Back after a restart$')); Shot 'welcome'
 Press '^Close the welcome for good'; Check 'Skip closes it for good' (Until 5 { -not (One '^Close the welcome for good') })
 Calm; Until 3 { Small } | Out-Null
 Shot 'home'; $s = Shape_

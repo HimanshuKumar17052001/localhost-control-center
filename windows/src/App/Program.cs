@@ -58,7 +58,7 @@ static class Program
         };
         widget.Show();
         // A new install opens the panel once, at its welcome.
-        if (model.ShowsWelcome && model.Settings.IsNew) app.Dispatcher.BeginInvoke(() => widget.SetOpen(true, byHand: false), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        if (model.ShowsWelcome && model.Settings.IsNew) app.Dispatcher.BeginInvoke(() => widget.SetOpen(true, byHand: false), System.Windows.Threading.DispatcherPriority.Loaded);
         if (Array.IndexOf(args, "--works") is >= 0 and var at && at + 1 < args.Length) updates.Confirm(args[at + 1]);
         else updates.CleanUp();
         app.Run();
