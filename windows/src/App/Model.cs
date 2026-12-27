@@ -50,6 +50,7 @@ sealed partial class Model : IDisposable
         };
         // It may have made a worktree, or changed files.
         RunBox.Finished += run => NoteRepo(run.Folder);
+        RunBox.ClusterRefused += ClusterFound;
         timer = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, async (_, _) => await Read(), dispatcher);
         _ = Read();
     }

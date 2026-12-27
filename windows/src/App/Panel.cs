@@ -308,20 +308,6 @@ sealed partial class Panel : Grid
         }));
     }
 
-    void DrawBookmarks()
-    {
-        var list = model.Settings.Value.Bookmarks;
-        bookmarks.Visibility = list.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
-        Draw(bookmarks, $"{string.Join(',', model.Settings.Value.Folded)}|{string.Join(';', list)}", () => Section(bookmarks, "Bookmarks", list.Count.ToString(), () =>
-        {
-            foreach (var item in list.ToList())
-                bookmarks.Children.Add(Ui.Row(Ui.Icon("\uE735", Ui.Blue, 12), 26, Ui.Text(Redact.OneLine(item.Command), 12, mono: true), Folders.Short(item.Folder), null,
-                    Ui.IconButton("\uE768", $"Put {Redact.OneLine(item.Command)} in the run box", () => run.Open(item.Command, item.Folder), Ui.Green),
-                    Ui.IconButton("\uE8C8", "Copy the command", () => Copy(item.Command)),
-                    Ui.IconButton("\uE74D", "Delete the bookmark", () => model.ToggleBookmark(item.Command, item.Folder))));
-        }));
-    }
-
     static void Plain(StackPanel into, string glyph, string text) => into.Children.Add(Ui.Row(Ui.Icon(glyph), 26, Ui.Text(text, 13, Ui.Quiet), null, null));
 
     /// The clipboard may be held by another program for a moment.

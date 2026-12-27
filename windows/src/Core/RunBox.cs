@@ -41,6 +41,8 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
     public event Action? Changed;
     public event Action<Run>? OutputGrew;
     public event Action<Run>? Finished;
+    /// The shell found that a command, behind an alias or a function, may change a cluster.
+    public event Action<string, string>? ClusterRefused;
     /// Puts the stand-ins in place, should they be gone.
     public Action Prepare { get; set; } = () => { };
 
@@ -55,6 +57,24 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
             return Refuse(command, $"There is no folder “{path}” in {Folders.Short(folder)}.", false);
         }
         return Start(command, folder);
+    }
+
+    /// The run of this command in this folder that runs now, if one does.
+    public Run? RunningOf(string command, string folder)
+    {
+        command = Clean(command);
+        return Runs.FirstOrDefault(run => run.State == RunState.Running && run.Command == command && run.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// A bookmark: in its own folder, beside whatever runs, while the box stays where it is.
+    /// One that runs already is not started a second time. Null when it was not taken;
+    /// `Refused` says why.
+    public Run? RunHere(string command, string folder)
+    {
+        command = Clean(command);
+        if (command.Length == 0) return null;
+        if (RunningOf(command, folder) is { } running) return running;
+        return Start(command, folder) ? Runs[0] : null;
     }
 
     bool Start(string command, string folder)
@@ -89,6 +109,7 @@ public sealed class RunBox(Action<Action> post, string guardFolder, string? shel
         if (end.Kind != EndKind.Exited)
         {
             Runs.Remove(run);
+            if (end.Kind == EndKind.Cluster) ClusterRefused?.Invoke(run.Command, run.Folder);
             Refuse(run.Command, end.Kind switch
             {
                 EndKind.Cluster => "This may change a cluster. Copy it and check the context in your terminal first.",

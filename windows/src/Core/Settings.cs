@@ -3,7 +3,12 @@ using System.Text.Json;
 namespace Lcc;
 
 /// A command saved to run again, with its folder.
-public sealed record Bookmark(string Command, string Folder, string? Name = null);
+public sealed record Bookmark(string Command, string Folder, string? Name = null)
+{
+    /// The run box's shell found that it may change a cluster (behind an alias, say): from
+    /// then on it is for copying only.
+    public bool CopyOnly { get; init; }
+}
 
 /// What the app remembers, in one file that only holds what the user chose.
 public sealed class Settings
@@ -22,6 +27,9 @@ public sealed class Settings
         public bool UpdatesItself { get; set; } = true;
         /// A version that did not work here: it waits to be asked for.
         public string? SkippedVersion { get; set; }
+        /// The welcome was closed, or this is not a new install: it doesn't come back. Null
+        /// until the first start decided it.
+        public bool? Welcomed { get; set; }
     }
 
     readonly string path;

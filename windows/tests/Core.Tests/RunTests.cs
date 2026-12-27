@@ -183,6 +183,49 @@ public class RunTests
         }
     }
 
+    /// Run on a bookmark: here, in its folder, once at a time, until it is stopped. The run
+    /// box stays in its own folder.
+    [TestMethod]
+    public void ABookmarkRunsHereOnceAndGoesOnUntilStopped()
+    {
+        var box = Box(Shells[1]);
+        var api = Path.Combine(root, "api");
+        var bookmark = new Bookmark("ping -n 60 127.0.0.1 | Out-Null", api);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way);
+        var run = box.RunHere(bookmark.Command, bookmark.Folder)!;
+        Assert.AreEqual((api, root), (run.Folder, box.Folder));
+        Assert.AreSame(run, box.RunHere(bookmark.Command, bookmark.Folder), "not a second copy");
+        Assert.AreEqual(1, box.Running);
+        var offer = BookmarkRuns.Offer(bookmark, box);
+        Assert.AreEqual((BookmarkWay.Running, run), (offer.Way, offer.Run));
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark with { Folder = root }, box).Way, "the same command in another folder is another bookmark");
+        box.Stop(run);
+        Until(() => run.State != RunState.Running, 20);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way);
+        var again = box.RunHere(bookmark.Command, bookmark.Folder)!;
+        Assert.AreNotSame(run, again);
+        box.StopAll();
+        Until(() => box.Running == 0, 10);
+    }
+
+    /// Behind an alias, the change is found only by the shell: the bookmark is for copying
+    /// from then on.
+    [TestMethod]
+    public void ABookmarkThatChangesAClusterBehindAnAliasIsCopyOnlyFromThenOn()
+    {
+        var box = Box(Shells[1]);
+        string? found = null;
+        box.ClusterRefused += (command, _) => found = command;
+        var bookmark = new Bookmark("Set-Alias k kubectl\nk delete pod x", root);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(bookmark, box).Way, "nothing in the text says so");
+        var run = box.RunHere(bookmark.Command, bookmark.Folder);
+        Until(() => found is not null || run is null || run.State != RunState.Running);
+        Assert.AreEqual(bookmark.Command, found);
+        var marked = BookmarkRuns.MarkCopyOnly([bookmark, new Bookmark("dir", root)], found!, root)!;
+        Assert.AreEqual(BookmarkWay.CopyOnly, BookmarkRuns.Offer(marked[0], box).Way);
+        Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(marked[1], box).Way);
+    }
+
     [TestMethod]
     public void WithoutItsCheckNothingRuns()
     {
