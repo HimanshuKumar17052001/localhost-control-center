@@ -1,11 +1,11 @@
 name: Windows
 
+# Every change builds and tests both apps, as ci.yml does for the Mac: the two are to stay
+# alike, and a change to the shared docs, the hook or the plan can matter to both.
 on:
   push:
     branches: [main]
-    paths: ["windows/**", ".github/workflows/windows.yml"]
   pull_request:
-    paths: ["windows/**", ".github/workflows/windows.yml"]
 
 permissions:
   contents: read
@@ -24,7 +24,8 @@ jobs:
           - { os: windows-2025, arch: x64 }
     name: Test the rules (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # Real PowerShell on the Arm machine takes over 20 minutes.
+    timeout-minutes: 45
     defaults:
       run:
         shell: pwsh

@@ -59,11 +59,14 @@ There are no third-party dependencies, and new ones need a strong reason.
 ## Branch rules
 
 - `main` changes only through pull requests: nobody pushes to it directly, and it can't be force-pushed or deleted.
+- Every pull request builds and tests both apps: **Build and test** and **Press keys in the app** on GitHub's Mac, and **Test the rules** and **Drive the app** on Windows 11 (Arm) and Windows Server 2025.
 - A pull request needs one approval and a passing **Build and test** check. The repository admin can merge one without them, but only through the pull request.
 - Only the admin can create, move or delete `v*` tags.
 - A commit that reaches `main` without a merged pull request is not built by CI. A tag on such a commit, or on a commit that isn't on `main`, is not built or released.
 
 ## Releasing (maintainer)
+
+A release is made for both apps: the Mac app (`v0.x.y`, below) and the Windows app (`windows-v0.x.y`, after it), so the two stay alike. A feature that can't be on one of them says why in its changelog.
 
 1. Open a pull request (`build: release 0.x.y`) that sets `CFBundleShortVersionString` and `CFBundleVersion` in `Resources/Info.plist` and moves the **Unreleased** notes in CHANGELOG.md under the new version. Merge it.
 2. Tag the merged commit on `main` and push the tag: `git fetch origin && git tag -a v0.x.y origin/main -m "v0.x.y" && git push origin v0.x.y`.
@@ -78,3 +81,10 @@ There are no third-party dependencies, and new ones need a strong reason.
    - commits with its own token and runs **Test casks**.
 
    To take a release at once, run the workflow by hand from homebrew-tap's Actions tab. GitHub pauses scheduled workflows in a repository with no activity for 60 days; a run by hand, or the next release, starts them again.
+
+The Windows app, in the same pull request or one beside it:
+
+1. Set `<Version>` in `windows/Directory.Build.props` and add the version's notes to [windows/CHANGELOG.md](windows/CHANGELOG.md).
+2. Once merged, rehearse: run the [Windows release workflow](.github/workflows/windows-release.yml) by hand on `main`. It builds both kinds of PC and drives the app it would release, and publishes nothing.
+3. Tag and push: `git fetch origin && git tag -a windows-v0.x.y origin/main -m "windows-v0.x.y" && git push origin windows-v0.x.y`. The workflow checks the tag as the Mac's does, attests the zips and publishes them with `SHA256SUMS` as a preview, never as the repository's latest release, where the Mac app looks for its updates.
+4. **From then on it installs itself on everyone's PC:** check the published zips (`shasum -a 256 -c SHA256SUMS`, `gh attestation verify`) first.

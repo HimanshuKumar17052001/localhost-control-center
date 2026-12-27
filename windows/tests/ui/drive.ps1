@@ -16,14 +16,19 @@ public static class U {
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int width, int height, bool draw);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr w, StringBuilder s, int n);
   // On the Windows 11 machine, GitHub's own setup starts WSL every half minute, whose offer
-  // to update takes the keyboard. Its window is hidden as it comes, and who had the keyboard
-  // has it again.
+  // to update takes the keyboard. Its window is hidden as it comes, and the program that had
+  // the keyboard before has it again: never the app, which gives the keyboard back by
+  // itself, and would keep it when handed it at the wrong moment.
   public static void HideTerminals() {
     var thread = new System.Threading.Thread(() => {
-      IntPtr last = IntPtr.Zero; var kind = new StringBuilder(200);
+      IntPtr last = IntPtr.Zero; var kind = new StringBuilder(200); var title = new StringBuilder(200);
       for (;; System.Threading.Thread.Sleep(20)) {
         var front = GetForegroundWindow(); kind.Clear(); GetClassName(front, kind, 200);
-        if (kind.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") { if (front != IntPtr.Zero) last = front; continue; }
+        if (kind.ToString() != "CASCADIA_HOSTING_WINDOW_CLASS") {
+          title.Clear(); GetWindowText(front, title, 200);
+          if (front != IntPtr.Zero && title.ToString() != "Localhost Control Center") last = front;
+          continue;
+        }
         ShowWindow(front, 0); SetForegroundWindow(last); Console.WriteLine("  (hid a terminal)");
       }
     });
@@ -156,7 +161,8 @@ Press '^Stop treating shop-staging as production$'; Check 'and not' (Until 5 { -
 if (Get-Command kubectl -ErrorAction Ignore) {
   Press '^Switch the kubectl context$'; Check 'Switch lists the other contexts' (Until 5 { One '^Switch to kind-dev$' }); Shot 'switch'
   Press '^Switch to kind-dev$'; Check 'and switches with kubectl' (Until 50 { (One '^kind-dev$') -and (Select-String -Quiet 'current-context: kind-dev' "$fake\kubeconfig") })
-  kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" | Out-Null; Check 'and back' (Until 20 { One '^shop-staging$' })
+  $back = kubectl config use-context 'arn:aws:eks:eu-west-1:111122223333:cluster/shop-staging' --kubeconfig "$fake\kubeconfig" 2>&1 | Out-String
+  Check 'and back' (Until 30 { One '^shop-staging$' }) "kubectl: $($back.Trim()); file: $(Select-String -SimpleMatch 'current-context' "$fake\kubeconfig")"
 } else { Write-Host 'SKIP  switching the context: no kubectl' }
 Close_; Check 'the keyboard is back after that' (Has $before) "'$before' -> '$(Front)'"
 
@@ -273,7 +279,8 @@ Close_
 # Ports and containers
 $s = Shape_; if ($s.H -lt 100) { To $s.X $s.Y; Until 3 { (Shape_).H -gt 150 } | Out-Null; Start-Sleep -m 500 }
 $two = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', '$a=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3101);$a.Start();$b=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,3102);$b.Start();Start-Sleep 600'
-Check 'a program with two ports is one row' (Until 20 { One '^Show the ports of powershell$' }); Press '^Show the ports of powershell$'
+$listens = Until 30 { @(Get-NetTCPConnection -LocalPort 3101, 3102 -State Listen -ErrorAction Ignore).Count -eq 2 }
+Check 'a program with two ports is one row' (Until 20 { One '^Show the ports of powershell$' }) "its two ports listen: $listens"; Press '^Show the ports of powershell$'
 Check 'which opens to list them' (Until 5 { One '^Stop powershell on port 3102$' })
 Press '^Name port 3101$'; Type_ 'Name for port 3101' 'shop web'; Key 13; Check 'a port can be named' (Until 5 { One '^shop web$' }); Stop-Process -Id $two.Id
 # A stand-in kubectl that only listens, as a port-forward would.
