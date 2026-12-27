@@ -325,6 +325,8 @@ sealed partial class Widget : Window
         }
         isOpen = model.IsOpen = open;
         used = DateTime.UtcNow;
+        // A quick click elsewhere closes it, and one comes and goes in 60 ms.
+        watch.Interval = TimeSpan.FromMilliseconds(open ? 40 : 100);
         if (!open) TakeKeyboard(false);
         if (open && byHand && Panel.RunView.IsOpen) Panel.RunView.Open();
         Shape(true);
