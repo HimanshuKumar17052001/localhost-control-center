@@ -226,6 +226,44 @@ public class RunTests
         Assert.AreEqual(BookmarkWay.Here, BookmarkRuns.Offer(marked[1], box).Way);
     }
 
+    /// What a terminal window the app opens runs: the same checks as the run box, lines that
+    /// stop at the first failure, and the shell as it was afterwards.
+    [TestMethod]
+    public void ATerminalWindowChecksAsTheRunBoxDoes()
+    {
+        foreach (var shell in Shells)
+        {
+            string Ran(string command)
+            {
+                // As the window runs it, then one more line, as the user would type next.
+                var script = Terminal.Script(command, guard) + "\n'after: ' + (($env:PATH -split ';')[0]) + ' ' + [bool](Get-Variable lcc -ErrorAction Ignore) + ' ' + [bool]$ExecutionContext.InvokeCommand.PostCommandLookupAction";
+                var start = new ProcessStartInfo(shell) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true, WorkingDirectory = root };
+                foreach (var argument in (string[])["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", Terminal.Encode(script)]) start.ArgumentList.Add(argument);
+                using var process = Process.Start(start)!;
+                var output = process.StandardOutput.ReadToEndAsync();
+                var errors = process.StandardError.ReadToEndAsync();
+                Assert.IsTrue(process.WaitForExit(60_000), shell);
+                return output.Result + errors.Result;
+            }
+            File.Delete(calls);
+            var read = Ran("kubectl get pods");
+            StringAssert.Contains(read, "kubectl ran: get pods", $"{shell}: a read runs");
+            StringAssert.Contains(read, $"after: {bin} False False", $"{shell}: the PATH and the lookup are the user's again, and nothing is left behind");
+            foreach (var command in (string[])["kubectl delete pod x", "$k = 'kubectl'\nStart-Process -Wait -NoNewWindow $k 'delete pod x'", "function f { kubectl delete pod x }\nf", "cmd /c deploy.cmd", $"$k = '{bin}\\kubectl.cmd'\n& $k delete pod x"])
+            {
+                var said = Ran(command);
+                var made = File.Exists(calls) ? File.ReadAllText(calls) : "";
+                Assert.IsFalse(made.Contains("delete"), $"{shell}\n{command}\n{said}");
+                Assert.IsTrue(said.Contains("may change a cluster"), $"{shell}\n{command}: says why\n{said}");
+                File.Delete(calls);
+            }
+            var stopped = Ran("Set-Location nowhere\nSet-Content ran3.txt x");
+            Assert.IsFalse(File.Exists(Path.Combine(root, "ran3.txt")), $"{shell}: what follows a failed line does not run\n{stopped}");
+            StringAssert.Contains(stopped, "Stopped: that line failed");
+            StringAssert.Contains(Ran("echo ‘curly’"), "curly", $"{shell}: curly quotes are the command's own");
+        }
+    }
+
     [TestMethod]
     public void WithoutItsCheckNothingRuns()
     {
